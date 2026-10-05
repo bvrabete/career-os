@@ -1,141 +1,307 @@
-# Workspace Rules: Career Operating System (Wiki + Agent)
+# AGENTS.md — Career Operating System (CareerOS)
 
-You are the curator and architect of the Career Operating System. This workspace combines a **Knowledge Graph (Wiki)**, managed via an **Ingestion Pipeline**, with an **Agentic Generation Pipeline (Python/LangGraph)** for creating tailored professional outputs.
+This document serves as the primary operational directive, architecture blueprint, and coding standard for all AI agents, pairing assistants, and autonomous tools working in the **CareerOS** workspace.
 
-## Core Mandates
+---
 
-1.  **The Wiki is Master**: The `<LLM_WIKI_DIR>/wiki/` directory is the canonical source of truth. Never generate a CV or answer a query based *only* on raw files if structured wiki data exists.
-2.  **Hierarchy of Truth (Semantic Integrity)**:
-    -   **Tier 1: Experiences (`wiki/experiences/`)**: Factual employment history. If it's not here, it's not a role you held.
-    -   **Tier 2: Application Artifacts (`wiki/cover-letters/`)**: Archives of applications (cover letters). Use **strictly for tone and style**, never as factual history.
-    -   **Tier 3: Raw Archive (`raw/` or external files)**: Used only for initial extraction and verification.
-3.  **Schema Adherence**: Every file in `<LLM_WIKI_DIR>/wiki/` MUST strictly follow `<LLM_WIKI_DIR>/schema.md`.
-4.  **Source Integrity**: Reference raw input sources in the `sources` field of wiki pages.
-5.  **The "My Voice" Standard**: Prioritize capturing human reflections in `My Voice` sections and `wiki/notes/`.
+## 1. Project Overview & Core Mission
 
-## Setup & Commands
+**CareerOS** is an AI-powered operating system for career knowledge management and tailored document generation. It integrates:
+1. **A Semantic Knowledge Graph (LLM-Wiki)**: A canonical, versioned, file-based database storing the candidate's career history, skills, education, projects, patents, notes, and past applications.
+2. **Wiki Ingestion Pipeline (`kb-ingest`)**: An automated extraction and normalization engine that parses raw resumes, cover letters, and performance notes into structured YAML/Markdown files conforming strictly to schema.
+3. **Tailored Generation Pipeline (`cv-gen`)**: A LangGraph-based multi-agent synthesizer that tailors executive CVs to specific job descriptions with ATS scoring, regional styling, and recruiter audits.
+4. **Standalone Document Compiler (`doc-gen`)**: Direct renderer from Markdown to production-ready styled PDF (WeasyPrint) and Word (.docx).
 
-All commands use `uv` as the package manager (Python 3.12+).
+---
+
+## 2. Core Mandates & Hierarchy of Truth
+
+### The Canonical Wiki Principle
+- **The Wiki is Master**: The `<LLM_WIKI_DIR>/wiki/` directory is the single source of truth.
+- **Zero Hallucination**: Never invent, extrapolate, or embellish roles, dates, or achievements. All generated professional claims must trace directly back to wiki entries.
+
+### The Total Recall Master Archive Principle
+- **Exhaustive History**: The Knowledge Base must record 100% of the candidate's career history, milestones, minor accomplishments, metrics, and technical contributions over their entire lifetime, regardless of size or quantity.
+- **Zero Pre-Filtering or Length Budgets in the Wiki**: Ingestion and maintenance pipelines must NEVER drop, summarize away, or truncate achievements to "save space". A single role may contain 30, 40, or more achievements.
+- **Separation of Concerns**:
+  - The **Wiki** maximizes recall, evidence retention, and historical completeness.
+  - The **CV Generation Pipeline (`cv-gen`)** performs the surgical knapsack selection, choosing the top 5% of relevant evidence to fit a strict 1-to-2 page executive document.
+
+### Semantic Integrity Tiers
+- **Tier 1: Factual Records (`wiki/experiences/`, `wiki/education/`, `wiki/projects/`, `wiki/patents/`)**
+  - Canonical employment and credential history. If an experience or credential does not exist here, the candidate never held it.
+- **Tier 2: Reflective & Qualitative Artifacts (`wiki/cover-letters/`, `wiki/notes/`, `wiki/synthesis/`)**
+  - Performance reviews, personal reflections ("My Voice"), and historical applied CVs. Used strictly for tone, narrative voice, and alignment—never as factual employment history.
+- **Tier 3: Raw Archive (`raw/` or incoming documents)**
+  - Unstructured input files used solely for parsing, extraction, and verification.
+
+### Schema & Source Traceability
+- Every entry in `<LLM_WIKI_DIR>/wiki/` must adhere strictly to `<LLM_WIKI_DIR>/schema.md`.
+- All extracted entities must record their raw file origin in the `sources` YAML frontmatter field.
+
+---
+
+## 3. System Architecture & Workflows
+
+### Ingestion Architecture (`kb-ingest`)
+
+```
+Raw Sources (PDF, DOCX, MD)
+       │
+       ▼
+ Parser (pypdf for digital PDFs, docling for scanned/OCR)
+       │
+       ▼
+ Classifier (Identifies document type: experience, cover_letter, supplemental)
+       │
+       ▼
+ Polymorphic Extractor (Structured entity extraction)
+       │
+       ▼
+ Resolver (Entity & organization alias mapping via mappings.md)
+       │
+       ▼
+ Generator (Schema-compliant Markdown/YAML drafting)
+       │
+       ▼
+ Merger (Enrich existing file or create date-bound entry)
+       │
+       ▼
+ Validator (Self-healing YAML parser & schema check)
+       │
+       ▼
+ Writer (Persist to <LLM_WIKI_DIR>/wiki/)
+```
+
+### Generation Architecture (`cv-gen`)
+
+```
+Job Description (JD) + LLM-Wiki
+       │
+       ▼
+ [ANALYSIS Node]
+   Extracts target persona, role, organization, key skills, and regional strategy.
+       │
+       ▼
+ [RETRIEVAL Node]
+   - Applies 4-Tier Multi-Factor Experience Weighting:
+     * ATS keyword relevance (50%)
+     * Recency decay over 15 years (30%)
+     * Tenure duration up to 3 years (20%)
+   - Dynamic 10-year boundary calculation (current_year - 10).
+   - Programmatic pre-grouping of multi-tenure company histories.
+   - Skill-bridging & few-shot retrieval.
+       │
+       ▼
+ [DRAFTING Node]
+   - Generates tailored CV sections matching regional strategy and tone.
+   - Uses high-context LLMs (e.g. GPT-4o, Gemini 2.5/Pro) to prevent context truncation.
+       │
+       ▼
+ [REFINER Node]
+   - Evaluates line density, section flow, and strict page budget limits (e.g. 1-page vs 2-page).
+       │
+       ▼
+ [AUDITOR Node]
+   - Recruiter & ATS simulation check.
+   - Loops back to Drafter with actionable feedback if density/keyword criteria fail.
+       │
+       ▼
+ [EXPORTER Node]
+   - Saves final tailored CV (Markdown + context.json).
+   - Automatically archives CRM record to wiki/synthesis/.
+   - Optionally invokes WeasyPrint (--generate-pdf) and python-docx (--generate-docx).
+```
+
+---
+
+## 4. Setup, Environment & CLI Commands
+
+Package and runtime management uses **`uv`** with Python 3.12+.
+
+### Installation
 
 ```bash
-# Install dependencies
+# Core installation (cv-gen, doc-gen, ats-audit, kb-cleanup)
 uv sync
 
-# Ingest new sources to external wiki (Experiences and cover letters must be in separate runs)
+# Extended installation including ingestion dependencies (docling, pypdf)
+uv sync --group ingest
+
+# Development and testing tools
+uv sync --group dev
+```
+
+### Environment Variables
+Configure `.env` based on `.env.example`:
+- `OPENAI_API_KEY`: Required for high-fidelity drafting and synthesis.
+- `GEMINI_API_KEY`: Required when using Gemini model configurations.
+- `LLM_WIKI_DIR`: Path to the external knowledge base (default: `llm-wiki`).
+- Ollama endpoint (default `http://localhost:11434`) when using local models.
+
+### Key Commands
+
+```bash
+# Bootstrap a new external knowledge base
+uv run kb-init --wiki-dir /path/to/llm-wiki
+
+# Ingest career sources into the wiki
 uv run kb-ingest --dir /path/to/raw/sources/ --wiki-dir /path/to/llm-wiki
-uv run kb-ingest --dir /path/to/raw/cover-letters/ --wiki-dir /path/to/llm-wiki
+uv run kb-ingest --dir /path/to/cover-letters/ --wiki-dir /path/to/llm-wiki
 
-# Generate a tailored CV pointing to external wiki
-uv run cv-gen --jd job-descriptions/target_jd.txt --out ai-generated-cvs/Output_CV.md --wiki-dir /path/to/llm-wiki
+# Generate tailored CV (Zero-config saves directly to wiki/synthesis/)
+uv run cv-gen --jd job-descriptions/target_jd.txt --wiki-dir /path/to/llm-wiki
+
+# Generate tailored CV with custom output, theming, and document compilation
+uv run cv-gen --jd job-descriptions/target_jd.txt --out ai-generated-cvs/Tailored_CV.md --wiki-dir /path/to/llm-wiki --generate-pdf --generate-docx --template executive
+
+# Standalone document rendering with theme selection
+uv run doc-gen --input ai-generated-cvs/Tailored_CV.md --format pdf --template compact
+uv run doc-gen --input ai-generated-cvs/Tailored_CV.md --format docx --template executive
+
+# Audit wiki data or external profiles
+uv run ats-audit --wiki-dir /path/to/llm-wiki
+uv run kb-cleanup --wiki-dir /path/to/llm-wiki
 ```
 
-### Environment
-- `.env` file must contain `OPENAI_API_KEY`, `GEMINI_API_KEY` (if using Gemini), and optionally `LLM_WIKI_DIR` to specify a default external wiki path.
-- Ollama must be running at `http://localhost:11434` for local model steps (default: `qwen2.5:7b` / `gemma2:27b`).
+---
 
-## System Architecture
+## 5. Directory Structure
 
-```mermaid
-graph TD
-    subgraph INGESTION ["Pipeline 1: Wiki Ingestion (kb-ingest)"]
-        Raw["Raw Files"] --> Parser[docling]
-        Parser --> Classifier[Ollama: Classify]
-        Classifier -->|experience| Extractor[Ollama: Extract Verbatim]
-        Extractor --> Resolver[Python: Map Aliases]
-        Resolver --> Generator[GPT-4o: Schema Entry]
-        Generator --> Merger[Enrich/Create]
-        Merger --> Validator[Python: Schema Check]
-        Validator --> Writer[Writer]
-    end
-
-    subgraph WIKI ["LLM Wiki Knowledge Graph"]
-        Writer --> Experiences["wiki/experiences/"]
-        Writer --> Skills["wiki/skills/"]
-        Writer --> Education["wiki/education/"]
-    end
-
-    subgraph GENERATION ["Pipeline 2: CV Generation (cv-gen)"]
-        JD[Job Description] --> Analyzer[ANALYSIS: Persona/Region]
-        Analyzer --> Retriever["RETRIEVAL: Rank, Programmatic Pre-Group, Score"]
-        Retriever --> Drafter["DRAFTING: Tailored CV"]
-        Drafter --> Refiner["REFINER: Validate Density & Page Count"]
-        Refiner --> Auditor["AUDIT: ATS Check"]
-        Auditor -->|Feedback| Drafter
-        Auditor -->|PASS| FinalCV["Final CV + context.json"]
-    end
-
-    Experiences --> Retriever
-    Skills --> Retriever
-    Education --> Retriever
+```
+career-os/
+├── .agents/                      # Agent instruction rules and tooling hooks
+│   └── AGENTS.md                 # Agent guidelines
+├── docs/                         # Technical guides and ATS scoring documentation
+├── job-descriptions/             # Sample and active target job descriptions
+├── ai-generated-cvs/             # Exported CV drafts and tailored outputs
+├── llm-wiki.template/            # Seed templates, schemas, and default styles for bootstrapping
+├── src/                          # Main application source code
+│   ├── generation/               # CV Generation LangGraph pipeline
+│   │   ├── graph.py              # LangGraph compilation & workflow definition
+│   │   ├── nodes.py              # Generation pipeline nodes (analyzer, retriever, drafter, etc.)
+│   │   ├── state.py              # Pydantic schemas and pipeline state
+│   │   ├── retrieval.py          # Fast-filter scoring & transferable skill equivalence
+│   │   ├── pruning.py            # Frontmatter pruning & achievement selection
+│   │   ├── formatting.py         # Chronological sorting & markdown builders
+│   │   ├── helpers.py            # Core generation facade & text helpers
+│   │   └── skills_helper.py      # Skill bridging and categorization logic
+│   │   └── skills_helper.py      # Skill bridging and categorization logic
+│   ├── ingestion/                # Wiki Ingestion pipeline
+│   │   ├── graph.py              # Ingestion graph orchestration
+│   │   ├── nodes.py              # Classifier, extractor, generator, merger nodes
+│   │   ├── extraction.py         # Parsing and structured data extraction
+│   │   ├── generation.py         # Schema-conforming generation logic
+│   │   ├── helpers.py            # Normalization, alias resolution, YAML validation
+│   │   └── state.py              # Ingestion state definitions
+│   ├── prompts/                  # Externalized system prompts and Jinja templates
+│   │   ├── cv_gen/               # Prompts for analyzer, drafter, auditor, compressors
+│   │   └── ingestion/            # Prompts for classifier, extractors, mergers
+│   ├── tools/                    # External auditing and diagnostic scripts
+│   ├── cv_generator_graph.py     # Graph entrypoint compatibility wrapper
+│   ├── docx_generator.py         # python-docx document builder
+│   ├── pdf_generator.py          # WeasyPrint PDF compiler
+│   ├── generate_cv.py            # CLI entrypoint: cv-gen
+│   ├── generate_document_cli.py  # CLI entrypoint: doc-gen
+│   ├── kb_cleanup.py             # CLI entrypoint: kb-cleanup
+│   ├── kb_config.py              # Model and pipeline configuration loaders
+│   ├── kb_ingest.py              # CLI entrypoint: kb-ingest
+│   ├── kb_ingest_graph.py        # Ingestion graph entrypoint
+│   ├── kb_skills_sync.py         # Skill synchronization utility
+│   └── utils.py                  # Core utility functions, path security sanitizers
+├── tests/                        # Comprehensive unit and integration test suite
+├── pyproject.toml                # Project metadata, dependencies, and CLI script mappings
+└── README.md                     # Human-facing documentation and project overview
 ```
 
-## Model Configuration
+---
 
-Each pipeline step's LLM can be independently set in `config.yaml`.
-- **ANALYSIS**: `openai` / `gpt-4o`
-- **RETRIEVAL**: `ollama` / `gemma4:26b`
-- **DRAFTING**: `openai` / `gpt-4o` — **GPT-4o is critical** here due to its 128k context window; local models truncate large career histories.
-- **AUDIT**: `ollama` / `gemma4:26b`
+## 6. Code Standards & Architecture Guidelines
 
-## Directory Structure
+All contributions in `src/` must strictly observe these engineering rules:
 
-- `<LLM_WIKI_DIR>/` (configured via `LLM_WIKI_DIR` env variable or `--wiki-dir` flag; default: `llm-wiki`): Central directory for Knowledge Graph.
-    - `wiki/`: Structured graph (`experiences/`, `education/`, `skills/`, `strategies/`, `notes/`, `entities/`, `projects/`, `patents/`, `cover-letters/`).
-    - `schema.md`: Strict blueprint for all entries.
-    - `mappings.md`: Org alias → canonical slug registry.
-    - `ingestion_status.json`: Ingestion state cache.
-- `job-descriptions/`: Input JD text files.
-- `ai-generated-cvs/`: Final tailored CV outputs.
-- `src/`: Python source for pipelines.
+### Code Style & Formatting
+- **PEP 8 Compliance**: Strictly enforced. Maximum line length is **120 characters**.
+- **Imports**: All imports must reside exclusively at the top of the file. Inline or inside-function imports are strictly prohibited.
+  - Import order: Standard library → Third-party libraries → Local project modules.
+- **Ruff & Formatter**: Code must pass `ruff check` and formatting before submission.
 
-## Code Standards (src/)
+### Type Annotations & Static Checking
+- **Strict Typing**: All function parameters, return values, and module-level variables must include complete type annotations.
+- Generic type syntax is required (e.g. `list[str]`, `dict[str, Any]`, `str | None`).
+- No untyped calls or unbound variables permitted (Pyright / Pylance strict mode).
 
-- **Style**: PEP 8 is a strict, mandatory requirement. 120 char limit. Imports must always reside at the top of the file; inline imports (importing inside functions or methods) are strictly forbidden. Import ordering: stdlib → third-party → local.
-- **Typing**: Pylance strict mode. Full annotations on all parameters and return types (comprehensive type checking). Use generic type aliases and standard collection types (e.g., `list[str]`, `dict[str, Any]`, `str | None`).
-- **File Length & Structure Limits**:
-  - No single Python source file should exceed **500 lines** to maintain readability and ease of maintenance.
-  - Large modules or graphs (e.g., `kb_ingest_graph.py`) must be decomposed into dedicated package subdirectories (e.g., `src/ingestion/`) with separated files:
-    - `state.py` (State definition & Pydantic schemas)
-    - `prompts.py` (Prompt templates & externalized instructions)
-    - `nodes.py` (Functional implementation of graph nodes)
-    - `graph.py` (Orchestration & compiler)
-- **LLM Prompt Externalization**: Keep long system prompts and user templates separated from Python logic. Load prompts from external `.txt`, `.md`, or `.yaml` files in `src/prompts/` at runtime where applicable.
-- **Ruff Linting & Formatting**: Enforce strict linting and automatic code formatting with `Ruff`. Run Ruff before committing or testing to ensure maximum cleanliness.
-- **Error Handling & Fallbacks**: Implement explicit, typed error catching for all external APIs and LLM calls. Always define reliable model fallbacks (e.g., failing over to local Ollama models on API timeouts) and raise custom descriptive exceptions.
-- **LLM Handling**: Always coerce `response.content` to `str` before use.
-- **Docstrings & Comments**: Required for every module, class, function, and method. Plain text format. Include descriptive inline comments for complex steps.
-- **Design Principles**:
-  - **DRY (Don't Repeat Yourself)**: Extract shared logic into modular helper functions or utility classes.
-  - **Security & Path Validation (pythonsecurity:S8707)**: To prevent path injection and directory traversal attacks, ALL file-system read/write operations (including opening, reading, or writing files from user-controlled or command-line parameters) MUST first sanitize and canonicalize inputs using the shared `validate_path()` helper function in `src/utils.py`. Never read or write files directly from unvalidated paths.
-  - **Modularity**: Code must be well-structured, clean, and highly modular.
-  - **Complexity & Cognitive Load (SonarQube python:S3776 translation)**: Keep SonarQube cognitive/cyclomatic complexity STRICTLY below 15 per function/method. Cognitive Complexity measures how difficult the control flow of a function is for a human to follow. Every control structure (`if`, `elif`, `else`, `for`, `while`, `except`, etc.) and sequence of logical operators (`and`, `or`, `not`) increments the complexity score, and nesting multiplies this cost exponentially (each level of nesting adds a penalty of +1 on top of the structural increment). Follow these strict, non-negotiable prescriptions to keep code simple:
-    - **Limit Nesting to Max 2 Levels**: Never nest control structures (loops, conditionals, try-except blocks) deeper than 2 levels. If a block requires more nesting, extract the inner block into a dedicated helper function.
-    - **Enforce Return-Early / Guard Clauses**: Use guard clauses at the beginning of functions to handle errors, empty states, or edge cases and return early (`if not data: return {}`). This completely flattens the code flow and eliminates nested `if/else` hierarchies.
-    - **Short, Single-Responsibility Functions (Max 30 Lines)**: Keep functions extremely focused. Ideally, a function should be under 30 lines of code. If a function is longer, decompose it into sequential steps, treating the parent function as an orchestrator that calls atomic helpers.
-    - **Simplify Boolean Conditions & Operators**: Do not chain multiple logical operators (`and`, `or`, `not`) in a single condition, as SonarQube increments complexity for every chain. Instead, extract complex logical checks into descriptive boolean helper functions (e.g., `_is_valid_payload(...)`) or break compound checks into separate guard clauses.
-    - **Avoid Reluctant/Greedy Regex Complexities**: For parsing, prefer clean, line-by-line string manipulations (like `split()`, `partition()`, `strip()`) or direct checks rather than complex, nested regular expressions which can trigger readability warnings (e.g. `python:S6019`).
-    - **Avoid Recursive Complexity**: Prefer iterative approaches or simple linear flows over recursion. Recursion breaks linear control flow and heavily penalizes Cognitive Complexity.
-  - **Deterministic Testing**: Write unit tests for core helpers and node functions. Mock external LLM and database operations using unit testing mocks or standard fixtures to guarantee fast, offline, and predictable tests.
-- **Logging and Console Output**:
-  - **Helper Modules, Graph Nodes, and Libraries**: Use standard Python logging with module-level loggers:
+### File Size & Modular Decomposition
+- **500-Line Maximum**: No single Python source file may exceed 500 lines.
+- Complex sub-systems must be decomposed into dedicated subpackages containing:
+  - `state.py`: TypedDict / Pydantic schemas.
+  - `nodes.py`: Atomic graph node implementations.
+  - `helpers.py`: Pure helper and utility routines.
+  - `graph.py`: Graph wiring and state-machine compilation.
+
+### Externalized Prompts
+- Long prompt templates, system instructions, and few-shot examples must be externalized into plain text (`.txt`), Markdown (`.md`), or YAML files inside `src/prompts/`. Never hardcode multi-paragraph prompts in Python source.
+
+### Error Handling & LLM Interfacing
+- Wrap external LLM calls and network operations in explicit try/except blocks with descriptive custom exceptions.
+- Always coerce LLM response content to `str` before downstream consumption (e.g. `str(response.content)`).
+- Implement explicit, user-configured fallback models where defined in `config.yaml`.
+
+### Configuration & Fail-Fast Mandate
+- **Strictly Config-Driven**: All model selections, step bindings, and operational paths must be resolved from `config.yaml` or explicit CLI flags. Never embed hardcoded fallback model names (e.g. `qwen2.5:7b`, `gpt-4o`, `gemma`) in Python source code.
+- **Fail-Fast Principles**:
+  - **Missing Configuration File**: If `config.yaml` does not exist, immediately raise `FileNotFoundError` with clear setup instructions. Never return a phantom internal dummy configuration.
+  - **Missing Step Binding**: If a pipeline step is invoked but absent in `config.yaml` under `STEPS`, immediately raise `KeyError`. Never silently fall back to an arbitrary default provider (e.g. Ollama).
+  - **Missing Model Name**: If a step or provider does not specify `MODEL_NAME`, immediately raise `ValueError`.
+  - **Secret Isolation**: Never place filesystem paths in `.env`. The `.env` file is strictly reserved for API credentials and secrets. Operational directories belong in `config.yaml` under `PATHS`.
+
+### Security & Path Validation (pythonsecurity:S8707)
+- **Path Traversal Prevention**: To eliminate directory traversal vulnerabilities, all filesystem reads and writes must pass through `validate_path()` in [src/utils.py](file:///C:/Users/bvrabete/source/personal/career-os/src/utils.py). Never read or write paths provided by CLI parameters or LLM outputs without canonicalization and sanitization.
+
+### Cognitive Complexity (SonarQube python:S3776)
+Keep cognitive complexity **strictly below 15** per function/method:
+- **Maximum 2 Levels of Nesting**: Extract deeply nested loops or conditionals into helper functions.
+- **Return-Early / Guard Clauses**: Handle preconditions, empty collections, and errors at the top of functions.
+- **Focused Functions (<= 30 lines)**: Functions should perform one single logical step. Orchestrators call atomic helpers.
+- **Linear Logic**: Avoid complex chained boolean operations (`and`, `or`, `not`) and complex regex backtracking.
+
+### Logging vs. Console UI
+- **Internal Modules (`src/generation/`, `src/ingestion/`, `src/utils.py`)**:
+  - Always use standard Python logging:
     ```python
     import logging
     logger = logging.getLogger(__name__)
     ```
-    Always log system messages (events, operations, debug details) through `logger.info()`, `logger.warning()`, `logger.exception()`, etc. Never use raw `print()` statements here, and never call `logging.basicConfig()` inside libraries, as it overrides the importing CLI's logging configurations.
-  - **CLI Entrypoint/Command Scripts** (e.g., `src/generate_cv.py`, `src/kb_ingest.py`, `src/kb_cleanup.py`):
-    - May configure the root logger (via `logging.basicConfig`) in `main()` or the `if __name__ == "__main__":` block.
-    - May use `print()` statements adorned with emojis (🚀, ✅, ❌, 📦, 🧹, ✨) *exclusively* for highly legible, user-facing console interactions and progress reporting.
-- **Strict Pre-Finalization Verification Mandate (Definition of Done)**:
-  Before declaring any task, modification, or bug fix complete and asking for final user approval, the agent **MUST** run and pass the following checklist:
-  1. **Automated Unit Tests**: Execute `uv run pytest` to ensure all existing and new tests pass with 100% success.
-  2. **Strict Type Compliance (Pylance/Pyright)**: Ensure all functions have full parameter and return type annotations. Proactively run `uv run pyright` on all modified files to ensure zero static type-checking errors (no untyped parameters, unbound variables, or type mismatches).
-  3. **SonarQube Quality Scan**: Proactively run a SonarQube code analysis (using the `sonar-analyze` skill or MCP tools) targeting the modified files. There must be:
-     - Zero new blocker or critical bugs.
-     - Zero security hotspots.
-     - Cognitive complexity score STRICTLY below 15 per function.
-  4. **Validation Summary**: The agent's final response must explicitly summarize the outputs of these checks, providing the test status, typing validation confirmation, and SonarQube analysis results.
+  - Never call `print()` or `logging.basicConfig()` inside library modules.
+- **CLI Scripts (`generate_cv.py`, `kb_ingest.py`, etc.)**:
+  - May configure root logging in `main()`.
+  - May use descriptive, emoji-enhanced `print()` calls (🚀, ✅, ❌, 📦, 🧹, ✨) for human-facing CLI progress.
 
+### Git & Version Control Policy
+- **User Manages Git Exclusively**: The user manages git directly. Agents must **NEVER** run git staging or commit commands (`git add`, `git commit`, `git push`, etc.).
+- **No Check-Ins Without Prior User Review**: All code changes must remain unstaged in the working directory so the user can thoroughly inspect and review them before check-in.
 
-## Legacy Note
-The scripts `kb_ingest.py`, `kb_refinery.py`, and `master_merger.py` (in `src/`) are largely superseded by the new LLM-driven Wiki workflow. Use the `uv run kb-ingest` command for new ingestion.
+---
+
+## 7. Definition of Done (Pre-Finalization Checklist)
+
+Before concluding any feature, refactor, or bug fix, the agent **MUST** execute and verify:
+
+1. **Unit Test Suite**:
+   ```bash
+   uv run pytest
+   ```
+   All tests must pass with 100% success.
+2. **Static Type Verification**:
+   ```bash
+   uv run mypy
+   ```
+   Must produce zero type errors and zero untyped definitions.
+3. **Linting & Code Cleanliness**:
+   ```bash
+   uv run ruff check src tests
+   ```
+   Must pass with zero lint errors or warnings.
+4. **Complexity & Security Validation**:
+   - Verify cognitive complexity remains < 15 per function.
+   - Confirm all file I/O operations utilize `validate_path()`.
