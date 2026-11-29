@@ -1,7 +1,44 @@
 """Strongly-typed Pydantic v2 models for CV Generation and Ingestion LLM step outputs."""
 
-from typing import Any
+from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class AnalyzerOutput(BaseModel):
+    """Industry-agnostic 4-Axis HR Job Architecture output from the Strategic Analyzer node."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    persona: str = "Experienced Professional"
+    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client"] = "direct_employer"
+    recruitment_agency_name: str | None = None
+    target_employer_name: str = "unknown-company"
+    target_organization_slug: str = "unknown-company"
+    target_role: str = "unknown-role"
+    career_stream: Literal["professional_ic", "people_management", "executive", "operations_support"] = "professional_ic"
+    career_level: Literal["entry", "mid", "senior", "lead_principal", "manager", "director_vp", "c_level"] = "senior"
+    work_mode: Literal["onsite", "hybrid", "remote", "unspecified"] = "unspecified"
+    employment_contract: Literal[
+        "permanent", "fixed_term", "contract_freelance", "part_time", "internship", "unspecified"
+    ] = "unspecified"
+    host_country: str | None = None
+    locations: list[str] = Field(default_factory=list)
+    job_family: str = ""
+    industry_domain: str = ""
+    employer_archetype: Literal[
+        "enterprise_corporate",
+        "intrapreneurial_bu",
+        "scaleup_growth",
+        "early_stage_startup",
+        "public_sector_nonprofit",
+        "consulting_agency",
+        "smb",
+    ] = "enterprise_corporate"
+    parallel_venture_policy: Literal["strict_single_timeline", "highlight_entrepreneurial"] = "strict_single_timeline"
+    keywords: list[str] = Field(default_factory=list)
+    expectations: str = "Standard professional CV"
+    suggested_region: str = "emea"
+    suggested_track: str = ""
 
 
 class ExperienceScoreOutput(BaseModel):

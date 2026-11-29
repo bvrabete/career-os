@@ -12,7 +12,7 @@ from generation import build_graph
 from ingestion.bootstrapping import is_wiki_initialized
 from kb_config import get_output_dir, get_wiki_dir, set_wiki_dir
 from tools.crm import record_application
-from utils import validate_path
+from utils import slugify_path_segment, validate_path
 from pdf_generator import generate_pdf
 from docx_generator import generate_docx
 
@@ -21,9 +21,7 @@ SUGGESTION_STR = "💡 Suggestion:"
 
 
 def parse_arguments() -> argparse.Namespace:
-    """
-    Parses command-line arguments for the CV generator.
-    """
+    """Parse command-line arguments for the CV generator."""
     args_parser = argparse.ArgumentParser(description="Agentic AI CV Generator")
     args_parser.add_argument("--jd", required=True,
                              help="Path to the Job Description text file")
@@ -133,9 +131,7 @@ def save_outputs(
 
 
 def compile_optional_formats(args: argparse.Namespace, draft: str, out_path: Path, final_state: dict[str, Any]) -> None:
-    """
-    Compiles PDF and DOCX formats if requested.
-    """
+    """Compile PDF and DOCX formats if requested."""
     if args.generate_pdf:
         logger.info("Compiling to PDF format...")
         try:
@@ -164,9 +160,7 @@ def compile_optional_formats(args: argparse.Namespace, draft: str, out_path: Pat
 
 
 def _parse_synthesis_metadata(file_path: Path) -> dict[str, str]:
-    """
-    Parses status and created date from an existing synthesis file's frontmatter.
-    """
+    """Parse status and created date from an existing synthesis file's frontmatter."""
     metadata = {"status": "", "created": ""}
     try:
         with open(file_path, "r", encoding="utf-8") as f:
@@ -271,30 +265,31 @@ def _triage_pipeline_exception(e: Exception) -> None:
 
 
 def _resolve_synthesis_path(company_clean: str, role_clean: str, today_str: str) -> tuple[Path, str]:
-    """Finds or constructs the appropriate application archive file path under <wiki_dir>/applications/."""
-    apps_dir = get_wiki_dir() / "applications"
-    apps_dir.mkdir(parents=True, exist_ok=True)
+    """Find or construct the nested dossier CV path: <wiki_dir>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md."""
+    company_dir = get_wiki_dir() / "applications" / company_clean
+    company_dir.mkdir(parents=True, exist_ok=True)
 
     existing_path: Path | None = None
     created_date = today_str
 
-    prefix = f"synthesis-cv-{company_clean}-{role_clean}"
-    for child in apps_dir.rglob(f"{prefix}*.md"):
-        meta = _parse_synthesis_metadata(child)
+    for dossier in sorted(company_dir.glob(f"*-{role_clean}")):
+        candidate_cv = dossier / "cv.md"
+        if not candidate_cv.is_file():
+            continue
+        meta = _parse_synthesis_metadata(candidate_cv)
         if meta.get("status") == "Generated":
-            existing_path = child
+            existing_path = candidate_cv
             if meta.get("created"):
                 created_date = meta["created"]
             break
 
     if existing_path:
-        logger.info("Reusing active 'Generated' application file: %s", existing_path.name)
+        logger.info("Reusing active 'Generated' application dossier: %s", existing_path.parent.name)
         return existing_path, created_date
 
-    dossier_dir = apps_dir / f"{today_str}-{company_clean}-{role_clean}"
+    dossier_dir = company_dir / f"{today_str}-{role_clean}"
     dossier_dir.mkdir(parents=True, exist_ok=True)
-    synthesis_filename = f"synthesis-cv-{company_clean}-{role_clean}-{today_str}.md"
-    return dossier_dir / synthesis_filename, created_date
+    return dossier_dir / "cv.md", created_date
 
 
 def _save_and_compile_outputs(
@@ -333,12 +328,15 @@ updated: {today_str}
     compile_optional_formats(args, draft, out_path, final_state)
 
     try:
-        company_clean = "".join(c if c.isalnum() or c in "-_" else "_" for c in company).lower()
-        role_clean = "".join(c if c.isalnum() or c in "-_" else "_" for c in role).lower()
-        dossier_dir = validate_path(get_wiki_dir() / "applications" / f"{today_str}-{company_clean}-{role_clean}")
+        dossier_dir = validate_path(synthesis_path.parent)
         dossier_dir.mkdir(parents=True, exist_ok=True)
-        (dossier_dir / "Tailored_CV.md").write_text(draft, encoding="utf-8")
         (dossier_dir / "jd.md").write_text(str(final_state.get("job_description", "")), encoding="utf-8")
+        if args.generate_docx:
+            docx_template = args.template or final_state.get("docx_template", "base")
+            generate_docx(draft, str(dossier_dir / "cv.docx"), template=docx_template)
+        if args.generate_pdf:
+            pdf_template = args.template or final_state.get("pdf_template", "templates/base.css")
+            generate_pdf(draft, str(dossier_dir / "cv.pdf"), pdf_template)
         if final_state.get("long_draft"):
             (dossier_dir / "long-matching-draft.json").write_text(
                 json.dumps(final_state["long_draft"], indent=2, cls=EnhancedJSONEncoder),
@@ -487,8 +485,8 @@ def main() -> None:
     company: str = final_state.get("target_organization_slug", "unknown-company")
     role: str = final_state.get("target_role", "unknown-role")
 
-    company_clean = "".join(c if c.isalnum() or c in "-_" else "_" for c in company).lower()
-    role_clean = "".join(c if c.isalnum() or c in "-_" else "_" for c in role).lower()
+    company_clean = slugify_path_segment(company, max_len=24, fallback="unknown-company")
+    role_clean = slugify_path_segment(role, max_len=36, fallback="unknown-role")
     today_str = datetime.now().date().isoformat()
 
     synthesis_path, created_date = _resolve_synthesis_path(company_clean, role_clean, today_str)

@@ -19,7 +19,7 @@ import yaml
 from kb_config import get_model_for_step, get_wiki_dir, set_wiki_dir
 from tools.catalog import save_catalog
 from tools.sync_case_studies import sync_case_studies
-from utils import extract_wikilink_slug, format_wikilink, format_wikilink_list, validate_path
+from utils import extract_wikilink_slug, format_wikilink, format_wikilink_list, slugify_path_segment, validate_path
 
 logger = logging.getLogger(__name__)
 
@@ -219,6 +219,107 @@ def _normalize_single_file_frontmatter(md_file: Path, dry_run: bool) -> tuple[bo
     return modified, org_slug
 
 
+def _extract_dossier_meta_from_cv(cv_file: Path, fallback_name: str) -> tuple[str, str, str]:
+    """Extract (date_str, company_slug, role_slug) from a synthesis CV frontmatter or folder/file name."""
+    date_str, company_raw, role_raw = "", "", ""
+    try:
+        content = cv_file.read_text(encoding="utf-8")
+        if content.startswith("---"):
+            parts = content.split("---", 2)
+            if len(parts) >= 3:
+                fm = yaml.safe_load(parts[1]) or {}
+                if isinstance(fm, dict):
+                    date_str = str(fm.get("created") or fm.get("updated") or "")[:10]
+                    company_raw = extract_wikilink_slug(fm.get("target_organization")) or ""
+                    role_raw = str(fm.get("target_role") or "")
+    except Exception:
+        pass
+
+    name_clean = fallback_name.removesuffix(".md").removeprefix("synthesis-cv-")
+    date_match = re.search(r"(\d{4}-\d{2}-\d{2})", name_clean)
+    if not date_str and date_match:
+        date_str = date_match.group(1)
+    if not date_str:
+        date_str = date.today().isoformat()
+
+    remainder = re.sub(r"^\d{4}-\d{2}-\d{2}-?", "", name_clean)
+    remainder = re.sub(r"-?\d{4}-\d{2}-\d{2}$", "", remainder).strip("-_")
+    if not company_raw and remainder:
+        parts_rem = remainder.split("-", 1)
+        company_raw = parts_rem[0]
+        if not role_raw and len(parts_rem) > 1:
+            role_raw = parts_rem[1]
+
+    company_slug = slugify_path_segment(company_raw, max_len=24, fallback="unknown-company")
+    role_slug = slugify_path_segment(role_raw or remainder, max_len=36, fallback="unknown-role")
+    return date_str, company_slug, role_slug
+
+
+def _update_crm_paths(crm_path: Path, path_map: dict[str, str], dry_run: bool) -> None:
+    """Rewrite migrated application paths inside applications/applications.yaml."""
+    if not path_map or not crm_path.exists() or dry_run:
+        return
+    try:
+        text = crm_path.read_text(encoding="utf-8")
+        updated = text
+        for old_rel, new_rel in path_map.items():
+            updated = updated.replace(old_rel, new_rel)
+            updated = updated.replace(old_rel.replace("/", "\\"), new_rel)
+        if updated != text:
+            validate_path(crm_path).write_text(updated, encoding="utf-8")
+    except Exception as e:
+        logger.warning("Failed to update CRM paths in %s: %s", crm_path, e)
+
+
+def migrate_application_dossiers(wiki_dir: Path, dry_run: bool = False) -> dict[str, int]:
+    """Reorganize flat legacy applications/ dossiers and loose synthesis-cv-*.md files into applications/{company}/{date}-{role}/cv.md."""
+    vault_root = wiki_dir.parent if wiki_dir.name == "wiki" else wiki_dir
+    apps_dir = vault_root / "applications"
+    stats = {"dossiers_migrated": 0, "files_migrated": 0}
+    if not apps_dir.is_dir():
+        return stats
+
+    path_map: dict[str, str] = {}
+    for entry in sorted(apps_dir.iterdir()):
+        if entry.is_dir() and re.match(r"^\d{4}-\d{2}-\d{2}-", entry.name):
+            synth_files = list(entry.glob("synthesis-cv-*.md"))
+            primary_cv = synth_files[0] if synth_files else (entry / "cv.md" if (entry / "cv.md").exists() else entry / "Tailored_CV.md")
+            if not primary_cv.exists():
+                continue
+            date_str, comp_slug, role_slug = _extract_dossier_meta_from_cv(primary_cv, entry.name)
+            target_dir = apps_dir / comp_slug / f"{date_str}-{role_slug}"
+            stats["dossiers_migrated"] += 1
+            old_rel = f"applications/{entry.name}/{primary_cv.name}"
+            new_rel = f"applications/{comp_slug}/{date_str}-{role_slug}/cv.md"
+            path_map[old_rel] = new_rel
+            if dry_run:
+                print(f"  [DRY RUN] Would migrate dossier: {entry.name} -> {comp_slug}/{date_str}-{role_slug}/cv.md")
+            else:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(primary_cv), str(target_dir / "cv.md"))
+                for extra in list(entry.iterdir()):
+                    if extra.name == "Tailored_CV.md" and (target_dir / "cv.md").exists():
+                        extra.unlink()
+                    elif extra.is_file() and not (target_dir / extra.name).exists():
+                        shutil.move(str(extra), str(target_dir / extra.name))
+                shutil.rmtree(entry, ignore_errors=True)
+        elif entry.is_file() and entry.name.startswith("synthesis-cv-") and entry.suffix == ".md":
+            date_str, comp_slug, role_slug = _extract_dossier_meta_from_cv(entry, entry.name)
+            target_dir = apps_dir / comp_slug / f"{date_str}-{role_slug}"
+            stats["files_migrated"] += 1
+            path_map[f"wiki/synthesis/{entry.name}"] = f"applications/{comp_slug}/{date_str}-{role_slug}/cv.md"
+            path_map[f"applications/{entry.name}"] = f"applications/{comp_slug}/{date_str}-{role_slug}/cv.md"
+            if dry_run:
+                print(f"  [DRY RUN] Would migrate file: {entry.name} -> {comp_slug}/{date_str}-{role_slug}/cv.md")
+            else:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                if not (target_dir / "cv.md").exists():
+                    shutil.move(str(entry), str(target_dir / "cv.md"))
+
+    _update_crm_paths(apps_dir / "applications.yaml", path_map, dry_run=dry_run)
+    return stats
+
+
 def normalize_wiki_frontmatter(wiki_dir: Path, dry_run: bool = False) -> dict[str, int]:
     """Repair unquoted [[slug]] YAML nested lists across the wiki, migrate legacy root/app files, and create company entities."""
     vault_root = wiki_dir.parent if wiki_dir.name == "wiki" else wiki_dir
@@ -286,6 +387,8 @@ def normalize_wiki_frontmatter(wiki_dir: Path, dry_run: bool = False) -> dict[st
                     f"---\n{fm_yaml}\n---\n\n# {title}\n\nCompany entity record.\n",
                     encoding="utf-8",
                 )
+    mig_stats = migrate_application_dossiers(vault_root, dry_run=dry_run)
+    stats.update(mig_stats)
     return stats
 
 
@@ -325,9 +428,7 @@ def extract_voice_profile(wiki_dir: Path, dry_run: bool = False) -> Path:
 
 
 def main() -> None:
-    """
-    CLI Main entry point for the experiences cleanup tool.
-    """
+    """CLI entry point for the experiences cleanup and migration tool."""
     if hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(encoding="utf-8")
@@ -339,25 +440,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Career OS Experiences Retroactive Cleanup Tool")
     parser.add_argument("--wiki-dir", help="Path to llm-wiki folder (defaults to PATHS.WIKI_DIR in config.yaml)")
     parser.add_argument("--dry-run", action="store_true", help="Analyze files but do not modify them")
-    parser.add_argument(
-        "--sync-case-studies", action="store_true",
-        help="Synchronize deep-dive case studies into parent experience achievements"
-    )
+    parser.add_argument("--sync-case-studies", action="store_true", help="Sync case studies into parent experiences")
     parser.add_argument("--generate-catalog", action="store_true", help="Generate or update catalog.json index")
-    parser.add_argument(
-        "--normalize-frontmatter", action="store_true",
-        help="Normalize unquoted [[slug]] wikilinks in YAML frontmatter and generate missing company entities"
-    )
-    parser.add_argument(
-        "--extract-voice", action="store_true",
-        help="Generate or refresh wiki/voice/my-voice.md from cover letters and notes"
-    )
+    parser.add_argument("--normalize-frontmatter", action="store_true", help="Normalize YAML frontmatter & entities")
+    parser.add_argument("--extract-voice", action="store_true", help="Refresh wiki/voice/my-voice.md")
+    parser.add_argument("--migrate-applications", action="store_true", help="Migrate flat applications/ to nested layout")
     args = parser.parse_args()
 
     if args.wiki_dir:
         set_wiki_dir(args.wiki_dir)
 
     wiki_dir = get_wiki_dir()
+
+    if args.migrate_applications:
+        stats = migrate_application_dossiers(wiki_dir, dry_run=args.dry_run)
+        print(f"✨ Application dossier migration complete: {stats}")
+        return
 
     if args.normalize_frontmatter:
         stats = normalize_wiki_frontmatter(wiki_dir, dry_run=args.dry_run)

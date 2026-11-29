@@ -42,19 +42,10 @@ from generation.helpers import (
     retrieve_voice_guide,
     robust_json_loads,
 )
+from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
 import generation.skills_helper as skills_helper
-from generation.state import (
-    AnalyzerOutput,
-    AuditOutput,
-    CVPipelineState,
-    RegionalStrategy,
-    TrackStrategy,
-)
-from kb_config import (
-    get_model_for_step,
-    get_strategy_default,
-    get_wiki_dir,
-)
+from generation.state import AnalyzerOutput, AuditOutput, CVPipelineState, RegionalStrategy, TrackStrategy
+from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
 
 logger = logging.getLogger(__name__)
 
@@ -70,11 +61,7 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
     default_strategy = get_strategy_default()
     if not available_tracks:
         available_tracks = [
-            "engineering-management",
-            "staff-principal",
-            "executive",
-            "startup-founding-engineer",
-            "general-engineering",
+            "engineering-management", "staff-principal", "executive", "startup-founding-engineer", "general-engineering"
         ]
 
     analyzer_template = load_prompt("analyzer.txt")
@@ -96,12 +83,39 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
         keywords = parsed.keywords
         locations = parsed.locations
         expectations = parsed.expectations
-        region = str(raw_data.get("suggested_region", default_strategy)).lower()
-        track = str(raw_data.get("suggested_track", "engineering-management")).lower()
-        org_type, agency_name, employer_name, target_org = _resolve_target_employer_slug(raw_data)
-        target_role = parsed.target_role
+        career_stream = str(raw_data.get("career_stream", ""))
+        career_level = str(raw_data.get("career_level", ""))
+        work_mode = parsed.work_mode
+        employment_contract = parsed.employment_contract
+        host_country = parsed.host_country
+        job_family = parsed.job_family
+        industry_domain = parsed.industry_domain
         employer_archetype = parsed.employer_archetype
         parallel_venture_policy = parsed.parallel_venture_policy
+        region = reconcile_location_strategy(
+            str(raw_data.get("suggested_region", default_strategy)).lower(),
+            locations,
+            jd,
+            available_locations,
+            default_strategy=default_strategy,
+            host_country=host_country,
+            work_mode=work_mode,
+            wiki_dir=wiki_dir,
+        )
+        org_type, agency_name, employer_name, target_org = _resolve_target_employer_slug(raw_data)
+        target_role = parsed.target_role
+        raw_track = str(raw_data.get("suggested_track", "")).lower()
+        track = reconcile_track_strategy(
+            raw_track,
+            target_role,
+            available_tracks,
+            career_stream=career_stream,
+            career_level=career_level,
+            employer_archetype=employer_archetype,
+            wiki_dir=wiki_dir,
+        )
+        if track == "startup-founding-engineer" or employer_archetype == "early_stage_startup":
+            parallel_venture_policy = "highlight_entrepreneurial"
     except Exception as e:
         logger.warning("Failed to parse JSON from Analyzer, falling back to heuristics: %s", e)
         persona = content
@@ -109,12 +123,19 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
         locations = []
         expectations = "Standard professional CV"
         region = default_strategy
-        track = "engineering-management"
+        track = ""
         org_type = "direct_employer"
         agency_name = ""
         employer_name = ""
         target_org = "unknown-company"
         target_role = "unknown-role"
+        career_stream = "professional_ic"
+        career_level = "senior"
+        work_mode = "unspecified"
+        employment_contract = "unspecified"
+        host_country = None
+        job_family = ""
+        industry_domain = ""
         employer_archetype = "enterprise_corporate"
         parallel_venture_policy = "strict_single_timeline"
 
@@ -141,6 +162,13 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
         "target_employer_name": employer_name,
         "target_organization_slug": target_org,
         "target_role": target_role,
+        "career_stream": career_stream or "professional_ic",
+        "career_level": career_level or "senior",
+        "work_mode": work_mode,
+        "employment_contract": employment_contract,
+        "host_country": host_country,
+        "job_family": job_family,
+        "industry_domain": industry_domain,
         "employer_archetype": employer_archetype,
         "parallel_venture_policy": parallel_venture_policy,
     }
@@ -174,6 +202,7 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         max_pages=strategy_obj.max_pages,
         target_track=track,
         org_culture=track_obj.org_culture,
+        parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
     )
     education_content = retrieve_and_deduplicate_education(wiki_dir)
 
@@ -193,22 +222,18 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     skill_bridging_map = generate_skill_bridging_map(llm, skills_content, keywords)
     subject_info = get_subject_info(wiki_dir)
 
-    voice_block = f"\n--- CANDIDATE VOICE & STYLE GUIDE ---\n{voice_guide}\n" if voice_guide else ""
-    context_info = f"""
---- SUBJECT PROFILE (The Truth Source for Contact/Bio) ---
-{subject_info}
-{voice_block}
---- ROLE CONTEXT ---
-Target Locations: {', '.join(locations)}
-CV Format Expectations: {expectations}
-Target Page Budget: {strategy_obj.max_pages} Page(s)
-
---- REGIONAL TAILORING STRATEGY ({region.upper()}) ---
-{strategy_text}
-
---- CAREER TRACK STRATEGY ({track.upper()}) ---
-{track_strategy_text}
-"""
+    context_info = build_role_context_info(
+        dict(state),
+        subject_info,
+        voice_guide,
+        locations,
+        expectations,
+        strategy_obj.max_pages,
+        region,
+        strategy_text,
+        track,
+        track_strategy_text,
+    )
 
     return {
         "selected_entries": selected_content,

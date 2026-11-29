@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-11-29
+
+### Added
+- **Industry-Universal 4-Axis HR Job Architecture (`AnalyzerOutput`)**: Replaced tech-only track heuristics with universal Mercer/WTW/Radford/ESCO-aligned typed classification (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) in `src/schemas/cv_models.py` and `src/prompts/cv_gen/analyzer.txt`.
+- **Dynamic Frontmatter-Driven Strategy Matching**: Added `reconcile_location_strategy` and `reconcile_track_strategy` in `src/generation/strategy.py` to match `host_country`, `work_mode`, `career_stream`, and `career_level` dynamically against any custom location or track strategy files in `<wiki_dir>/wiki/strategies/`.
+- **Structured CV Schema & Final-Stage Deterministic ATS Renderer**: Added `StructuredCVDocument` (`src/schemas/cv_models.py`) and pure-Python `render_ats_markdown` (`src/generation/cv_renderer.py`), decoupling LLM content synthesis from deterministic ATS-safe Markdown/DOCX/PDF formatting (strict H1/H2/H3 hierarchy, categorized skills bullets with zero Markdown tables, dedicated `## Languages` section with standardized CEFR labels, and clickable `mailto:`/`https://` hyperlinks).
+- **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Added `resolve_timeline_conflicts` and `_is_anchor_tenure` in `src/generation/grouping.py` to enforce clean, non-overlapping employment timelines for corporate/enterprise targets while protecting high-relevance multi-year corporate tenures from 1-line compression.
+- **Nested Company Application Dossiers & Windows-Safe Path Slugs**: Added `slugify_path_segment` in `src/utils.py`, nested `applications/{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers in `src/generate_cv.py` (eliminating redundant long `synthesis-cv-...` filenames and duplicate `Tailored_CV.md` copies), and `uv run kb-cleanup --migrate-applications` in `src/kb_cleanup.py`.
+
+### Changed
+- **Vault Folder Topology Alignment**: Standardized `<wiki_dir>/` root layout with `log.md`, `catalog.json`, `templates/`, and `applications/` (`applications.yaml` + nested company dossiers) at the vault root, keeping `<wiki_dir>/wiki/` strictly for canonical career entities.
+- **Strongly-Typed Pydantic v2 Pipeline Outputs**: Migrated all generation and ingestion LLM steps (`node_analyzer`, `_score_single_experience`, `compress_*_llm`, `generate_skill_bridging_map`, `extract_requirements_from_jd`, `node_drafter`, `node_compressor`, `node_auditor`, `node_classifier`, `_extract_*`) to validate responses against Pydantic v2 models.
+- **Config-Driven `AppConfig` & Persistent Client Caching**: Routed all configuration getters in `src/kb_config.py` through `load_typed_config() -> AppConfig` and cached `ChatGoogleGenerativeAI` clients per `(model_name, temperature)` to prevent Windows ephemeral socket exhaustion (`WinError 10013`).
+- **Pure `pytest` + `monkeypatch` Test Suite**: Migrated the entire test suite to native `pytest` (`assert`, `pytest.raises`, `monkeypatch`, `tmp_path`) with `-m ollama` and `-m live_llm` integration markers excluded by default.
+
+### Fixed
+- Fixed `--wiki-dir` CLI override ordering in `src/generate_cv.py` so `set_wiki_dir()` runs before `is_wiki_initialized()`.
+- Fixed YAML frontmatter stripping in `assemble_role_evidence_bundles` (`src/generation/retrieval.py`) and `parse_experience_entry_to_dict` (`src/generation/evidence_mapping.py`) so YAML `skills:` and `patents:` list items are never extracted as achievement bullets.
+- Fixed `is_contact_line` formatting and added Markdown table normalization in `src/docx_generator.py`, and suppressed WeasyPrint's import-time stderr banner on Windows when GTK3/Pango is absent.
+
 ## [1.5.0] - 2026-07-26
 
 ### Added
