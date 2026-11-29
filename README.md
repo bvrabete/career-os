@@ -57,33 +57,38 @@ graph TD
         Notes["wiki/notes/<br>(Performance Reviews)"]
         CoverLetters["wiki/cover-letters/"]
         Strategies["wiki/strategies/"]
-        Synthesis["wiki/synthesis/<br>(CRM Applied CV Archive)"]
+    end
+
+    subgraph APPS ["Application Dossiers & CRM"]
+        Dossiers["applications/&lt;company&gt;/&lt;date&gt;-&lt;role&gt;/<br>(cv.md, jd.md, cv.docx, scorecard)"]
+        CRM["applications/applications.yaml"]
     end
 
     Writer --> WIKI
 
     subgraph GENERATION ["Core: CV Generation (cv-gen)"]
         direction TB
-        JD["Job Description"] --> Analyzer["ANALYSIS<br>(Extract persona, org, role, region)"]
-        Analyzer --> Retriever["RETRIEVAL<br>(Rank experiences, projects, patents, notes,<br>retrieve few-shots, and build skill-bridge map)"]
+        JD["Job Description"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
+        Analyzer --> Retriever["RETRIEVAL<br>(Rank experiences, resolve timeline overlaps,<br>retrieve few-shots, build skill-bridge map)"]
         
-        Retriever --> Drafter["DRAFTING<br>(Tailor CV, resolve skill-bridge, inject My Voice, mirror few-shots)"]
-        Drafter --> Refiner["REFINER<br>(Validate density & page count limit)"]
-        Refiner --> Auditor["AUDIT<br>(Brutally honest recruiter check)"]
+        Retriever --> Drafter["DRAFTING<br>(Synthesize StructuredCVDocument JSON)"]
+        Drafter --> Refiner["REFINER & COMPRESSOR<br>(Enforce page budget on structured CV)"]
+        Refiner --> Auditor["AUDIT<br>(Structured ATS Scorecard & Recruiter Check)"]
         
-        Auditor -->|Feedback / Density Error| Drafter
+        Auditor -->|Feedback| Drafter
         
-        FinalCV["Final Tailored CV<br>(Markdown + context.json)"]
+        FinalCV["Deterministic ATS Formatter<br>(Markdown + context.json)"]
         Auditor -->|PASS| FinalCV
         
-        PDF["PDF Compilation<br>(WeasyPrint via final CSS template)"]
-        Word["Word Compilation<br>(pure-Python docx)"]
+        PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
+        Word["Word Compilation<br>(pure-Python python-docx)"]
         FinalCV -->|--generate-pdf| PDF
         FinalCV -->|--generate-docx| Word
     end
 
     WIKI -->|Read Profile Data| Retriever
-    FinalCV -->|Automatic CRM Archiving| Synthesis
+    FinalCV -->|Automatic Dossier & CRM Archiving| Dossiers
+    Dossiers --> CRM
 ```
 
 ---
@@ -103,6 +108,9 @@ To maintain structural integrity and high ingestion speeds, `kb-ingest` employs:
 
 To ensure a perfectly structured, compact, and compliant CV, the generation pipeline utilizes:
 
+* **Industry-Universal 4-Axis HR Job Architecture**: Classifies any job description (tech or non-tech) into strongly-typed Mercer/WTW/Radford/ESCO dimensions (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) and matches them dynamically against `<LLM_WIKI_DIR>/wiki/strategies/` frontmatter.
+* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: Intermediate nodes (`Analyzer`, `Retriever`, `Drafter`, `Compressor`, `Auditor`) exchange strongly-typed Pydantic v2 models (`StructuredCVDocument`, `AuditOutput`), while a pure-Python renderer formats the final ATS-safe Markdown, Word (`.docx`), and PDF documents at the very end (strict `#` / `##` / `###` hierarchy, categorized skills bullets with zero Markdown tables, dedicated `## Languages` section, and clickable `mailto:`/`https://` hyperlinks).
+* **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Under `strict_single_timeline` (enterprise/corporate targets), automatically demotes concurrent side-ventures overlapping recent permanent roles, clamps gap-bridging ventures to non-overlapping windows, suppresses subsumed low-relevance short contracts, and protects multi-year high-relevance corporate tenures from 1-line compression.
 * **Dynamic 10-Year Boundary Calculation**: Old roles are dynamically determined based on `current_year - 10` (e.g., 2016 or earlier when running in 2026), replacing any hardcoded year limits.
 * **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., multi-role tenures at the same employer) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
 * **Nested Grouped Compression**: Consolidated company groups are compressed using a specialized LLM instruction (`compress_grouped_experience.txt`) to produce a beautifully nested Markdown list layout with 1-line impact summaries for each role, guaranteeing a clean and space-efficient timeline under tight page constraints.
@@ -174,13 +182,20 @@ Point the generator at a Job Description text file and specify your external wik
 
 #### 🗂️ Zero-Config Default (Highly Recommended)
 
-By default, you do not need to specify an output file! If you omit the `--out` argument, CareerOS automatically saves the frontmatter-tracked, CRM-ready Markdown CV directly into your external wiki's synthesis folder (`<LLM_WIKI_DIR>/wiki/synthesis/synthesis-cv-{company}-{role}-{date}.md`), keeping your workspace clean and logging your application history:
+By default, you do not need to specify an output file! CareerOS automatically archives each application in a short, Windows-safe nested company dossier (`<LLM_WIKI_DIR>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md`, alongside `jd.md`, `audit-scorecard.json`, `long-matching-draft.json`, and `cv.docx`/`cv.pdf` when requested), logs the run in `<LLM_WIKI_DIR>/applications/applications.yaml`, and exports a clean copy to `OUTPUT_DIR` (`ai-generated-cvs/`):
 
 ```bash
 uv run cv-gen --jd job-descriptions/target_jd.txt --wiki-dir /path/to/my-external-wiki
 ```
 
-If you append `--generate-pdf` or `--generate-docx`, it will compile a clean PDF or Word (.docx) document alongside the Markdown file inside the same synthesis folder, while dynamically filtering out raw tracking frontmatter headers so your resume remains perfectly professional.
+If you append `--generate-pdf` or `--generate-docx`, CareerOS compiles clean PDF or Word (`.docx`) documents both in the application dossier (`cv.docx` / `cv.pdf`) and adjacent to your export path, automatically stripping YAML tracking frontmatter.
+
+To migrate legacy flat `applications/` folders or `wiki/synthesis/` files into the nested `applications/{company}/{YYYY-MM-DD}-{role}/cv.md` layout:
+
+```bash
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --migrate-applications --dry-run
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --migrate-applications
+```
 
 #### 💾 Custom File Output & Theming
 
@@ -320,14 +335,14 @@ SCORING:
 ```
 
 #### Track Frontmatter Overrides
-Any career track strategy file under `<LLM_WIKI_DIR>/wiki/strategies/tracks/<track>.md` can specify its target organizational culture:
+Any career track strategy file under `<LLM_WIKI_DIR>/wiki/strategies/tracks/<track>.md` can declare its universal `career_stream` and target `org_culture`:
 
 ```yaml
 ---
 type: strategy-track
-title: "Engineering Management Track"
-org_culture: corporate # or 'startup'
-...
+title: "Executive Leadership Track"
+career_stream: executive # professional_ic | people_management | executive | operations_support
+org_culture: corporate   # or 'startup'
 ---
 ```
 
@@ -375,14 +390,16 @@ Now, GitHub will block any Pull Request from merging unless all unit tests pass 
 
 CareerOS treats your professional history as a queryable graph. By defining the `LLM_WIKI_DIR` environment variable, your database is decoupled from this engine, allowing you to run it against multiple independent career graphs safely.
 
-### Structured Graph Layout (under `<LLM_WIKI_DIR>/wiki/`)
+### Structured Vault Layout (under `<LLM_WIKI_DIR>/`)
 
-1. **Experiences (`wiki/experiences/`)**: Canonical, structured records of professional roles (The Source of Truth).
-2. **Projects & Patents (`wiki/projects/`, `wiki/patents/`)**: Standalone, reusable technical accomplishments, cross-linked back to experiences via frontmatter (e.g., `organization: "[[acme-corp]]"`).
-3. **Skills & Languages (`wiki/skills/`)**: Deep capabilities and languages, referencing specific experience nodes where they were demonstrated.
-4. **Strategies (`wiki/strategies/`)**: Regional tailoring profiles containing localized bio copy, relocation rules, and style guidelines (e.g., Dutch directness vs. US brevity).
-5. **Notes (`wiki/notes/`)**: Peer praise, performance reviews (`tags: ["performance-review"]`), and subjective reflections which are dynamically injected to enrich descriptions and enforce the **"My Voice" Standard**.
-6. **Cover Letters (`wiki/cover-letters/`)**: Historical applications archived for style and tone consistency.
+- **Vault Root**: `schema.md`, `mappings.md`, `purpose.md`, `log.md`, `catalog.json`, `templates/*.css`, and `applications/` (`applications.yaml` CRM registry + nested `{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers).
+- **Canonical Knowledge Graph (`<LLM_WIKI_DIR>/wiki/`)**:
+  1. **Experiences (`wiki/experiences/`)**: Canonical, structured records of professional roles (The Source of Truth).
+  2. **Projects & Patents (`wiki/projects/`, `wiki/patents/`)**: Standalone, reusable accomplishments, cross-linked back to experiences via frontmatter (e.g., `organization: "[[acme-corp]]"`).
+  3. **Skills & Languages (`wiki/skills/`, `wiki/languages/`)**: Deep capabilities and spoken languages, referencing specific experience nodes where they were demonstrated.
+  4. **Strategies (`wiki/strategies/locations/`, `wiki/strategies/tracks/`)**: Regional tailoring profiles and career track rules dynamically matched via YAML frontmatter.
+  5. **Notes & Voice (`wiki/notes/`, `wiki/voice/`)**: Peer praise, performance reviews (`tags: ["performance-review"]`), and personal style guides (`my-voice.md`).
+  6. **Cover Letters (`wiki/cover-letters/`)**: Historical applications archived for style and tone consistency.
 
 ### 🌐 Visualizing Your Knowledge Graph
 CareerOS adheres strictly to **Andrej Karpathy's LLM-Wiki standard** (100% plain Markdown + YAML frontmatter + `[[wikilinks]]`). You can open and visualize your graph interchangeably using:

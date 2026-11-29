@@ -3,6 +3,7 @@
 import re
 from typing import Annotated, Any, Literal
 from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
+from schemas.cv_models import AnalyzerOutput as AnalyzerOutput
 from utils import extract_wikilink_list, extract_wikilink_slug
 
 DATE_ISO_PATTERN = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$|^Present$", re.IGNORECASE)
@@ -445,24 +446,6 @@ class TailoredLongDraft(BaseModel):
     synthesized_roles: list[SynthesizedRole] = Field(default_factory=list)
     standalone_projects: list[str] = Field(default_factory=list)
     standalone_patents_publications: list[str] = Field(default_factory=list)
-
-
-class AnalyzerOutput(BaseModel):
-    """Structured Pydantic output from the Strategic Analyzer node."""
-    model_config = ConfigDict(populate_by_name=True, extra="allow")
-    persona: str = "Senior Engineering Leader"
-    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client"] = "direct_employer"
-    recruitment_agency_name: str | None = None
-    target_employer_name: str = "unknown-company"
-    target_organization_slug: str = "unknown-company"
-    target_role: str = "unknown-role"
-    keywords: list[str] = Field(default_factory=list)
-    locations: list[str] = Field(default_factory=list)
-    expectations: str = "Standard professional CV"
-    suggested_region: str = "emea"
-    suggested_track: str = "engineering-management"
-    employer_archetype: Literal["enterprise_corporate", "intrapreneurial_bu", "scaleup_growth", "early_stage_startup"] = "enterprise_corporate"
-    parallel_venture_policy: Literal["strict_single_timeline", "highlight_entrepreneurial"] = "strict_single_timeline"
 
 
 class DimensionScore(BaseModel):

@@ -305,7 +305,7 @@ Keep cognitive complexity **strictly below 15** per function/method:
 - **Use `tmp_path` for Temporary Files**: Always use pytest's `tmp_path: Path` fixture for temporary directories and files rather than manual `tempfile.mkdtemp()` / `shutil.rmtree()` boilerplate.
 
 ### Codebase Search & Discovery (Codebase-Memory MCP First)
-- **Mandatory MCP Indexing & Persistence**: The repository must be indexed with persistence using `codebase-memory-mcp`. The knowledge graph (`home-bvrabete-Documents-cv-generator-engine`) is the authoritative architectural and structural index for all code exploration.
+- **Mandatory MCP Indexing & Persistence**: The repository must be indexed as a standalone project with local persistence (`.codebase-memory/graph.db.zst`) using `codebase-memory-mcp` (`C-Users-bvrabete-source-personal-career-os`), with no cross-repository links.
 - **Strict Prohibition on Unfiltered Global File Searches**: Never execute unfiltered global searches (`find .`, `grep -r`, glob across root) that scan and pull noisy build artifacts, virtual environments (`.venv`), or cache directories (`.mypy_cache`, `.ruff_cache`, `__pycache__`) into context. This wastes context tokens and degrades agent reasoning.
 - **Priority Order**:
   1. `search_graph` — find functions, classes, routes, or variables by name pattern.
@@ -344,3 +344,6 @@ Before concluding any feature, refactor, or bug fix, the agent **MUST** execute 
 4. **Complexity & Security Validation**:
    - Verify cognitive complexity remains < 15 per function.
    - Confirm all file I/O operations utilize `validate_path()`.
+5. **Changelog & Documentation Maintenance (Mandatory for Every Change)**:
+   - Update `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format (`Added`, `Changed`, `Fixed`, `Removed`) for every feature, refactor, or bug fix.
+   - Review and update `README.md` whenever CLI flags, folder layouts, pipeline architecture, or configuration options change.

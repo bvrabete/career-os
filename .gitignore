@@ -53,3 +53,7 @@ output
 
 # AI agent discussion folder
 conductor/*
+
+
+# Codebase memory database
+.codebase-memory

@@ -63,6 +63,27 @@ def sanitize_slug(text: str) -> str:
     return cleaned.strip()
 
 
+def slugify_path_segment(text: str, max_len: int = 36, fallback: str = "item") -> str:
+    """
+    Convert arbitrary text into a short, Windows-safe kebab-case path segment:
+    - Trims whitespace and lowercases
+    - Converts all non-alphanumeric runs (spaces, underscores, slashes, punctuation) to a single '-'
+    - Strips leading/trailing hyphens
+    - Truncates cleanly at a hyphen word boundary so len <= max_len
+    """
+    normalized = re.sub(r"[^a-z0-9]+", "-", str(text).strip().lower()).strip("-")
+    if not normalized:
+        return fallback
+    if len(normalized) <= max_len:
+        return normalized
+    truncated = normalized[:max_len]
+    if "-" in truncated and normalized[max_len] != "-":
+        boundary = truncated.rsplit("-", 1)[0].strip("-")
+        if boundary:
+            return boundary
+    return truncated.strip("-") or fallback
+
+
 def sanitize_entity_name(text: str) -> str:
     """
     Strips any characters that are not alphanumeric, spaces, hyphens, periods, or underscores.

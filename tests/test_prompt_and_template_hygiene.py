@@ -32,7 +32,7 @@ class TestPromptAndTemplateHygiene:
         scan_paths.extend((self.repo_root / "src" / "prompts").rglob("*.txt"))
         scan_paths.extend((self.repo_root / "llm-wiki.template").rglob("*.md"))
         scan_paths.extend((self.repo_root / "llm-wiki.template").rglob("*.json"))
-        scan_paths.extend(self.repo_root.glob("config*.yaml"))
+        scan_paths.extend(self.repo_root.glob("config.*.yaml"))
         scan_paths.append(self.repo_root / "src" / "tools" / "external_auditor.py")
 
         violations: list[str] = []

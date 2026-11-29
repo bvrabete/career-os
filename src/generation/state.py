@@ -243,6 +243,13 @@ class CVPipelineState(TypedDict, total=False):
     posting_organization_type: str
     recruitment_agency_name: str | None
     target_employer_name: str
+    career_stream: str
+    career_level: str
+    work_mode: str
+    employment_contract: str
+    host_country: str | None
+    job_family: str
+    industry_domain: str
     employer_archetype: str
     parallel_venture_policy: str
     target_region: str
