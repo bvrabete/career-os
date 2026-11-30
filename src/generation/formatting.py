@@ -131,12 +131,18 @@ def _extract_compressed_summary(raw_response: str) -> str:
     if "{" in cleaned and "}" in cleaned:
         try:
             data = robust_json_loads(cleaned)
-            parsed = CompressedSummaryOutput.model_validate(data)
-            if parsed.summary.strip():
-                cleaned = parsed.summary.strip()
+            if isinstance(data, dict) and isinstance(data.get("summary"), list):
+                joined = " ".join(str(x).lstrip("-*• \t").strip() for x in data["summary"] if str(x).strip())
+                if joined:
+                    cleaned = joined
+            else:
+                parsed = CompressedSummaryOutput.model_validate(data)
+                if parsed.summary.strip():
+                    cleaned = parsed.summary.strip()
         except Exception:
             pass
     cleaned = re.sub(r"^---\n.*?\n---\s*", "", cleaned, flags=re.DOTALL).strip()
+    cleaned = re.sub(r"^(?:\*\*|\[)?[^*\n]{2,80}\*\*:\s*", "", cleaned).strip()
     return strip_wikilinks(cleaned)
 
 

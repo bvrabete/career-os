@@ -7,6 +7,38 @@ from pathlib import Path
 import re
 import tempfile
 from typing import Any
+import unicodedata
+
+_ATS_ASCII_REPLACEMENTS: dict[str, str] = {
+    "\u2014": "-",    # em-dash
+    "\u2013": "-",    # en-dash
+    "\u2212": "-",    # minus sign
+    "\u2011": "-",    # non-breaking hyphen
+    "\u2010": "-",    # unicode hyphen
+    "\u2018": "'",    # left single quote
+    "\u2019": "'",    # right single quote
+    "\u201a": "'",    # single low-9 quote
+    "\u201c": '"',    # left double quote
+    "\u201d": '"',    # right double quote
+    "\u201e": '"',    # double low-9 quote
+    "\u2026": "...",  # ellipsis
+    "\u2022": "-",    # bullet symbol
+    "\u00a0": " ",    # non-breaking space
+    "\u20ac": "EUR ", # Euro symbol
+    "\u00a3": "GBP ", # Pound sterling symbol
+}
+
+
+def sanitize_ats_ascii(text: str) -> str:
+    """Normalize text to strict 7-bit ASCII (ord < 128) for Workday/ATS compatibility."""
+    if not text:
+        return text
+    cleaned = text
+    for src_char, dst_str in _ATS_ASCII_REPLACEMENTS.items():
+        if src_char in cleaned:
+            cleaned = cleaned.replace(src_char, dst_str)
+    normalized = unicodedata.normalize("NFKD", cleaned).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"\b(EUR|GBP) {2,}", r"\1 ", normalized)
 
 
 def clean_markdown_wrapper(md_content: str) -> str:
@@ -187,5 +219,60 @@ def format_wikilink(val: Any) -> str:
 def format_wikilink_list(val: Any) -> list[str]:
     """Format a collection of slugs or raw wikilinks into a list of '[[slug]]' strings."""
     return [f"[[{s}]]" for s in extract_wikilink_list(val)]
+
+
+def _is_table_separator_row(cells: list[str]) -> bool:
+    """Return True if all cells in a pipe-table row are markdown alignment separators (:---)."""
+    return all(not c or bool(re.match(r"^:?-{2,}:?$", c)) for c in cells)
+
+
+def _format_table_block_as_bullets(table_rows: list[list[str]]) -> list[str]:
+    """Convert parsed Markdown table rows into categorized bullet points."""
+    if not table_rows:
+        return []
+    headers = table_rows[0]
+    body_rows = table_rows[1:]
+    if not body_rows:
+        return ["- " + " | ".join(headers)]
+    if len(headers) == 1:
+        items = [r[0] for r in body_rows if r]
+        header_clean = headers[0].strip("* :")
+        if header_clean.lower() == "languages":
+            return [f"- {item}" for item in items]
+        return [f"- **{header_clean}:** " + ", ".join(items)]
+    if all(len(r) == len(headers) for r in body_rows):
+        bullets: list[str] = []
+        for col_idx, col_header in enumerate(headers):
+            col_items = [r[col_idx] for r in body_rows if col_idx < len(r) and r[col_idx]]
+            clean_hdr = col_header.strip("* :")
+            if col_items:
+                bullets.append(f"- **{clean_hdr}:** " + ", ".join(col_items))
+        return bullets
+    return ["- " + " | ".join(row) for row in table_rows if row]
+
+
+def normalize_markdown_tables(content: str) -> str:
+    """Convert any stray Markdown pipe tables into ATS-safe bullet lines."""
+    lines = content.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if not (stripped.startswith("|") and stripped.endswith("|") and stripped.count("|") >= 2):
+            out_lines.append(lines[i])
+            i += 1
+            continue
+
+        table_rows: list[list[str]] = []
+        while i < len(lines):
+            row_str = lines[i].strip()
+            if not (row_str.startswith("|") and row_str.endswith("|")):
+                break
+            cells = [c.strip() for c in row_str.strip("|").split("|")]
+            if not _is_table_separator_row(cells):
+                table_rows.append([c for c in cells if c])
+            i += 1
+        out_lines.extend(_format_table_block_as_bullets(table_rows))
+    return "\n".join(out_lines)
 
 

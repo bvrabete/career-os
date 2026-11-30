@@ -89,11 +89,24 @@ def _build_tailored_long_draft(
             )
         )
 
+    meta_by_title: dict[str, dict[str, str]] = {}
+    for entry in state.get("selected_entries") or []:
+        parsed = entry if isinstance(entry, dict) else parse_experience_entry_to_dict(str(entry))
+        t_key = str(parsed.get("title") or "").strip()
+        if t_key:
+            meta_by_title[t_key] = {
+                "organization": str(parsed.get("organization") or ""),
+                "location": str(parsed.get("location") or ""),
+                "dates_display": str(parsed.get("dates_display") or ""),
+            }
+
     roles = [
         SynthesizedRole(
             role_slug=role_name.lower().replace(" ", "-"),
             title=role_name,
-            organization="",
+            organization=meta_by_title.get(role_name, {}).get("organization", ""),
+            location=meta_by_title.get(role_name, {}).get("location", ""),
+            dates_display=meta_by_title.get(role_name, {}).get("dates_display", ""),
             bullets=achs,
         )
         for role_name, achs in grouped.items()

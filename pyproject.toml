@@ -1,6 +1,6 @@
 [project]
 name = "cv-generator"
-version = "1.7.9"
+version = "1.8.1"
 description = "CV generator"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,6 +19,7 @@ dependencies = [
     "transformers>=4.47.0",
     "weasyprint>=70.0",
     "langchain-google-genai",
+    "markdown-it-py>=4.3.0",
 ]
 
 [tool.uv]

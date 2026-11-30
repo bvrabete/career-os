@@ -16,6 +16,7 @@ from schemas.cv_models import (
     SkillCategory,
     StructuredCVDocument,
 )
+from utils import sanitize_ats_ascii
 
 logger = logging.getLogger(__name__)
 
@@ -101,30 +102,39 @@ def _render_key_skills(categories: list[SkillCategory]) -> list[str]:
     return lines if len(lines) > 1 else []
 
 
-def _render_single_role(role: CVRoleEntry) -> list[str]:
-    """Render a single role entry with clean H3 Title — Company and **Location** | **Dates** subtitle."""
-    title_clean = role.title.strip().lstrip("# ").strip()
-    org_clean = role.organization.strip()
-    if org_clean and org_clean.lower() not in title_clean.lower():
-        heading = f"### {title_clean} — {org_clean}"
-    else:
-        heading = f"### {title_clean}"
+def _normalize_ats_date_range(dates: str) -> str:
+    """Normalize a role date range to strict Workday-safe ASCII 'MMM YYYY - MMM YYYY' or 'YYYY - YYYY'."""
+    cleaned = sanitize_ats_ascii(dates).strip().strip("*")
+    if not cleaned:
+        return ""
+    cleaned = re.sub(r"\s*[-]+\s*", " - ", cleaned)
+    cleaned = re.sub(r"\s+\bto\b\s+", " - ", cleaned, flags=re.IGNORECASE)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
 
-    lines = [heading]
+
+def _render_single_role(role: CVRoleEntry) -> list[str]:
+    """Render a single role in Workday-proof 2-line format: H3 Title, then **Company** | Location | Dates."""
+    title_clean = sanitize_ats_ascii(role.title.strip().lstrip("# ").strip())
+    org_clean = sanitize_ats_ascii(role.organization.strip())
+    lines = [f"### {title_clean}"]
+
     meta_parts: list[str] = []
+    if org_clean:
+        meta_parts.append(f"**{org_clean}**")
     if role.location.strip():
-        meta_parts.append(f"**{role.location.strip().strip('*')}**")
-    if role.dates_display.strip():
-        meta_parts.append(f"**{role.dates_display.strip().strip('*')}**")
+        meta_parts.append(sanitize_ats_ascii(role.location.strip().strip("*")))
+    norm_dates = _normalize_ats_date_range(role.dates_display)
+    if norm_dates:
+        meta_parts.append(norm_dates)
 
     emp_type = role.employment_type.strip()
-    emp_suffix = ""
     if emp_type and emp_type.lower() not in {"permanent", "full-time", "full time", ""}:
-        clean_emp = emp_type.strip("()* ")
-        emp_suffix = f" *({clean_emp})*"
+        clean_emp = sanitize_ats_ascii(emp_type.strip("()* "))
+        if clean_emp:
+            meta_parts.append(clean_emp)
 
     if meta_parts:
-        lines.append(" | ".join(meta_parts) + emp_suffix)
+        lines.append(" | ".join(meta_parts))
 
     scope = role.scope_summary.strip()
     bullets = [_clean_slash_verbs(b) for b in role.bullets if b.strip()]
@@ -134,6 +144,8 @@ def _render_single_role(role: CVRoleEntry) -> list[str]:
         lines.append(f"- {_clean_slash_verbs(scope)}")
     else:
         if scope:
+            if meta_parts:
+                lines.append("")
             lines.append(scope)
         for b in bullets:
             lines.append(f"- {b}")
@@ -141,7 +153,7 @@ def _render_single_role(role: CVRoleEntry) -> list[str]:
     if role.technologies:
         tech_str = ", ".join(t.strip().rstrip(".") for t in role.technologies if t.strip())
         if tech_str:
-            lines.append(f"*Technologies: {tech_str}.*")
+            lines.append(f"- **Technologies:** {tech_str}")
 
     return lines
 
@@ -198,7 +210,7 @@ def _render_projects(items: list[ProjectItem]) -> list[str]:
 
 
 def _render_education(items: list[EducationItem]) -> list[str]:
-    """Render ## Education."""
+    """Render ## Education with ATS-safe ASCII pipe separators."""
     if not items:
         return []
     lines = ["## Education"]
@@ -206,11 +218,15 @@ def _render_education(items: list[EducationItem]) -> list[str]:
         deg = edu.degree.strip().strip("*")
         inst = edu.institution.strip()
         loc = f", {edu.location.strip()}" if edu.location.strip() and edu.location.strip() not in inst else ""
-        yr = f" ({edu.year.strip()})" if edu.year.strip() else ""
+        yr = edu.year.strip()
+        parts = [f"**{deg}**"]
         if inst:
-            lines.append(f"- **{deg}** — {inst}{loc}{yr}")
-        else:
-            lines.append(f"- **{deg}**{loc}{yr}")
+            parts.append(f"{inst}{loc}")
+        elif loc:
+            parts.append(loc.lstrip(", "))
+        if yr:
+            parts.append(yr)
+        lines.append("- " + " | ".join(parts))
     return lines
 
 
@@ -285,7 +301,7 @@ def render_ats_markdown(cv: StructuredCVDocument, strategy_region: str = "emea")
         if sec_lines:
             blocks.append(sec_lines)
 
-    return "\n\n".join("\n".join(b) for b in blocks).strip() + "\n"
+    return sanitize_ats_ascii("\n\n".join("\n".join(b) for b in blocks).strip() + "\n")
 
 
 def compute_structured_cv_metrics(cv: StructuredCVDocument) -> tuple[int, int]:
@@ -297,25 +313,44 @@ def compute_structured_cv_metrics(cv: StructuredCVDocument) -> tuple[int, int]:
     return words, exp_bullets + early_bullets
 
 
+_PLACEHOLDER_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\[Your\s+[^\]]+\]", re.IGNORECASE),
+    re.compile(r"\byour\.email@example\.com\b", re.IGNORECASE),
+    re.compile(r"\b555-1234\b"),
+    re.compile(r"\bUniversity of \[Your", re.IGNORECASE),
+    re.compile(r"Feel free to customize", re.IGNORECASE),
+)
+
+
+def validate_no_cv_placeholders(text: str) -> None:
+    """Fail fast if generated CV content contains template placeholders or chatbot sign-off prose."""
+    for pat in _PLACEHOLDER_PATTERNS:
+        match = pat.search(text)
+        if match:
+            raise ValueError(f"Generated CV contains forbidden template placeholder or chatbot text: {match.group(0)!r}")
+
+
 def compress_structured_cv_deterministically(
     cv: StructuredCVDocument, max_pages: int
 ) -> StructuredCVDocument:
-    """Deterministically prune excess bullets from lower-priority roles to fit page budget without altering headers."""
-    max_bullets_per_recent = 4 if max_pages == 1 else (7 if max_pages >= 3 else 5)
+    """Deterministically enforce per-role bullet caps calibrated to page budget (Role 1 max 4-6, Roles 2+ max 3-4)."""
+    role1_cap = 4 if max_pages == 1 else (6 if max_pages >= 3 else 5)
+    other_cap = 3 if max_pages == 1 else 4
+    earlier_cap = 2 if max_pages >= 3 else 1
     for idx, role in enumerate(cv.experience_roles):
-        cap = max_bullets_per_recent if idx == 0 else max(2, max_bullets_per_recent - 1)
+        cap = role1_cap if idx == 0 else other_cap
         if len(role.bullets) > cap:
             role.bullets = role.bullets[:cap]
     for role in cv.earlier_career_roles:
-        if len(role.bullets) > 1:
-            role.bullets = role.bullets[:1]
+        if len(role.bullets) > earlier_cap:
+            role.bullets = role.bullets[:earlier_cap]
     return cv
 
 
 def parse_and_render_structured_cv(
     raw_content: str, region: str = "emea", max_pages: int | None = None
 ) -> tuple[dict[str, Any] | None, str]:
-    """Validate StructuredCVDocument JSON if present and deterministically render ATS-safe Markdown."""
+    """Validate StructuredCVDocument JSON if present, reject placeholders, and render ATS-safe Markdown."""
     if "{" in raw_content and "}" in raw_content:
         try:
             data = robust_json_loads(raw_content)
@@ -326,7 +361,10 @@ def parse_and_render_structured_cv(
                 if max_pages is not None:
                     cv_doc = compress_structured_cv_deterministically(cv_doc, max_pages)
                 rendered_md = render_ats_markdown(cv_doc, strategy_region=region)
+                validate_no_cv_placeholders(rendered_md)
                 return cv_doc.model_dump(), rendered_md
+        except ValueError:
+            raise
         except Exception as e:
             logger.debug("Output was not StructuredCVDocument JSON (%s); using normalized markdown.", e)
 
@@ -334,5 +372,7 @@ def parse_and_render_structured_cv(
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:markdown)?\n", "", cleaned)
         cleaned = re.sub(r"\n```$", "", cleaned).strip()
-    return None, normalize_markdown_tables(cleaned)
+    rendered_fallback = sanitize_ats_ascii(normalize_markdown_tables(cleaned))
+    validate_no_cv_placeholders(rendered_fallback)
+    return None, rendered_fallback
 

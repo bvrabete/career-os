@@ -206,11 +206,13 @@ def retrieve_and_score_projects(
     for f in projects_dir.glob("*.md"):
         try:
             p_content = f.read_text(encoding="utf-8")
+            fm = _parse_yaml_frontmatter_from_text(p_content)
+            if fm.get("cv_exclude") is True:
+                continue
             base_score = float(score_by_keywords(p_content, keywords))
             for slug in retrieved_exp_slugs:
                 if f"[[{slug}]]" in p_content or f": '{slug}'" in p_content or f": {slug}" in p_content:
                     base_score += 5.0
-            fm = _parse_yaml_frontmatter_from_text(p_content)
             if fm.get("project_nature") in ["open_source", "side_project", "research_prototype"]:
                 base_score += 2.0
 

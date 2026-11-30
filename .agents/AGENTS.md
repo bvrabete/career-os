@@ -344,6 +344,7 @@ Before concluding any feature, refactor, or bug fix, the agent **MUST** execute 
 4. **Complexity & Security Validation**:
    - Verify cognitive complexity remains < 15 per function.
    - Confirm all file I/O operations utilize `validate_path()`.
-5. **Changelog & Documentation Maintenance (Mandatory for Every Change)**:
+5. **Changelog, ADR & Documentation Maintenance (Mandatory for Every Change)**:
    - Update `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format (`Added`, `Changed`, `Fixed`, `Removed`) for every feature, refactor, or bug fix.
    - Review and update `README.md` whenever CLI flags, folder layouts, pipeline architecture, or configuration options change.
+   - Record requirement-level or architectural decisions as numbered ADRs in `docs/adr/` (updating `docs/adr/README.md`) and sync the project ADR in `codebase-memory-mcp` (`manage_adr`).

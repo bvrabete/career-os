@@ -10,9 +10,10 @@ import os
 from pathlib import Path
 from typing import Any
 
+from docx_generator import normalize_markdown_tables
 from kb_config import get_wiki_dir
 import markdown2
-from utils import clean_markdown_wrapper as _clean_markdown_wrapper
+from utils import clean_markdown_wrapper as _clean_markdown_wrapper, sanitize_ats_ascii
 import yaml
 
 try:
@@ -156,6 +157,7 @@ def generate_pdf(md_content: str, output_path: str, css_template_path: str | Non
 
     # Extract and parse YAML frontmatter
     body_md, metadata = _extract_frontmatter(cleaned_md)
+    body_md = sanitize_ats_ascii(normalize_markdown_tables(body_md))
 
     # 1. Convert Markdown to HTML
     # Use extras for common MD features (tables, code blocks, etc.)
