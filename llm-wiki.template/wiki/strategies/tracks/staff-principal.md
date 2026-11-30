@@ -1,21 +1,23 @@
 ---
 type: strategy-track
-title: "Staff & Principal Engineer Track"
-seniority_levels: [Staff, Principal, Lead Architect, Principal Engineer, Distinguished]
-archetype: "Technical Leadership & Systems Architecture"
-focus: [Distributed Systems, High Scale, Cross-Team Leverage, Technical Roadmap, Mentorship]
+title: "Staff & Principal Specialist Track"
+career_stream: professional_ic
+career_levels: [lead_principal]
+seniority_levels: [Staff, Principal, Lead Architect, Principal Specialist, Distinguished]
+archetype: "Domain Leadership & Systems Architecture"
+focus: [High Scale, Cross-Team Leverage, Strategic Roadmap, Peer Mentorship, Complex Design]
 org_culture: corporate
 created: 2026-09-20
-updated: 2026-09-20
+updated: 2026-11-30
 ---
 
-# Staff & Principal Engineer Track
+# Staff & Principal Specialist Track
 
 ## Positioning & Archetype
-- **Target Role**: Staff / Principal Software Engineer, Solutions / Systems Architect.
-- **Narrative Focus**: Emphasize technical leverage, high-scale distributed systems, architectural decision records (ADRs), non-functional requirements (resilience, latency, cost optimization), and organization-wide mentorship.
+- **Target Role**: Staff / Principal Specialist, Lead Architect, Principal Engineer.
+- **Narrative Focus**: Emphasize technical/domain leverage, high-scale systems or programs, architectural decision records (ADRs), non-functional requirements (resilience, latency, compliance, cost), and organization-wide mentorship.
 
 ## CV Directives
-- **STAR Framing**: Show how technical decisions solved fundamental business constraints or unlocked massive engineering velocity.
-- **Scope of Impact**: Detail cross-functional impact (e.g. multi-team adoption, platform standardization, reducing enterprise tech debt).
-- **Depth**: Showcase mastery in complex distributed algorithms, microservices orchestration, and resilient cloud architectures.
+- **STAR Framing**: Show how specialist decisions solved fundamental business constraints or unlocked multi-team velocity.
+- **Scope of Impact**: Detail cross-functional impact (e.g. multi-team adoption, platform standardization, reducing institutional debt).
+- **Depth**: Showcase mastery in complex system design, governance, and resilient architectures.

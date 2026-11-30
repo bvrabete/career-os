@@ -3,6 +3,10 @@
 from pathlib import Path
 import re
 
+import yaml
+
+from schemas.wiki_models import VALID_EMPLOYMENT_TYPES
+
 
 FORBIDDEN_PERSONAL_STRINGS = [
     "Intel Corporation",
@@ -102,3 +106,71 @@ class TestPromptAndTemplateHygiene:
                 violations.append(f"{test_file.name}: mutates os.environ directly instead of using monkeypatch")
 
         assert violations == [], "\n".join(violations)
+
+    def test_all_prompts_and_strategy_templates_are_pure_ascii(self) -> None:
+        """Enforce 7-bit ASCII across all prompts and strategy/voice templates injected into LLMs."""
+        targets: list[Path] = []
+        targets.extend(sorted((self.repo_root / "src" / "prompts").rglob("*.txt")))
+        targets.extend(sorted((self.repo_root / "llm-wiki.template" / "wiki" / "strategies").rglob("*.md")))
+        voice_file = self.repo_root / "llm-wiki.template" / "wiki" / "voice" / "my-voice.md"
+        if voice_file.exists():
+            targets.append(voice_file)
+
+        violations: list[str] = []
+        for path in targets:
+            text = path.read_text(encoding="utf-8")
+            bad = sorted({ch for ch in text if ord(ch) >= 128})
+            if bad:
+                rel = path.relative_to(self.repo_root)
+                violations.append(f"{rel} contains non-ASCII characters: {[hex(ord(c)) for c in bad]}")
+
+        assert violations == [], "\n".join(violations)
+
+    def test_zero_concrete_score_or_pass_literals_in_prompts(self) -> None:
+        """Prevent echo-prone hardcoded score/pass integers or booleans inside prompt JSON examples."""
+        violations: list[str] = []
+        for path in sorted((self.repo_root / "src" / "prompts").rglob("*.txt")):
+            text = path.read_text(encoding="utf-8")
+            if re.search(r'"(?:score|total_score)"\s*:\s*\d+', text):
+                violations.append(f"{path.relative_to(self.repo_root)} contains concrete numeric score in JSON")
+            if re.search(r'"pass"\s*:\s*(?:true|false)\s*,', text):
+                violations.append(f"{path.relative_to(self.repo_root)} contains concrete 'pass' boolean in JSON")
+
+        assert violations == [], "\n".join(violations)
+
+    def test_career_stream_and_employment_type_enum_parity(self) -> None:
+        """Verify canonical career_stream and employment_type enums stay synchronized across schemas and prompts."""
+        canonical_streams = ("professional_ic", "people_management", "executive", "operations_support")
+        cv_prompts = self.repo_root / "src" / "prompts" / "cv_gen"
+        for prompt_name in ("analyzer.txt", "drafter_system.txt", "auditor.txt"):
+            text = (cv_prompts / prompt_name).read_text(encoding="utf-8")
+            for stream in canonical_streams:
+                assert stream in text, f"{prompt_name} missing canonical career_stream '{stream}'"
+
+        drafter_text = (cv_prompts / "drafter_system.txt").read_text(encoding="utf-8")
+        for emp_type in VALID_EMPLOYMENT_TYPES:
+            assert emp_type in drafter_text, f"drafter_system.txt missing canonical employment_type '{emp_type}'"
+
+    def test_strategy_template_frontmatter_schema_parity(self) -> None:
+        """Verify all llm-wiki.template strategy files use canonical YAML frontmatter keys."""
+        strategies_root = self.repo_root / "llm-wiki.template" / "wiki" / "strategies"
+        canonical_streams = {"professional_ic", "people_management", "executive", "operations_support"}
+
+        for loc_file in sorted((strategies_root / "locations").glob("*.md")):
+            raw = loc_file.read_text(encoding="utf-8")
+            fm_match = re.match(r"^---\n(.*?)\n---", raw, re.DOTALL)
+            assert fm_match is not None, f"{loc_file.name} missing YAML frontmatter"
+            fm = yaml.safe_load(fm_match.group(1))
+            assert fm.get("type") == "strategy-location", f"{loc_file.name} must use type: strategy-location"
+            assert isinstance(fm.get("regions"), list) and fm["regions"], f"{loc_file.name} missing regions list"
+            assert isinstance(fm.get("aliases"), list) and fm["aliases"], f"{loc_file.name} missing aliases list"
+            assert "is_fallback" in fm, f"{loc_file.name} missing is_fallback boolean"
+
+        for track_file in sorted((strategies_root / "tracks").glob("*.md")):
+            raw = track_file.read_text(encoding="utf-8")
+            fm_match = re.match(r"^---\n(.*?)\n---", raw, re.DOTALL)
+            assert fm_match is not None, f"{track_file.name} missing YAML frontmatter"
+            fm = yaml.safe_load(fm_match.group(1))
+            assert fm.get("type") == "strategy-track", f"{track_file.name} must use type: strategy-track"
+            assert fm.get("career_stream") in canonical_streams, f"{track_file.name} invalid career_stream"
+            assert isinstance(fm.get("career_levels"), list) and fm["career_levels"], f"{track_file.name} missing career_levels"

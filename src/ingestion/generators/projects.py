@@ -18,7 +18,7 @@ def generate_projects(
     get_wiki_root_fn: Callable[[], Any] = get_wiki_root,
 ) -> None:
     """Generate standalone project files and append them to wiki_outputs."""
-    entity_map_lines = "\n".join(f'  "{raw}" → use "[[{slug}]]"' for raw, slug in resolved.items())
+    entity_map_lines = "\n".join(f'  "{raw}" -> use "[[{slug}]]"' for raw, slug in resolved.items())
     system_prompt = load_prompt_fn("generate_project.txt")
 
     for proj in projects:
@@ -78,7 +78,7 @@ def generate_patents(
     get_wiki_root_fn: Callable[[], Any] = get_wiki_root,
 ) -> None:
     """Generate standalone patent files and append them to wiki_outputs."""
-    entity_map_lines = "\n".join(f'  "{raw}" → use "[[{slug}]]"' for raw, slug in resolved.items())
+    entity_map_lines = "\n".join(f'  "{raw}" -> use "[[{slug}]]"' for raw, slug in resolved.items())
     system_prompt = load_prompt_fn("generate_patent.txt")
 
     for pat in patents:

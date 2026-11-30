@@ -17,6 +17,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 import yaml
 
 from kb_config import get_model_for_step, get_wiki_dir, set_wiki_dir
+from kb_schema_sync import sync_wiki_schema
 from tools.catalog import save_catalog
 from tools.sync_case_studies import sync_case_studies
 from utils import extract_wikilink_slug, format_wikilink, format_wikilink_list, slugify_path_segment, validate_path
@@ -445,12 +446,18 @@ def main() -> None:
     parser.add_argument("--normalize-frontmatter", action="store_true", help="Normalize YAML frontmatter & entities")
     parser.add_argument("--extract-voice", action="store_true", help="Refresh wiki/voice/my-voice.md")
     parser.add_argument("--migrate-applications", action="store_true", help="Migrate flat applications/ to nested layout")
+    parser.add_argument("--sync-schema", action="store_true", help="Sync schema.md and strategy frontmatter non-destructively")
     args = parser.parse_args()
 
     if args.wiki_dir:
         set_wiki_dir(args.wiki_dir)
 
     wiki_dir = get_wiki_dir()
+
+    if args.sync_schema:
+        stats = sync_wiki_schema(wiki_dir, dry_run=args.dry_run)
+        print(f"✨ Wiki schema & strategy sync complete: {stats}")
+        return
 
     if args.migrate_applications:
         stats = migrate_application_dossiers(wiki_dir, dry_run=args.dry_run)

@@ -29,11 +29,13 @@ def test_auditor_prompt_has_no_hardcoded_rubber_stamp_scores() -> None:
 
 
 def test_drafter_prompt_enforces_career_stream_and_role_bullet_caps() -> None:
-    """Ensure drafter_system.txt includes career-stream framing and hard per-role bullet caps."""
+    """Ensure drafter_system.txt includes canonical career-stream framing and hard per-role bullet caps."""
     drafter_prompt = (REPO_ROOT / "src" / "prompts" / "cv_gen" / "drafter_system.txt").read_text(encoding="utf-8")
     assert "HARD PER-ROLE BULLET CAPS" in drafter_prompt
-    assert "individual_contributor" in drafter_prompt
-    assert "executive_leadership" in drafter_prompt
+    assert "professional_ic" in drafter_prompt
+    assert "people_management" in drafter_prompt
+    assert "executive" in drafter_prompt
+    assert "operations_support" in drafter_prompt
 
 
 @pytest.mark.parametrize(

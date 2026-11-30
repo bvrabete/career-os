@@ -17,7 +17,7 @@ SCHEMA REFERENCE (Patent Page):
 type: patent
 title: "Patent Title"
 id: "Patent ID"
-inventors: ["Jane Doe", "Co-Inventor"]
+inventors: ["<Inventor Full Name>"]
 organization: "[[entity-slug]]"
 related_experience: "[[experience-slug]]"
 link: "URL to patent"

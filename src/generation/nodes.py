@@ -412,7 +412,6 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
         .replace("{current_metrics}", current_metrics)
         .replace("{refiner_feedback}", refiner_feedback)
         .replace("{structured_cv_json}", cv_input)
-        .replace("{draft_cv}", draft)
         .replace("{job_description}", jd)
     )
 

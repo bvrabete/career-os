@@ -10,3 +10,4 @@ This directory contains the numbered Architecture Decision Records (ADRs) docume
 | [0004](0004-interval-graph-timeline-deconfliction.md) | Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection | Accepted | 2026-11-28 |
 | [0005](0005-ats-7bit-ascii-workday-format-and-ast-docx-renderer.md) | Strict 7-Bit ASCII Sanitization, Workday-Proof Role Layout & CommonMark AST DOCX Renderer | Accepted | 2026-11-29 |
 | [0006](0006-cv-quality-gates-auditor-calibration-and-stream-framing.md) | CV Quality Gates, Auditor Score Calibration & Career-Stream Framing | Accepted | 2026-11-30 |
+| [0007](0007-zero-hardcoding-prompt-hygiene-and-wiki-schema-sync.md) | Zero-Hardcoding Prompt Hygiene, Canonical Enum Parity & Vault Schema Synchronization | Accepted | 2026-11-30 |

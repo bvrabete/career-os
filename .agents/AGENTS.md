@@ -240,8 +240,12 @@ All contributions in `src/` must strictly observe these engineering rules:
   - `helpers.py`: Pure helper and utility routines.
   - `graph.py`: Graph wiring and state-machine compilation.
 
-### Externalized Prompts
+### Externalized Prompts & Zero-Hardcoding Mandate
 - Long prompt templates, system instructions, and few-shot examples must be externalized into plain text (`.txt`), Markdown (`.md`), or YAML files inside `src/prompts/`. Never hardcode multi-paragraph prompts in Python source.
+- **No Concrete Example Values in Output Schemas**: Never place concrete numeric scores (`"score": 45`, `"total_score": 90`), concrete pass booleans (`"pass": true`), fake person/company names (`"Jane Doe"`, `"Acme Corp"`), or hardcoded countries (`"Netherlands"`) inside JSON/YAML output blocks in prompts — smaller LLMs echo them verbatim. Always use neutral typed descriptors (`<integer 0-50>`, `<string: ...>`, `<enum1 | enum2>`).
+- **Profession- & Geography-Agnostic by Default**: Generic prompts, schemas (`VALID_SKILL_CATEGORIES`), and `src/` modules must support any industry, profession, or country. Regional and career-track rules live exclusively in `<wiki_dir>/wiki/strategies/` YAML frontmatter and `config.yaml`.
+- **Canonical Enum & Template Parity**: Every prompt (`analyzer.txt`, `drafter_system.txt`, `auditor.txt`) and `llm-wiki.template/wiki/strategies/` file must stay 100% 7-bit ASCII and match canonical Pydantic enums (`AnalyzerOutput.career_stream`, `VALID_EMPLOYMENT_TYPES`) and frontmatter keys (`type: strategy-location`, `regions`, `aliases`, `is_fallback`; `type: strategy-track`, `career_stream`, `career_levels`).
+- **Mandatory CI Hygiene Gate**: Every prompt or strategy template change must pass `tests/test_prompt_and_template_hygiene.py`.
 
 ### Error Handling & LLM Interfacing
 - Wrap external LLM calls and network operations in explicit try/except blocks with descriptive custom exceptions.

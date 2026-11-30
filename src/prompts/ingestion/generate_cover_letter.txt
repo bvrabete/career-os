@@ -34,4 +34,4 @@ Dear [Hiring Manager / Recruiter],
 
 ## Professional Closing
 Sincerely,
-Jane Doe
+[Candidate Full Name from input data]
