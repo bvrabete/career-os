@@ -174,3 +174,21 @@ class TestPromptAndTemplateHygiene:
             assert fm.get("type") == "strategy-track", f"{track_file.name} must use type: strategy-track"
             assert fm.get("career_stream") in canonical_streams, f"{track_file.name} invalid career_stream"
             assert isinstance(fm.get("career_levels"), list) and fm["career_levels"], f"{track_file.name} missing career_levels"
+
+    def test_all_sample_configs_define_all_pipeline_steps(self) -> None:
+        """Every get_model_for_step('STEP') in src/ must be defined under STEPS in every config.*.yaml."""
+        step_names: set[str] = set()
+        step_re = re.compile(r'get_model_for_step\(\s*"([A-Z0-9_]+)"')
+        for py_file in sorted((self.repo_root / "src").rglob("*.py")):
+            step_names.update(step_re.findall(py_file.read_text(encoding="utf-8")))
+
+        assert step_names, "Expected at least one get_model_for_step() call in src/"
+        violations: list[str] = []
+        for cfg_file in sorted(self.repo_root.glob("config.*.yaml")):
+            loaded = yaml.safe_load(cfg_file.read_text(encoding="utf-8")) or {}
+            defined_steps = set((loaded.get("STEPS") or {}).keys())
+            missing = sorted(step_names - defined_steps)
+            if missing:
+                violations.append(f"{cfg_file.name} missing STEPS: {missing}")
+
+        assert violations == [], "\n".join(violations)

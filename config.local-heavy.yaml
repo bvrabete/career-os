@@ -20,6 +20,10 @@ STEPS:
     # Secondary Options:
     # TYPE: "ollama" | MODEL_NAME: "gemma4:26b" # Commented out (too large for 6GB VRAM local-only drafting, causes slow CPU spillover)
 
+  COMPRESSION:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:14b" # Fast local page-budget compression when Refiner Guard triggers
+
   MERGE:
     TYPE: "ollama"
     MODEL_NAME: "gemma2:27b" # High-reasoning spillover (Very precise merging using 128GB RAM)
@@ -42,6 +46,10 @@ STEPS:
     # Previous config differed:
     # TYPE: "openai"
     # MODEL_NAME: "gpt-4o"
+
+  REQUIREMENT_MAPPING:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:14b" # Structured JD requirement extraction for coverage-aware selection
 
   RETRIEVAL:
     TYPE: "ollama"

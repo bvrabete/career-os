@@ -16,6 +16,10 @@ STEPS:
     TYPE: "ollama"
     MODEL_NAME: "qwen2.5:7b"
 
+  COMPRESSION:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+
   MERGE:
     TYPE: "ollama"
     MODEL_NAME: "qwen2.5:7b"
@@ -26,6 +30,10 @@ STEPS:
 
   # CV Generator LangGraph Steps
   ANALYSIS:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+
+  REQUIREMENT_MAPPING:
     TYPE: "ollama"
     MODEL_NAME: "qwen2.5:7b"
 

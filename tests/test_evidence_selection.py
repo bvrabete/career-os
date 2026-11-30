@@ -1,5 +1,7 @@
 """Unit and integration tests for Coverage-Aware Evidence Selection."""
 
+from unittest.mock import patch
+
 from generation.evidence_mapping import (
     assign_redundancy_groups,
     compute_requirement_supports,
@@ -142,7 +144,8 @@ class TestEvidenceSelection:
             ],
         }
 
-        res_mapper = node_requirement_mapper(state)
+        with patch("generation.evidence_mapping.get_model_for_step", side_effect=RuntimeError("mock offline")):
+            res_mapper = node_requirement_mapper(state)
         assert "requirements" in res_mapper
         assert "candidate_evidence" in res_mapper
 

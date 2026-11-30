@@ -17,6 +17,10 @@ STEPS:
     TYPE: "ollama"
     MODEL_NAME: "llama3.1:8b" # Fast local verification (fits easily in 6GB VRAM)
 
+  COMPRESSION:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # Fast cloud page-budget compression when Refiner Guard triggers
+
   MERGE:
     TYPE: "gemini"
     MODEL_NAME: "gemini-2.5-pro" # High-reasoning enterprise deduplication and syncing
@@ -29,6 +33,10 @@ STEPS:
   ANALYSIS:
     TYPE: "ollama"
     MODEL_NAME: "qwen2.5:7b" # Fast local region and intent analyzer
+
+  REQUIREMENT_MAPPING:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # Structured JD requirement extraction for coverage-aware selection
 
   RETRIEVAL:
     TYPE: "ollama"
