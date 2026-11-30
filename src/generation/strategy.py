@@ -339,9 +339,20 @@ def _classify_track_kind(slug: str, fm: dict[str, Any]) -> str:
     """Classify a wiki track file into universal stream kind: executive | management | startup | lead_ic | ic."""
     blob = f"{slug} {fm.get('title', '')} {fm.get('archetype', '')}".lower()
     explicit_stream = str(fm.get("career_stream", "")).strip().lower()
-    if explicit_stream in {"executive", "people_management", "professional_ic", "operations_support"}:
-        return "management" if explicit_stream == "people_management" else ("ic" if explicit_stream != "executive" else "executive")
-    if re.search(r"\b(executive|vp|cto|c-level|director|head of)\b", blob):
+    raw_levels = fm.get("career_levels") or fm.get("seniority_levels") or []
+    levels_low = {str(lv).strip().lower() for lv in (raw_levels if isinstance(raw_levels, list) else [raw_levels])}
+
+    if explicit_stream == "executive":
+        return "executive"
+    if explicit_stream == "people_management":
+        return "management"
+    if explicit_stream in {"professional_ic", "operations_support"}:
+        if "lead_principal" in levels_low or re.search(r"\b(staff|principal|architect|lead)\b", blob):
+            return "lead_ic"
+        if re.search(r"\b(startup|founding|founder)\b", blob):
+            return "startup"
+        return "ic"
+    if re.search(r"\b(executive|vp|cto|cfo|coo|cmo|ciso|cio|chro|c-level|director|head of)\b", blob):
         return "executive"
     if re.search(r"\b(management|manager)\b", blob):
         return "management"
@@ -399,7 +410,7 @@ def reconcile_track_strategy(
     role_lower = (target_role or "").strip().lower()
     if re.search(r"\b(founding|co-founder|cofounder)\b", role_lower):
         return _first_of("startup", "ic")
-    if re.search(r"\b(vp|vice president|cto|chief|director|head of|unit lead|c-level)\b", role_lower):
+    if re.search(r"\b(vp|vice president|cto|cfo|coo|cmo|ciso|cio|chro|chief|director|head of|unit lead|c-level)\b", role_lower):
         return _first_of("executive", "management")
     if re.search(r"\b(manager)\b", role_lower):
         return _first_of("management", "executive")

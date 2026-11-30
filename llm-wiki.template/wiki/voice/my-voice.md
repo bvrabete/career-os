@@ -7,7 +7,7 @@ updated: 2026-11-23
 
 # Candidate Voice Manifesto & Executable Linguistic Style Sheet
 
-This document defines the candidate's authentic voice, direct international English cadence, and anti-AI phrasing constraints. The CV generation pipeline (`cv-gen`) injects this guide into the Synthesizer, Sculptor/Drafter, and Auditor nodes to ensure the generated CV reads like a real, grounded engineering leader—never like generic ChatGPT output.
+This document defines the candidate's authentic voice, direct international English cadence, and anti-AI phrasing constraints. The CV generation pipeline (`cv-gen`) injects this guide into the Synthesizer, Sculptor/Drafter, and Auditor nodes to ensure the generated CV reads like a real, grounded professional - never like generic AI output.
 
 > [!NOTE]
 > This guide governs **phrasing, rhythm, and lexical choice only**. All claims, metrics, and technical facts must trace 100% to Tier 1 records (`experiences`, `education`, `case-studies`, `projects`, `patents`, `publications`).
@@ -20,17 +20,17 @@ This document defines the candidate's authentic voice, direct international Engl
    - Connect actions to outcomes using direct causal prepositions (`Built X to cut Y by 40%`, `Migrated X to Y, reducing latency from A to B`, or two crisp clauses separated by a semicolon: `Led 3 squads across 2 sites; cut deployment lead time by 60%`).
    - **NEVER** append robotic trailing participial clauses (`, resulting in...`, `, thereby ensuring...`, `, fostering a culture of...`, `, enabling seamless...`).
 2. **Natural Sentence-Length Variation (Burstiness):**
-   - Mix concise, matter-of-fact scope or mandate bullets (12–16 words) with detailed architectural mechanism bullets (20–28 words).
-   - Avoid rule-of-three adjective triads (do NOT write *"scalable, resilient, and fault-tolerant systems"*—state the exact architectural mechanism instead).
+   - Mix concise, matter-of-fact scope or mandate bullets (12-16 words) with detailed mechanism bullets (20-28 words).
+   - Avoid rule-of-three adjective triads (do NOT write *"scalable, resilient, and fault-tolerant systems"* - state the exact concrete mechanism instead).
 3. **Sober, Pragmatic International English:**
    - Favor concrete engineering and operational nouns over abstract American corporate marketing buzzwords.
    - Let scale, system constraints, and verifiable numbers carry the authority without self-congratulatory adjectives.
 
 ---
 
-## 2. Preferred Grounded Verbs vs. Banned AI Cliché Lexicon
+## 2. Preferred Grounded Verbs vs. Banned AI Cliche Lexicon
 
-| Preferred Grounded Verbs (Use These) | Banned AI Clichés & Fluff (NEVER Use These) |
+| Preferred Grounded Verbs (Use These) | Banned AI Cliches & Fluff (NEVER Use These) |
 | :--- | :--- |
 | *Built, Designed, Architected, Led, Managed* | *Spearheaded, Orchestrated, Championed, Catalyzed* |
 | *Migrated, Redesigned, Simplified, Automated* | *Synergized, Revolutionized, Harnessed, Leveraged* |

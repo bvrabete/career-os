@@ -1,20 +1,22 @@
 ---
 type: strategy-track
-title: "Senior Software Engineering Track"
-seniority_levels: [Senior Software Engineer, Full-Stack Engineer, Backend Engineer, Frontend Engineer]
-archetype: "Hands-on Technical Craftsmanship & Reliable Execution"
-focus: [Feature Delivery, Clean Architecture, Test Automation, CI/CD, Production Reliability]
+title: "Senior Individual Contributor Track"
+career_stream: professional_ic
+career_levels: [entry, mid, senior]
+seniority_levels: [Individual Contributor, Senior Specialist, Senior Software Engineer, Senior Analyst]
+archetype: "Hands-On Craftsmanship & Reliable Execution"
+focus: [Direct Delivery, Clean Design, Quality Assurance, Automation, Operational Reliability]
 org_culture: corporate
 created: 2026-09-20
-updated: 2026-09-20
+updated: 2026-11-30
 ---
 
-# Senior Software Engineering Track
+# Senior Individual Contributor Track
 
 ## Positioning & Archetype
-- **Target Role**: Senior Software Engineer, Full-Stack Engineer, Backend Engineer, Platform Engineer.
-- **Narrative Focus**: Emphasize hands-on software development, robust API design, high-quality test coverage, database optimization, CI/CD automation, and reliable production operations.
+- **Target Role**: Senior Individual Contributor, Domain Specialist, Senior Software Engineer.
+- **Narrative Focus**: Emphasize hands-on execution, robust design, high-quality verification, process/system optimization, and reliable production operations.
 
 ## CV Directives
-- **Technical Rigor**: Detail concrete implementation languages, libraries, and frameworks.
-- **Impact & Quality**: Quantify performance gains (e.g. throughput, query speed, test coverage) and feature release velocity.
+- **Domain Rigor**: Detail concrete tools, methodologies, languages, or frameworks applied directly.
+- **Impact & Quality**: Quantify performance gains (e.g. throughput, speed, quality, cost reduction) and delivery velocity.

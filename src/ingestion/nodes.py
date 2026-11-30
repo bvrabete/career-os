@@ -274,11 +274,11 @@ def _merge_single_output(output: dict[str, Any], today: str, llm: Any) -> dict[s
     existing = _find_existing_page(page_type, output.get("org_slug", ""), path, role_start)
 
     if existing is None:
-        logging.info(f"New file — no merge needed: {path.name}")
+        logging.info(f"New file - no merge needed: {path.name}")
         return output
 
     if existing != path:
-        logging.info(f"Redirecting merge: {path.name} → {existing.name}")
+        logging.info(f"Redirecting merge: {path.name} -> {existing.name}")
         output = {**output, "path": str(existing)}
         path = existing
 
@@ -286,8 +286,11 @@ def _merge_single_output(output: dict[str, Any], today: str, llm: Any) -> dict[s
     existing_content = path.read_text(encoding="utf-8")
 
     normalized_type = page_type.replace("-", "_")
-    prompt_filename = f"merge_{normalized_type}.txt"
-    if normalized_type not in ("experience", "education", "project", "patent", "note", "entity", "cover_letter"):
+    if normalized_type == "case_study":
+        prompt_filename = "merge_project.txt"
+    elif normalized_type in ("experience", "education", "project", "patent", "note", "entity", "cover_letter"):
+        prompt_filename = f"merge_{normalized_type}.txt"
+    else:
         prompt_filename = "merge_language.txt"
 
     system_prompt = load_prompt(prompt_filename)

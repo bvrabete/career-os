@@ -18,7 +18,7 @@ def generate_education(
     get_wiki_root_fn: Callable[[], Any] = get_wiki_root,
 ) -> None:
     """Generate education files and append them to wiki_outputs."""
-    entity_map_lines = "\n".join(f'  "{raw}" → use "[[{slug}]]"' for raw, slug in resolved.items())
+    entity_map_lines = "\n".join(f'  "{raw}" -> use "[[{slug}]]"' for raw, slug in resolved.items())
     edu_system_prompt = load_prompt_fn("generate_education.txt")
 
     for edu in education:
@@ -97,7 +97,7 @@ Generate a complete wiki language skill entry using ONLY the data provided below
 Required output filename: {filename}
 Required title in frontmatter: {lang_name}
 Required category in frontmatter: Spoken-Language
-Required proficiency in frontmatter: {lang.get('proficiency', 'Native')}
+Required proficiency in frontmatter: {lang.get('proficiency', 'Working Proficiency')}
 Today's date for created/updated: {today_str}
 
 Language data:

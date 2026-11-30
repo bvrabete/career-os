@@ -315,6 +315,9 @@ def compute_structured_cv_metrics(cv: StructuredCVDocument) -> tuple[int, int]:
 
 _PLACEHOLDER_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\[Your\s+[^\]]+\]", re.IGNORECASE),
+    re.compile(r"\[Company\s+Name\]", re.IGNORECASE),
+    re.compile(r"\[University\s+Name\]", re.IGNORECASE),
+    re.compile(r"\[Dates\]", re.IGNORECASE),
     re.compile(r"\byour\.email@example\.com\b", re.IGNORECASE),
     re.compile(r"\b555-1234\b"),
     re.compile(r"\bUniversity of \[Your", re.IGNORECASE),

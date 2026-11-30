@@ -34,28 +34,28 @@ TASKS:
    - ALWAYS prefer the specific country matching 'host_country' over broad regional fallbacks (like 'emea' or 'global-remote') whenever that country exists in Available.
 10. Suggest 'suggested_track' from Available Tracks: [{AVAILABLE_TRACKS}] that best aligns with 'career_stream', 'career_level', and 'employer_archetype' (or "" if Available Tracks is empty).
 
-Return ONLY a valid JSON object matching this exact schema:
+Return ONLY a valid JSON object matching this exact schema (replace all angle-bracket descriptors with values extracted from the Job Description; never copy defaults):
 {
-  "persona": "...",
-  "posting_organization_type": "direct_employer",
-  "recruitment_agency_name": null,
-  "target_employer_name": "...",
-  "target_organization_slug": "...",
-  "target_role": "...",
-  "career_stream": "professional_ic",
-  "career_level": "senior",
-  "work_mode": "hybrid",
-  "employment_contract": "permanent",
-  "host_country": "Netherlands",
-  "locations": ["Amsterdam, Netherlands"],
-  "job_family": "...",
-  "industry_domain": "...",
-  "employer_archetype": "enterprise_corporate",
-  "parallel_venture_policy": "strict_single_timeline",
-  "keywords": [...],
-  "expectations": "...",
-  "suggested_region": "...",
-  "suggested_track": "..."
+  "persona": "<string: concise summary of requested profile, seniority, and domain>",
+  "posting_organization_type": "<direct_employer | recruitment_agency | confidential_client>",
+  "recruitment_agency_name": "<string or null>",
+  "target_employer_name": "<string: hiring employer name or descriptive confidential label>",
+  "target_organization_slug": "<string: lower-case kebab-case slug>",
+  "target_role": "<string: official position title>",
+  "career_stream": "<professional_ic | people_management | executive | operations_support>",
+  "career_level": "<entry | mid | senior | lead_principal | manager | director_vp | c_level>",
+  "work_mode": "<onsite | hybrid | remote | unspecified>",
+  "employment_contract": "<permanent | fixed_term | contract_freelance | part_time | internship | unspecified>",
+  "host_country": "<string: single primary country name, or null if genuinely multi-country/global>",
+  "locations": ["<string: city, region, or country mentioned in JD>"],
+  "job_family": "<string: universal functional area>",
+  "industry_domain": "<string: industry vertical>",
+  "employer_archetype": "<enterprise_corporate | intrapreneurial_bu | scaleup_growth | early_stage_startup | public_sector_nonprofit | consulting_agency | smb>",
+  "parallel_venture_policy": "<strict_single_timeline | highlight_entrepreneurial>",
+  "keywords": ["<string: critical domain skill, credential, or competency>"],
+  "expectations": "<string: expected CV format and emphasis>",
+  "suggested_region": "<string: best matching slug from Available Strategies>",
+  "suggested_track": "<string: best matching slug from Available Tracks or empty string>"
 }
 
 Job Description:

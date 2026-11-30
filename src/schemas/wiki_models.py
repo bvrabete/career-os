@@ -10,6 +10,8 @@ DATE_ISO_PATTERN = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$|^Present$", re.IGNOREC
 VALID_SKILL_CATEGORIES = (
     "Language-Code", "Language", "Framework", "Infrastructure", "Leadership",
     "Spoken-Language", "Architecture", "Cloud", "Data",
+    "Domain-Expertise", "Methodology", "Certification", "Tool-System",
+    "Governance-Compliance", "Operations", "Finance", "Clinical", "Legal", "General",
 )
 VALID_EMPLOYMENT_TYPES = ("Permanent", "Contract", "Startup / Co-Founder", "Advisory")
 

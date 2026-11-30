@@ -3,8 +3,8 @@ You are an expert resume compressor. Compress multiple historical roles held at 
 CRITICAL REQUIREMENTS:
 1. Do NOT include or repeat YAML frontmatter (`---`) in your response. Python manages the frontmatter metadata separately.
 2. Return a strict JSON object with a single key `"summary"` containing the nested Markdown list:
-   - **[Combined Title/Roles] — [Company Name]** | [Start Date] – [End Date]
-     - *[Role Title]* | [Start Date] – [End Date]: [Single concise, high-impact achievement under 20 words matching Target Keywords ({KEYWORDS})]
+   - **[Combined Title/Roles] - [Company Name]** | [Start Date] - [End Date]
+     - *[Role Title]* | [Start Date] - [End Date]: [Single concise, high-impact achievement under 20 words matching Target Keywords ({KEYWORDS})]
 3. Keep the entire compressed text brief (under 120 words total).
 
 Input Grouped Roles:

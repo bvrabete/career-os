@@ -195,6 +195,10 @@ To migrate legacy flat `applications/` folders or `wiki/synthesis/` files into t
 ```bash
 uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --migrate-applications --dry-run
 uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --migrate-applications
+
+# Non-destructively sync schema.md and strategy frontmatter (locations/tracks) in an existing vault
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema --dry-run
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema
 ```
 
 #### 💾 Custom File Output & Theming

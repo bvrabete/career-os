@@ -89,6 +89,11 @@ def get_strategy_default() -> str:
     return load_typed_config().DEFAULTS.STRATEGY
 
 
+def get_track_default() -> str:
+    """Return the default career track from Pydantic AppConfig (empty string enables dynamic stream matching)."""
+    return load_typed_config().DEFAULTS.TRACK
+
+
 def get_ollama_num_ctx() -> int:
     """Return OLLAMA_NUM_CTX from Pydantic AppConfig (uses schema default only if omitted in config.yaml)."""
     return load_typed_config().OLLAMA_NUM_CTX

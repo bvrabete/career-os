@@ -14,7 +14,7 @@ PRE-SELECTED & SYNTHESIZED EVIDENCE MANIFEST (Prioritize these JD-mapped achieve
 {selection_manifest_text}
 
 ---
-SKILL BRIDGING MAP (Use only for transparent sibling equivalence annotations — never fabricate unpossessed skills):
+SKILL BRIDGING MAP (Use only for transparent sibling equivalence annotations - never fabricate unpossessed skills):
 {skill_bridge_text}
 
 ---
@@ -38,7 +38,7 @@ PERFORMANCE REVIEW NOTES (Verified peer/manager proof points):
 {notes_text}
 
 ---
-ARCHITECTURAL CASE STUDIES (Deep technical details linked to parent roles):
+CASE STUDIES & DEEP-DIVE INITIATIVES (Detailed project records linked to parent roles):
 {case_studies_text}
 
 ---
@@ -49,4 +49,4 @@ EDUCATION ENTRIES:
 CANDIDATE VERIFIED SKILLS & SPOKEN LANGUAGES:
 {skills_text}
 
-Draft the final tailored Markdown CV now:
+Return ONLY the final tailored StructuredCVDocument JSON object now:
