@@ -39,7 +39,7 @@ STEPS:
 
   AUDIT:
     TYPE: "ollama"
-    MODEL_NAME: "qwen2.5:7b"
+    MODEL_NAME: "qwen2.5:7b" # 6GB VRAM offline default; for strict recruiter critique, override with qwen2.5:14b, gemma2:27b, gemini-2.5-pro, or gpt-4.1
 
   # Ingestion pipeline steps
   INGESTION_CLASSIFY:

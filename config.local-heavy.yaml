@@ -63,14 +63,11 @@ STEPS:
     # MODEL_NAME: "gpt-4.1-mini"
 
   AUDIT:
-    TYPE: "ollama"
-    MODEL_NAME: "gemma2:9b" # Hybrid/Spillover (Strong local critic)
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-pro" # RECOMMENDED: High-reasoning recruiter critic & strict ATS gap analysis (matches DRAFTING tier)
     # Secondary Options:
-    # TYPE: "ollama" | MODEL_NAME: "gemma2:27b" (Excellent but slower local critic)
-    # TYPE: "gemini" | MODEL_NAME: "gemini-2.5-pro" (API, exceptional recruiter-like critique)
-    # Previous config differed:
-    # TYPE: "openai"
-    # MODEL_NAME: "gpt-4o"
+    # TYPE: "ollama" | MODEL_NAME: "gemma2:27b" (Strong local critic using 128GB RAM spillover)
+    # TYPE: "openai" | MODEL_NAME: "gpt-4o" (API alternative)
 
   # Ingestion pipeline steps
   INGESTION_CLASSIFY:

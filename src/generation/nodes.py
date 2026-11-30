@@ -2,12 +2,12 @@
 
 import json
 import logging
-import re
 from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
+from generation.audit_checks import evaluate_audit_result
 from generation.cv_renderer import (
     parse_and_render_structured_cv,
     render_ats_markdown,
@@ -44,7 +44,7 @@ from generation.helpers import (
 )
 from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
 import generation.skills_helper as skills_helper
-from generation.state import AnalyzerOutput, AuditOutput, CVPipelineState, RegionalStrategy, TrackStrategy
+from generation.state import AnalyzerOutput, CVPipelineState, RegionalStrategy, TrackStrategy
 from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
 
 logger = logging.getLogger(__name__)
@@ -457,34 +457,17 @@ def node_auditor(state: CVPipelineState) -> Command[Literal["drafter", "__end__"
 
     response = llm.invoke([HumanMessage(content=prompt)])
     feedback = llm_text(response.content).strip()
+    max_pages = _resolve_max_pages(state)
+    audit_passed, ats_score, checklist, stored_feedback = evaluate_audit_result(
+        feedback, draft, max_pages=max_pages
+    )
+    if not audit_passed and checklist and state.get("interactive", False):
+        handled, custom_feedback = _handle_interactive_audit(checklist, ats_score)
+        if handled:
+            stored_feedback = custom_feedback
+            audit_passed = stored_feedback.strip().upper() == "PASS"
 
-    json_str = feedback
-    if "```" in json_str:
-        blocks = re.findall(r"```(?:json)?\s*(.*?)\s*```", json_str, re.DOTALL)
-        if blocks:
-            json_str = blocks[0].strip()
-
-    ats_score: dict[str, Any] = {}
-    try:
-        raw_audit = robust_json_loads(json_str)
-        audit_obj = AuditOutput.model_validate(raw_audit)
-        is_pass = audit_obj.is_pass
-        ats_score = audit_obj.ats_score.model_dump()
-        checklist = audit_obj.rewrite_checklist
-
-        if is_pass:
-            stored_feedback = "PASS"
-        else:
-            stored_feedback = "REWRITE REQUIRED:\n" + "\n".join([f"- [ ] {item}" for item in checklist])
-            if state.get("interactive", False):
-                handled, custom_feedback = _handle_interactive_audit(checklist, ats_score)
-                if handled:
-                    stored_feedback = custom_feedback
-    except Exception as e:
-        logger.warning("Failed to parse structured auditor JSON: %s. Falling back to raw text.", e)
-        stored_feedback = feedback
-
-    is_pass = "PASS" in stored_feedback or (current_iterations + 1) >= 3
+    is_pass = audit_passed or (current_iterations + 1) >= 3
     goto_target: Literal["drafter", "__end__"] = "__end__" if is_pass else "drafter"
     update_payload: dict[str, Any] = {
         "audit_feedback": stored_feedback,

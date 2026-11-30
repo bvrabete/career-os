@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from generation.audit_checks import evaluate_audit_result, run_deterministic_audit_checks
 from generation.cv_renderer import (
     compress_structured_cv_deterministically,
     parse_and_render_structured_cv,
@@ -158,3 +159,43 @@ def test_retrieve_and_score_projects_respects_cv_exclude_frontmatter(tmp_path: P
     combined = "\n".join(results)
     assert "visible-project.md" in combined
     assert "hidden-tool.md" not in combined
+
+
+def test_auditor_rejects_low_recomputed_score_even_when_llm_claims_pass() -> None:
+    """Python must override LLM pass=true when recomputed sub-scores total < 75."""
+    llm_json = """{
+      "pass": true,
+      "ats_score": {
+        "skills_match": {"score": 30, "max": 50, "justification": "Partial match"},
+        "outcomes_impact": {"score": 15, "max": 30, "justification": "Weak metrics"},
+        "domain_context": {"score": 10, "max": 20, "justification": "Misaligned"},
+        "total_score": 90
+      },
+      "rewrite_checklist": []
+    }"""
+    valid_cv = "# Jane Doe\n\n## Work Experience\n### Senior Engineer\n**Acme** | 2022 - Present\n- Built APIs.\n"
+    passed, score, checklist, stored = evaluate_audit_result(llm_json, valid_cv, max_pages=2)
+    assert passed is False
+    assert score["total_score"] == 55
+    assert any("below the minimum pass threshold" in item for item in checklist)
+    assert stored.startswith("REWRITE REQUIRED:")
+
+
+def test_auditor_never_treats_not_pass_substring_as_pass() -> None:
+    """Non-JSON text containing 'does NOT PASS' must NEVER evaluate as passing."""
+    valid_cv = "# Jane Doe\n\n## Work Experience\n### Senior Engineer\n**Acme** | 2022 - Present\n- Built APIs.\n"
+    passed, _score, _checklist, stored = evaluate_audit_result("This CV does NOT PASS review.", valid_cv)
+    assert passed is False
+    assert stored == "This CV does NOT PASS review."
+
+
+def test_deterministic_audit_catches_role_bullet_overflow_and_pipe_tables() -> None:
+    """Deterministic pre-audit catches >6 bullets on Role 1 and stray Markdown pipe tables."""
+    bloated_cv = (
+        "# Jane Doe\n\n## Key Skills\n| Skill | Level |\n| :--- | :--- |\n| Python | Expert |\n\n"
+        "## Work Experience\n### Principal Engineer\n**Acme** | 2023 - Present\n"
+        + "\n".join(f"- Delivered impact item {i}." for i in range(9))
+    )
+    issues = run_deterministic_audit_checks(bloated_cv, max_pages=3)
+    assert any("pipe table" in item.lower() for item in issues)
+    assert any("has 9 bullets (max 6" in item for item in issues)
