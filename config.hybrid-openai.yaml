@@ -46,7 +46,7 @@ STEPS:
 
   AUDIT:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Brutally honest cloud-based recruiter critic (fast and accurate)
+    MODEL_NAME: "gpt-4o" # High-reasoning recruiter critic & strict ATS gap analysis (matches DRAFTING tier)
 
   # Ingestion pipeline steps
   INGESTION_CLASSIFY:
