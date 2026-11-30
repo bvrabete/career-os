@@ -118,6 +118,8 @@ def extract_requirements_from_jd(jd: str, target_persona: str = "") -> list[JobR
             ))
         if requirements:
             return requirements
+    except (KeyError, FileNotFoundError):
+        raise
     except Exception as e:
         logging.warning(f"Failed to extract requirements via LLM, falling back to heuristic parsing: {e}")
 

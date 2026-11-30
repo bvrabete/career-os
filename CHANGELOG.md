@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Pure `pytest` + `monkeypatch` Test Suite**: Migrated the entire test suite to native `pytest` (`assert`, `pytest.raises`, `monkeypatch`, `tmp_path`) with `-m ollama` and `-m live_llm` integration markers excluded by default.
 
 ### Fixed
+- Fixed missing `REQUIREMENT_MAPPING` and `COMPRESSION` step bindings across all 7 sample `config.*.yaml` files, made `extract_requirements_from_jd()` fail fast on missing `STEPS` config keys (`KeyError`/`FileNotFoundError`), and added `test_all_sample_configs_define_all_pipeline_steps` to `tests/test_prompt_and_template_hygiene.py`.
 - Fixed `--wiki-dir` CLI override ordering in `src/generate_cv.py` so `set_wiki_dir()` runs before `is_wiki_initialized()`.
 - Fixed YAML frontmatter stripping in `assemble_role_evidence_bundles` (`src/generation/retrieval.py`) and `parse_experience_entry_to_dict` (`src/generation/evidence_mapping.py`) so YAML `skills:` and `patents:` list items are never extracted as achievement bullets.
 - Fixed `is_contact_line` formatting and added Markdown table normalization in `src/docx_generator.py`, and suppressed WeasyPrint's import-time stderr banner on Windows when GTK3/Pango is absent.

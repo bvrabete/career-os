@@ -17,6 +17,10 @@ STEPS:
     TYPE: "gemini"
     MODEL_NAME: "gemini-2.5-flash" # Cost-efficient narrative verification & budget compression
 
+  COMPRESSION:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # Fast page-budget compression when Refiner Guard triggers
+
   MERGE:
     TYPE: "gemini"
     MODEL_NAME: "gemini-2.5-pro" # High-reasoning enterprise deduplication and syncing
@@ -29,6 +33,10 @@ STEPS:
   ANALYSIS:
     TYPE: "gemini"
     MODEL_NAME: "gemini-2.5-flash" # Rapid region and intent analyzer
+
+  REQUIREMENT_MAPPING:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # Structured JD requirement extraction for coverage-aware selection
 
   RETRIEVAL:
     TYPE: "gemini"

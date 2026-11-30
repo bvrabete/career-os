@@ -15,6 +15,10 @@ STEPS:
     TYPE: "openai"
     MODEL_NAME: "gpt-4.1-mini" # Cost-efficient narrative verification
 
+  COMPRESSION:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Fast page-budget compression when Refiner Guard triggers
+
   MERGE:
     TYPE: "openai"
     MODEL_NAME: "gpt-4.1" # Deep logical reasoning for timeline merging and deduplication
@@ -27,6 +31,10 @@ STEPS:
   ANALYSIS:
     TYPE: "openai"
     MODEL_NAME: "gpt-4.1-mini" # Rapid region and intent analyzer
+
+  REQUIREMENT_MAPPING:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Structured JD requirement extraction for coverage-aware selection
 
   RETRIEVAL:
     TYPE: "openai"
