@@ -81,7 +81,7 @@ graph TD
         Auditor -->|PASS| FinalCV
         
         PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
-        Word["Word Compilation<br>(pure-Python python-docx)"]
+        Word["Word Compilation<br>(markdown-it-py AST + python-docx)"]
         FinalCV -->|--generate-pdf| PDF
         FinalCV -->|--generate-docx| Word
     end
@@ -109,7 +109,7 @@ To maintain structural integrity and high ingestion speeds, `kb-ingest` employs:
 To ensure a perfectly structured, compact, and compliant CV, the generation pipeline utilizes:
 
 * **Industry-Universal 4-Axis HR Job Architecture**: Classifies any job description (tech or non-tech) into strongly-typed Mercer/WTW/Radford/ESCO dimensions (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) and matches them dynamically against `<LLM_WIKI_DIR>/wiki/strategies/` frontmatter.
-* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: Intermediate nodes (`Analyzer`, `Retriever`, `Drafter`, `Compressor`, `Auditor`) exchange strongly-typed Pydantic v2 models (`StructuredCVDocument`, `AuditOutput`), while a pure-Python renderer formats the final ATS-safe Markdown, Word (`.docx`), and PDF documents at the very end (strict `#` / `##` / `###` hierarchy, categorized skills bullets with zero Markdown tables, dedicated `## Languages` section, and clickable `mailto:`/`https://` hyperlinks).
+* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: Intermediate nodes (`Analyzer`, `Retriever`, `Drafter`, `Compressor`, `Auditor`) exchange strongly-typed Pydantic v2 models (`StructuredCVDocument`, `AuditOutput`), while a pure-Python renderer formats the final Workday-compliant, 7-bit ASCII Markdown, Word (`.docx` via `markdown-it-py` CommonMark AST + semantic `Heading 1`–`Heading 4`), and PDF documents (2-line separated role headers `### Job Title` + `**Company** | Location | MMM YYYY - MMM YYYY`, categorized skills bullets with zero Markdown tables, dedicated `## Languages` section, and clickable `mailto:`/`https://` hyperlinks). See [Architecture Decision Records](docs/adr/README.md) for full design rationale.
 * **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Under `strict_single_timeline` (enterprise/corporate targets), automatically demotes concurrent side-ventures overlapping recent permanent roles, clamps gap-bridging ventures to non-overlapping windows, suppresses subsumed low-relevance short contracts, and protects multi-year high-relevance corporate tenures from 1-line compression.
 * **Dynamic 10-Year Boundary Calculation**: Old roles are dynamically determined based on `current_year - 10` (e.g., 2016 or earlier when running in 2026), replacing any hardcoded year limits.
 * **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., multi-role tenures at the same employer) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
@@ -215,7 +215,7 @@ The generation pipeline supports direct override of region strategy selection, t
 * `--template <theme>`: Selects the visual layout theme (`base`, `executive`, `compact`, or a custom `.css` file path). Applies to both PDF and Word (`.docx`) output.
 * `--interactive`: Interactively prompts the user in the terminal if the auditor flags quality or density recommendations.
 * `--generate-pdf`: Compiles a beautifully styled PDF directly from the final tailored markdown using the designated stylesheet via WeasyPrint.
-* `--generate-docx`: Compiles a highly compatible and cleanly structured Word document (`.docx`) from the final tailored markdown using `python-docx` (100% OS-independent, requiring zero external system binaries).
+* `--generate-docx`: Compiles a Workday/ATS-compliant Word document (`.docx`) from the final tailored markdown using `markdown-it-py` (CommonMark AST) + `python-docx` with semantic Word `Heading 1`–`Heading 4` styles and strict 7-bit ASCII sanitization (100% OS-independent, requiring zero external system binaries).
 
 ### 6. Standalone Document Compiler (`doc-gen`)
 

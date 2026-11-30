@@ -100,6 +100,8 @@ def _extract_and_clean_achievements(body: str) -> tuple[list[str], str]:
     current_ach: list[str] = []
 
     for line in body.splitlines():
+        if re.match(r"^-\s*(?:\[\[)?case-studies/", line.strip(), re.IGNORECASE):
+            continue
         is_new_ach = bool(
             re.match(r'^-\s*\*\*Situation', line)
             or re.match(r'^-\s*\*\*(?!Task\b|Action\b|Result\b)[^*]+\*\*\s*:', line)
@@ -134,9 +136,9 @@ def _select_top_achievements(body: str, keywords: list[str], max_pages: int = 1)
         scored_ach.sort(key=lambda x: x[0], reverse=True)
 
         if max_pages >= 3:
-            limit = len(scored_ach)
+            limit = 8
         elif max_pages == 2:
-            limit = 7
+            limit = 6
         else:
             limit = 4
 

@@ -339,7 +339,8 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     response = invoke_drafter_llm_with_fallback(llm, system_prompt, prompt)
     raw_content = strip_wikilinks(llm_text(response.content))
     region = str(state.get("target_region") or "emea")
-    structured_dict, clean_draft = parse_and_render_structured_cv(raw_content, region=region)
+    max_pages = _resolve_max_pages(state)
+    structured_dict, clean_draft = parse_and_render_structured_cv(raw_content, region=region, max_pages=max_pages)
     if structured_dict is not None:
         return {"structured_cv": structured_dict, "draft_cv": clean_draft}
     return {"draft_cv": clean_draft}

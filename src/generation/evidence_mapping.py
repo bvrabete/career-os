@@ -33,7 +33,10 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
     for line in body.splitlines():
         stripped = line.strip()
         if stripped.startswith(("- ", "* ", "• ")):
-            cleaned = strip_wikilinks(stripped.lstrip("-*• \t").strip())
+            raw_bullet = stripped.lstrip("-*• \t").strip()
+            if re.match(r"^(?:\[\[)?case-studies/", raw_bullet, re.IGNORECASE):
+                continue
+            cleaned = strip_wikilinks(raw_bullet)
             if len(cleaned) >= 10:
                 bullets.append(cleaned)
 
@@ -43,8 +46,21 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
             if len(clean_p) >= 10 and not clean_p.startswith("#") and not clean_p.startswith("JUSTIFICATION:"):
                 bullets.append(clean_p)
 
+    org_raw = str(fm.get("organization") or "").strip()
+    org_clean = strip_wikilinks(org_raw).replace("-", " ").title() if org_raw.startswith("[[") else org_raw
+    dates_raw = fm.get("dates")
+    dates_display = ""
+    if isinstance(dates_raw, dict):
+        start_s = str(dates_raw.get("start") or "").strip()
+        end_s = str(dates_raw.get("end") or "Present").strip()
+        if start_s:
+            dates_display = f"{start_s} - {end_s}"
+
     return {
         "title": title,
+        "organization": org_clean,
+        "location": str(fm.get("location") or "").strip(),
+        "dates_display": dates_display,
         "score": min(1.0, max(0.1, score)),
         "achievements": bullets or [strip_wikilinks(entry_str.strip())],
     }
