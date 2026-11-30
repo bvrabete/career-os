@@ -249,6 +249,18 @@ uv run ats-audit \
 
 The tool generates a detailed Markdown scorecard (`affinda_ats_report.md`) outlining contact extraction, matched/missed skills, and the full parsed work experience timeline exactly as a corporate recruiter would see it in their internal software.
 
+### 8. Multi-Model / Multi-Config Benchmark CLI (`cv-bench`)
+
+Compare multiple model configs (e.g., `config.gemini.yaml`, `config.openai.yaml`, `config.adversarial-cloud.yaml`) on the same Job Description and wiki, measuring deterministic ATS/Workday metrics, latency, JD keyword coverage, and optional blind pairwise judging:
+
+```bash
+uv run cv-bench \
+  --jd job-descriptions/target_jd.txt \
+  --configs config.gemini.yaml config.openai.yaml config.adversarial-cloud.yaml \
+  --wiki-dir /path/to/my-external-wiki \
+  --judge-config config.adversarial-cloud.yaml
+```
+
 ---
 
 ## ⚙️ Model & Pipeline Configuration (`config.yaml`)

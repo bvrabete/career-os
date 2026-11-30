@@ -1,0 +1,129 @@
+# Model Selection Definitions
+MODELS:
+  ollama: "qwen2.5:7b"                 # Optional local fallback
+  openai: "gpt-4.1"                    # High-reasoning OpenAI model (adversarial critic & drafting fallback)
+  openai_mini: "gpt-4.1-mini"          # Fast OpenAI structured reasoning model
+  gemini: "gemini-2.5-flash"           # Fast, large-context Gemini API model
+  gemini_pro: "gemini-2.5-pro"         # 1M-context executive drafting & deep synthesis model
+  gemini_lite: "gemini-2.5-flash-lite" # Ultra-low latency document classification model
+
+# Pipeline Step Configurations (Cross-Family Adversarial Cloud Setup: Gemini + OpenAI)
+# Requires both GEMINI_API_KEY and OPENAI_API_KEY in .env.
+# Strategy:
+# - Gemini 2.5 Pro drafts from the full career wiki (1M-token context window prevents truncation),
+#   with an explicit cross-provider fallback to OpenAI gpt-4.1.
+# - OpenAI gpt-4.1 acts as an independent adversarial Recruiter & ATS Auditor (eliminating same-model
+#   blind spots and self-preference bias).
+# - Fast tiers (gemini-2.5-flash / gpt-4.1-mini) handle high-volume scoring, compression, and extraction.
+STEPS:
+  EXTRACTION:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # Fast, high-context schema parsing
+
+  REFINEMENT:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Tight, punchy budget compression & narrative verification
+
+  COMPRESSION:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Crisp page-budget compression when Refiner Guard triggers
+
+  MERGE:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-pro" # Long-context timeline deduplication and syncing
+
+  GAP_ANALYSIS:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Independent structural gap analysis
+
+  # CV Generator LangGraph Steps
+  ANALYSIS:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Sharp 4-axis HR job classification & requirement extraction
+
+  REQUIREMENT_MAPPING:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Structured JD requirement extraction
+
+  RETRIEVAL:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # Fast semantic relevance scoring across all wiki roles
+
+  DRAFTING:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-pro" # 1M-context drafting to synthesize deep career history without truncation
+    FALLBACK:
+      TYPE: "openai"
+      MODEL_NAME: "gpt-4.1" # Cross-provider fallback if Gemini hits quota/429 limits
+
+  AUDIT:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1" # Adversarial cross-family recruiter critic & strict ATS gap auditor
+
+  # Ingestion pipeline steps
+  INGESTION_CLASSIFY:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash-lite" # Ultra-fast document classification
+
+  INGESTION_EXTRACT:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # High-recall raw data extraction
+
+  INGESTION_GENERATE:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Strict schema-compliant YAML/Markdown generation
+
+  INGESTION_MERGE:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-pro" # Long-context deduplication of experiences into existing wiki nodes
+
+OLLAMA_BASE_URL: "http://localhost:11434"
+OLLAMA_NUM_CTX: 12288
+
+# Workspace Paths & Directories
+PATHS:
+  WIKI_DIR: "llm-wiki"            # Canonical Knowledge Base SSoT directory
+  OUTPUT_DIR: "ai-generated-cvs"  # Export directory for clean drafts and compiled PDF/DOCX
+
+# Application & Generation Defaults
+DEFAULTS:
+  STRATEGY: "emea"                # Fallback regional strategy (overridden by host_country or --strategy)
+  TRACK: ""                       # Empty enables dynamic 4-axis career_stream track matching
+  GENERATE_PDF: false             # Auto-compile PDF to OUTPUT_DIR
+  GENERATE_DOCX: false            # Auto-compile DOCX to OUTPUT_DIR
+
+# Backward compatibility aliases
+TRACK_DEFAULT: ""
+STRATEGY_DEFAULT: "emea"
+
+# Experience Scoring & Selection Optimization
+SCORING:
+  FACTORS:
+    ATS_SCORE: 0.50
+    RECENCY: 0.30
+    DURATION: 0.20
+  DURATION_CAP_YEARS: 3.0
+  RECENCY_HORIZON_YEARS: 15.0
+
+  EMPLOYMENT_TYPE_MULTIPLIERS:
+    Permanent: 1.00
+    Startup / Co-Founder: 1.00
+    Contract: 0.85
+    Advisory: 0.75
+
+  CULTURE_MULTIPLIERS:
+    corporate:
+      Permanent: 1.00
+      Contract: 1.00
+      Startup / Co-Founder: 0.80
+      Advisory: 0.85
+    startup:
+      Permanent: 1.00
+      Contract: 1.00
+      Startup / Co-Founder: 1.10
+      Advisory: 1.00
+
+  TIERS:
+    TIER_1_EXPANDED: 0.70
+    TIER_2_BALANCED: 0.45
+    TIER_3_COMPRESSED: 0.30
