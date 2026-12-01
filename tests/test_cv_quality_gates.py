@@ -8,11 +8,14 @@ from generation.audit_checks import evaluate_audit_result, run_deterministic_aud
 from generation.cv_renderer import (
     compress_structured_cv_deterministically,
     parse_and_render_structured_cv,
+    render_ats_markdown,
     validate_no_cv_placeholders,
 )
 from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.formatting import _extract_compressed_summary
+from generation.grouping import _is_anchor_tenure, _is_old_role
 from generation.retrieval import retrieve_and_score_projects
+from generation.state import RegionalStrategy
 from schemas.cv_models import ContactHeader, CVRoleEntry, StructuredCVDocument
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -199,3 +202,82 @@ def test_deterministic_audit_catches_role_bullet_overflow_and_pipe_tables() -> N
     issues = run_deterministic_audit_checks(bloated_cv, max_pages=3)
     assert any("pipe table" in item.lower() for item in issues)
     assert any("has 9 bullets (max 6" in item for item in issues)
+
+
+def test_deterministic_audit_catches_banned_ai_cliches() -> None:
+    """Deterministic pre-audit catches banned AI cliches like 'Spearheaded' and 'Proven track record'."""
+    cliche_cv = (
+        "# Jane Doe\n\n## Professional Summary\nProven track record of cloud delivery.\n\n"
+        "## Work Experience\n### Principal Engineer\n**Acme** | 2023 - Present\n"
+        "- Spearheaded Kubernetes migration across 10 teams.\n"
+    )
+    issues = run_deterministic_audit_checks(cliche_cv, max_pages=2)
+    assert any("Spearheaded" in item and "Proven track record" in item for item in issues)
+
+
+def test_strategy_driven_earlier_career_render_modes() -> None:
+    """Verify earlier_career_policy render modes: omit, relevant_only, compact_bullets, compact_h3."""
+    cv = StructuredCVDocument(
+        contact=ContactHeader(full_name="Jane Doe", email="jane@example.org"),
+        professional_summary="Cloud architect.",
+        experience_roles=[
+            CVRoleEntry(
+                title="Principal Engineer",
+                organization="Acme Cloud",
+                location="Amsterdam, Netherlands",
+                dates_display="2020 - Present",
+                bullets=["Architected multi-region platform."],
+            )
+        ],
+        earlier_career_roles=[
+            CVRoleEntry(
+                title="Software Engineer",
+                organization="Legacy Corp",
+                location="Berlin, Germany",
+                dates_display="2002 - 2006",
+                bullets=["Built real-time imaging pipeline."],
+                technologies=["C++", "Visual SourceSafe"],
+            )
+        ],
+    )
+
+    md_omit = render_ats_markdown(cv, earlier_career_mode="omit")
+    assert "Legacy Corp" not in md_omit
+
+    md_rel = render_ats_markdown(cv, earlier_career_mode="relevant_only")
+    assert "Legacy Corp" not in md_rel
+
+    md_bullets = render_ats_markdown(cv, earlier_career_mode="compact_bullets")
+    assert "## Earlier Career" in md_bullets
+    assert "- **Software Engineer** | **Legacy Corp** | Berlin, Germany | 2002 - 2006: Built real-time imaging pipeline." in md_bullets
+    assert "Visual SourceSafe" not in md_bullets
+
+    md_h3 = render_ats_markdown(cv, earlier_career_mode="compact_h3")
+    assert "## Earlier Career" not in md_h3
+    assert "### Software Engineer\n**Legacy Corp** | Berlin, Germany | 2002 - 2006" in md_h3
+    assert "Visual SourceSafe" not in md_h3
+
+
+def test_anchor_tenure_protects_five_plus_year_role_and_regional_strategy_parses_policy() -> None:
+    """Verify >=5-year high-relevance tenures within 15y cutoff are protected as Anchor Tenures and YAML policy parses."""
+    anchor_fm = {"dates": {"start": "2007-09", "end": "2017-07"}}
+    assert _is_anchor_tenure(anchor_fm, score=80, min_years=5.0, cutoff_years=15) is True
+    assert _is_old_role(anchor_fm, score=80, cutoff_years=15, anchor_min_years=5.0) is False
+
+    old_short_fm = {"dates": {"start": "2001-01", "end": "2002-12"}}
+    assert _is_anchor_tenure(old_short_fm, score=80, min_years=5.0, cutoff_years=15) is False
+    assert _is_old_role(old_short_fm, score=80, cutoff_years=15, anchor_min_years=5.0) is True
+
+    strat = RegionalStrategy.from_markdown(
+        "---\n"
+        "type: strategy-location\n"
+        "max_pages: 3\n"
+        "earlier_career_policy:\n"
+        "  cutoff_years_since_end: 15\n"
+        "  anchor_tenure_min_years: 5\n"
+        "  render_mode: compact_h3\n"
+        "---\n# Germany\n"
+    )
+    assert strat.earlier_career_policy.render_mode == "compact_h3"
+    assert strat.earlier_career_policy.cutoff_years_since_end == 15
+    assert strat.earlier_career_policy.anchor_tenure_min_years == 5.0

@@ -11,3 +11,4 @@ This directory contains the numbered Architecture Decision Records (ADRs) docume
 | [0005](0005-ats-7bit-ascii-workday-format-and-ast-docx-renderer.md) | Strict 7-Bit ASCII Sanitization, Workday-Proof Role Layout & CommonMark AST DOCX Renderer | Accepted | 2026-11-29 |
 | [0006](0006-cv-quality-gates-auditor-calibration-and-stream-framing.md) | CV Quality Gates, Auditor Score Calibration & Career-Stream Framing | Accepted | 2026-11-30 |
 | [0007](0007-zero-hardcoding-prompt-hygiene-and-wiki-schema-sync.md) | Zero-Hardcoding Prompt Hygiene, Canonical Enum Parity & Vault Schema Synchronization | Accepted | 2026-11-30 |
+| [0008](0008-strategy-driven-earlier-career-policy.md) | Strategy-Driven Earlier Career Policy & Deterministic Banned-Cliche Audit Gate | Accepted | 2026-12-01 |

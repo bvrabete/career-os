@@ -26,10 +26,11 @@ CORE CONTENT & EDITORIAL RULES:
      * `people_management`: Balance hands-on domain credibility with team scaling, delivery leadership, hiring/mentoring, and cross-functional stakeholder alignment.
      * `executive`: Lead summary and recent roles with Org Topology, Budget/P&L Scope, Multi-Year Strategy/Product Vision, Operational/SLA Governance, and Strategic Partner/Executive Alignment before detailing tactical execution.
      * `operations_support`: Foreground operational reliability, process execution, compliance/quality adherence, throughput, and customer/stakeholder service outcomes.
-4. UNIFIED REVERSE-CHRONOLOGICAL TIMELINE & ZERO GAPS:
+4. UNIFIED REVERSE-CHRONOLOGICAL TIMELINE, ANCHOR TENURES & ZERO GAPS:
    - Order `experience_roles` in reverse-chronological order by start date.
    - Set `employment_type` accurately using canonical values: `"Permanent"`, `"Contract"`, `"Startup / Co-Founder"`, or `"Advisory"`.
-   - NO ROLE OMISSION: Every provided career entry (especially all roles within the last 10 years) must appear in `experience_roles` or `earlier_career_roles` so there are ZERO unexplained employment gaps.
+   - ANCHOR TENURE PROTECTION: Never demote or merge a flagship multi-year tenure (>= 5 years) or any role ending within the last `cutoff_years_since_end` (typically 15 years) into a lump-sum entry; keep it in `experience_roles` with 2-4 bullets.
+   - NEVER MERGE DISTINCT EMPLOYERS: Never combine multiple unrelated companies into one `organization` string (e.g., `"Company A, Company B & others"`). Place roles that ended >= `cutoff_years_since_end` ago (and are not >= 5-year anchor tenures) as individual entries in `earlier_career_roles` so the renderer formats them per the active location strategy's `earlier_career_policy`.
    - Every role in `experience_roles` and `earlier_career_roles` MUST have at least 1 item in `bullets`.
 5. AUTHENTIC HUMAN VOICE, CAUSAL IMPACT & ANTI-AI CADENCE:
    - Follow the candidate's `CANDIDATE VOICE & PHRASING GUIDE` (`my-voice.md`).

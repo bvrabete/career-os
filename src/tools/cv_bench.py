@@ -105,13 +105,38 @@ def evaluate_draft_metrics(
     }
 
 
+def _judge_single_order(
+    judge_llm: Any,
+    prompt_tmpl: str,
+    jd_text: str,
+    cfg_a: str,
+    draft_a: str,
+    cfg_b: str,
+    draft_b: str,
+) -> tuple[str, str, list[str]]:
+    """Invoke the judge LLM on one (A, B) presentation order and map winner back to config label."""
+    prompt = (
+        prompt_tmpl
+        .replace("{job_description}", jd_text)
+        .replace("{draft_a}", draft_a)
+        .replace("{draft_b}", draft_b)
+    )
+    raw = llm_text(judge_llm.invoke([HumanMessage(content=prompt)]).content).strip()
+    parsed = robust_json_loads(raw)
+    raw_winner = str(parsed.get("winner", "TIE")).strip().upper()
+    winner = cfg_a if raw_winner == "A" else (cfg_b if raw_winner == "B" else "TIE")
+    rationale = str(parsed.get("rationale", "")).strip()
+    diffs = [str(x) for x in parsed.get("key_differences", []) if x]
+    return winner, rationale, diffs
+
+
 def run_blind_pairwise_judge(
     jd_text: str,
     drafts_by_config: dict[str, str],
     judge_config_path: Path,
     seed: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Run blind randomized A/B pairwise judging across all config pairs using judge_config_path's AUDIT model."""
+    """Run swap-order blind A/B judging across all config pairs to eliminate LLM position bias."""
     labels = list(drafts_by_config.keys())
     if len(labels) < 2:
         return []
@@ -124,24 +149,33 @@ def run_blind_pairwise_judge(
         judge_llm = get_model_for_step("AUDIT")
 
     for left, right in itertools.combinations(labels, 2):
-        order = [left, right]
-        rng.shuffle(order)
-        cfg_a, cfg_b = order[0], order[1]
-        prompt = (
-            prompt_tmpl
-            .replace("{job_description}", jd_text)
-            .replace("{draft_a}", drafts_by_config[cfg_a])
-            .replace("{draft_b}", drafts_by_config[cfg_b])
+        pair_order = [left, right]
+        rng.shuffle(pair_order)
+        first, second = pair_order[0], pair_order[1]
+
+        w1, r1, d1 = _judge_single_order(
+            judge_llm, prompt_tmpl, jd_text, first, drafts_by_config[first], second, drafts_by_config[second]
         )
-        raw = llm_text(judge_llm.invoke([HumanMessage(content=prompt)]).content).strip()
-        parsed = robust_json_loads(raw)
-        raw_winner = str(parsed.get("winner", "TIE")).strip().upper()
-        winner = cfg_a if raw_winner == "A" else (cfg_b if raw_winner == "B" else "TIE")
+        w2, r2, d2 = _judge_single_order(
+            judge_llm, prompt_tmpl, jd_text, second, drafts_by_config[second], first, drafts_by_config[first]
+        )
+
+        if w1 == w2:
+            final_winner = w1
+            rationale = r1
+            diffs = d1
+        else:
+            final_winner = "TIE (position-inconsistent)"
+            rationale = f"Position bias detected: Order 1 picked `{w1}` ({r1}); swapped Order 2 picked `{w2}` ({r2})."
+            diffs = d1[:2] + d2[:2]
+
         verdicts.append({
             "pair": f"{left} vs {right}",
-            "winner": winner,
-            "rationale": str(parsed.get("rationale", "")).strip(),
-            "key_differences": [str(x) for x in parsed.get("key_differences", []) if x],
+            "winner": final_winner,
+            "order_1_winner": w1,
+            "order_2_winner": w2,
+            "rationale": rationale,
+            "key_differences": diffs,
         })
 
     return verdicts

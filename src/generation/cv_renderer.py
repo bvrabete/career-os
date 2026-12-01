@@ -158,11 +158,37 @@ def _render_single_role(role: CVRoleEntry) -> list[str]:
     return lines
 
 
+def _render_earlier_career_bullets(earlier_roles: list[CVRoleEntry]) -> list[str]:
+    """Render earlier_career_roles as a compact ## Earlier Career 1-line-per-role bullet list."""
+    if not earlier_roles:
+        return []
+    lines = ["## Earlier Career"]
+    for role in earlier_roles:
+        title_clean = sanitize_ats_ascii(role.title.strip().lstrip("# ").strip())
+        org_clean = sanitize_ats_ascii(role.organization.strip())
+        loc_clean = sanitize_ats_ascii(role.location.strip().strip("*"))
+        dates_clean = _normalize_ats_date_range(role.dates_display)
+        header_parts = [f"**{title_clean}**"]
+        if org_clean:
+            header_parts.append(f"**{org_clean}**")
+        if loc_clean:
+            header_parts.append(loc_clean)
+        if dates_clean:
+            header_parts.append(dates_clean)
+        summary = _clean_slash_verbs(role.bullets[0]) if role.bullets else _clean_slash_verbs(role.scope_summary)
+        prefix = " | ".join(header_parts)
+        lines.append(f"- {prefix}: {summary}" if summary else f"- {prefix}")
+    return lines
+
+
 def _render_work_experience(
-    roles: list[CVRoleEntry], earlier_roles: list[CVRoleEntry]
+    roles: list[CVRoleEntry],
+    earlier_roles: list[CVRoleEntry],
+    earlier_career_mode: str = "compact_h3",
 ) -> list[str]:
-    """Render ## Work Experience with ATS-parseable H3 headers for both primary and historical roles."""
-    if not roles and not earlier_roles:
+    """Render ## Work Experience with strategy-driven handling of earlier_career_roles."""
+    include_h3_earlier = earlier_career_mode == "compact_h3"
+    if not roles and (not earlier_roles or not include_h3_earlier):
         return []
     lines = ["## Work Experience"]
     for idx, role in enumerate(roles):
@@ -170,10 +196,12 @@ def _render_work_experience(
             lines.append("")
         lines.extend(_render_single_role(role))
 
-    for role in earlier_roles:
-        if len(lines) > 1:
-            lines.append("")
-        lines.extend(_render_single_role(role))
+    if include_h3_earlier:
+        for role in earlier_roles:
+            if len(lines) > 1:
+                lines.append("")
+            compact_role = role.model_copy(update={"technologies": []})
+            lines.extend(_render_single_role(compact_role))
 
     return lines
 
@@ -268,7 +296,11 @@ def _render_languages(items: list[LanguageItem]) -> list[str]:
     return lines if len(lines) > 1 else []
 
 
-def render_ats_markdown(cv: StructuredCVDocument, strategy_region: str = "emea") -> str:
+def render_ats_markdown(
+    cv: StructuredCVDocument,
+    strategy_region: str = "emea",
+    earlier_career_mode: str = "compact_h3",
+) -> str:
     """
     Deterministic Final-Stage Renderer: converts a validated StructuredCVDocument into
     100% ATS-safe, executive-grade Markdown without any LLM formatting involvement.
@@ -278,24 +310,19 @@ def render_ats_markdown(cv: StructuredCVDocument, strategy_region: str = "emea")
     if header_block:
         blocks.append(header_block)
 
+    mode = (earlier_career_mode or "compact_h3").strip().lower()
     section_map: dict[str, list[str]] = {
         "summary": _render_summary(cv.professional_summary),
         "skills": _render_key_skills(cv.skill_categories),
-        "experience": _render_work_experience(cv.experience_roles, cv.earlier_career_roles),
+        "experience": _render_work_experience(cv.experience_roles, cv.earlier_career_roles, earlier_career_mode=mode),
+        "earlier_career": _render_earlier_career_bullets(cv.earlier_career_roles) if mode == "compact_bullets" else [],
         "patents": _render_patents(cv.patents_and_publications),
         "projects": _render_projects(cv.selected_projects),
         "education": _render_education(cv.education),
         "languages": _render_languages(cv.languages),
     }
 
-    region_norm = (strategy_region or "emea").strip().lower()
-    if region_norm in {"netherlands", "nl"}:
-        order = ["summary", " key_skills_first", "experience", "patents", "projects", "education", "languages"]
-        # Keep Key Skills right after Summary for immediate ATS/Recruiter scanning while keeping dedicated Languages at end
-        order = ["summary", "skills", "experience", "patents", "projects", "education", "languages"]
-    else:
-        order = ["summary", "skills", "experience", "patents", "projects", "education", "languages"]
-
+    order = ["summary", "skills", "experience", "earlier_career", "patents", "projects", "education", "languages"]
     for key in order:
         sec_lines = section_map.get(key, [])
         if sec_lines:
@@ -351,7 +378,10 @@ def compress_structured_cv_deterministically(
 
 
 def parse_and_render_structured_cv(
-    raw_content: str, region: str = "emea", max_pages: int | None = None
+    raw_content: str,
+    region: str = "emea",
+    max_pages: int | None = None,
+    earlier_career_mode: str = "compact_h3",
 ) -> tuple[dict[str, Any] | None, str]:
     """Validate StructuredCVDocument JSON if present, reject placeholders, and render ATS-safe Markdown."""
     if "{" in raw_content and "}" in raw_content:
@@ -363,7 +393,9 @@ def parse_and_render_structured_cv(
                 cv_doc = StructuredCVDocument.model_validate(data)
                 if max_pages is not None:
                     cv_doc = compress_structured_cv_deterministically(cv_doc, max_pages)
-                rendered_md = render_ats_markdown(cv_doc, strategy_region=region)
+                rendered_md = render_ats_markdown(
+                    cv_doc, strategy_region=region, earlier_career_mode=earlier_career_mode
+                )
                 validate_no_cv_placeholders(rendered_md)
                 return cv_doc.model_dump(), rendered_md
         except ValueError:

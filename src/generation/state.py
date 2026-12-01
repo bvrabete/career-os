@@ -27,6 +27,48 @@ from schemas.wiki_models import (
 )
 
 
+VALID_EARLIER_CAREER_MODES = ("omit", "relevant_only", "compact_bullets", "compact_h3")
+
+
+@dataclass
+class EarlierCareerPolicy:
+    """Strategy-driven policy for handling roles ending >= cutoff_years_since_end ago."""
+
+    cutoff_years_since_end: int = 15
+    anchor_tenure_min_years: float = 5.0
+    relevance_promotion_threshold: int = 75
+    render_mode: str = "compact_bullets"
+    include_technologies_line: bool = False
+
+    @classmethod
+    def from_dict(cls, raw: Any) -> "EarlierCareerPolicy":
+        """Parse an optional earlier_career_policy YAML mapping with safe defaults."""
+        if not isinstance(raw, dict):
+            return cls()
+        mode = str(raw.get("render_mode", "compact_bullets")).strip().lower()
+        if mode not in VALID_EARLIER_CAREER_MODES:
+            mode = "compact_bullets"
+        try:
+            cutoff = int(raw.get("cutoff_years_since_end", 15))
+        except (ValueError, TypeError):
+            cutoff = 15
+        try:
+            anchor_yrs = float(raw.get("anchor_tenure_min_years", 5.0))
+        except (ValueError, TypeError):
+            anchor_yrs = 5.0
+        try:
+            promo = int(raw.get("relevance_promotion_threshold", 75))
+        except (ValueError, TypeError):
+            promo = 75
+        return cls(
+            cutoff_years_since_end=max(5, cutoff),
+            anchor_tenure_min_years=max(1.0, anchor_yrs),
+            relevance_promotion_threshold=max(0, min(100, promo)),
+            render_mode=mode,
+            include_technologies_line=bool(raw.get("include_technologies_line", False)),
+        )
+
+
 @dataclass
 class RegionalStrategy:
     """Strongly-typed representation of a regional CV tailoring strategy."""
@@ -37,6 +79,7 @@ class RegionalStrategy:
     focus: list[str] = field(default_factory=list)
     pdf_template: str = "templates/base.css"
     max_pages: int = 2
+    earlier_career_policy: EarlierCareerPolicy = field(default_factory=EarlierCareerPolicy)
     created: str = ""
     updated: str = ""
     body: str = ""
@@ -83,6 +126,7 @@ class RegionalStrategy:
             focus=focus_list,
             pdf_template=str(fm.get("pdf_template", "templates/base.css")),
             max_pages=max_pages,
+            earlier_career_policy=EarlierCareerPolicy.from_dict(fm.get("earlier_career_policy")),
             created=str(fm.get("created", "")),
             updated=str(fm.get("updated", "")),
             body=body_text,
