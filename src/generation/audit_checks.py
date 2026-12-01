@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 MIN_AUDIT_PASS_SCORE = 75
 _PIPE_TABLE_SEP_RE = re.compile(r"^\|\s*:?-{2,}:?\s*\|")
-_MANGLED_ZERO_RUN_RE = re.compile(r"(?:^|\s)000,?000\b")
+_MANGLED_ZERO_RUN_RE = re.compile(r"(?:^|\s)0{3},?0{3,}\b")
 _BANNED_CLICHE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Spearheaded", re.compile(r"\bspearheaded\b", re.IGNORECASE)),
     ("Proven track record", re.compile(r"\bproven track record\b", re.IGNORECASE)),
