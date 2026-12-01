@@ -261,6 +261,31 @@ uv run cv-bench \
   --judge-config config.adversarial-cloud.yaml
 ```
 
+### 9. Wiki Maintenance & Cleanup CLI (`kb-cleanup`)
+
+`kb-cleanup` is **safe by default**: running it without an explicit action flag prints `--help` and exits without modifying files or invoking an LLM. Append `--dry-run` to preview any action before writing changes.
+
+| Flag | Mode | Description |
+| :--- | :---: | :--- |
+| `--wiki-dir <path>` | Common | Path to external `llm-wiki` vault (defaults to `PATHS.WIKI_DIR` in `config.yaml`). |
+| `--dry-run` | Common | Preview changes without modifying any files on disk. |
+| `--sync-schema` | Zero-LLM | Non-destructively sync `schema.md` and upgrade `wiki/strategies/` frontmatter (`regions`, `aliases`, `career_stream`, `earlier_career_policy`, ASCII hygiene) while preserving custom prose. |
+| `--normalize-frontmatter` | Zero-LLM | Normalize YAML frontmatter fields, `[[wikilink]]` quoting, and entity stubs across the vault. |
+| `--migrate-applications` | Zero-LLM | Migrate legacy flat `applications/` folders and `wiki/synthesis/` files into nested `applications/{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers. |
+| `--sync-case-studies` | Zero-LLM | Link `wiki/case-studies/*.md` into their parent experience files. |
+| `--generate-catalog` | Zero-LLM | Rebuild the root `catalog.json` wiki index. |
+| `--extract-voice` | Zero-LLM | Refresh `wiki/voice/my-voice.md`. |
+| `--consolidate-experiences` | **LLM** | Explicit opt-in: uses `STEPS.INGESTION_MERGE` to re-partition H3 headings and deduplicate overlapping bullets across `wiki/experiences/*.md` (creates `experiences_backup/` first). |
+
+```bash
+# Preview and apply non-destructive schema & strategy frontmatter sync (Zero-LLM)
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema --dry-run
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema
+
+# Explicit opt-in for LLM-powered experience deduplication (creates backup first)
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --consolidate-experiences --dry-run
+```
+
 ---
 
 ## ⚙️ Model & Pipeline Configuration (`config.yaml`)
