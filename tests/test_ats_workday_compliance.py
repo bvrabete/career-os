@@ -233,8 +233,14 @@ def test_invariant_5_simulated_workday_parser_extracts_all_roles(tmp_path: Path)
     assert _simulate_workday_docx_parser(doc) == expected
 
 
-def test_sanitize_ats_ascii_unit_edge_cases() -> None:
-    """Direct unit test for sanitize_ats_ascii edge cases."""
+def test_sanitize_ats_ascii_unit_edge_cases(tmp_path: Path) -> None:
+    """Direct unit test for sanitize_ats_ascii edge cases including XML-illegal control chars."""
     assert sanitize_ats_ascii("") == ""
     assert sanitize_ats_ascii("Caf\u00e9 \u2014 \u20ac50\u00a0k") == "Cafe - EUR 50 k"
     assert sanitize_ats_ascii("\u2018Hello\u2019 \u201cWorld\u201d\u2026") == "'Hello' \"World\"..."
+    assert sanitize_ats_ascii("Null\x00Bell\x07Form\x0cDel\x7f\tOK\nLine2") == "NullBellFormDel\tOK\nLine2"
+
+    # End-to-end DOCX generation must succeed even when raw Markdown contains control characters
+    dirty_md = "# Jane Doe\n\n## Work Experience\n### Engineer\n**Acme** | 2024 - Present\n- Reduced\x08 latency\x00 by 40%\x0c.\n"
+    out_docx = tmp_path / "clean_ctrl.docx"
+    assert generate_docx(dirty_md, str(out_docx)) is True

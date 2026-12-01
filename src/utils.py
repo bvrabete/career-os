@@ -29,8 +29,11 @@ _ATS_ASCII_REPLACEMENTS: dict[str, str] = {
 }
 
 
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def sanitize_ats_ascii(text: str) -> str:
-    """Normalize text to strict 7-bit ASCII (ord < 128) for Workday/ATS compatibility."""
+    """Normalize text to strict XML-safe 7-bit ASCII (printable + tab/LF/CR) for Workday/ATS and DOCX."""
     if not text:
         return text
     cleaned = text
@@ -38,6 +41,7 @@ def sanitize_ats_ascii(text: str) -> str:
         if src_char in cleaned:
             cleaned = cleaned.replace(src_char, dst_str)
     normalized = unicodedata.normalize("NFKD", cleaned).encode("ascii", "ignore").decode("ascii")
+    normalized = _XML_ILLEGAL_CTRL_RE.sub("", normalized)
     return re.sub(r"\b(EUR|GBP) {2,}", r"\1 ", normalized)
 
 
