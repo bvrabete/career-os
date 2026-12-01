@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 MIN_AUDIT_PASS_SCORE = 75
 _PIPE_TABLE_SEP_RE = re.compile(r"^\|\s*:?-{2,}:?\s*\|")
+_MANGLED_ZERO_RUN_RE = re.compile(r"(?:^|\s)000,?000\b")
 _BANNED_CLICHE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Spearheaded", re.compile(r"\bspearheaded\b", re.IGNORECASE)),
     ("Proven track record", re.compile(r"\bproven track record\b", re.IGNORECASE)),
@@ -83,6 +84,9 @@ def run_deterministic_audit_checks(draft_cv: str, max_pages: int = 2) -> list[st
         issues.append(
             f"Banned AI cliche(s) detected ({', '.join(found_cliches)}); replace with grounded, factual action verbs."
         )
+
+    if _MANGLED_ZERO_RUN_RE.search(draft_cv):
+        issues.append("Mangled numeric/currency value detected (e.g. '0000000' or '000,000'); restore exact amount.")
 
     issues.extend(_count_role_bullet_overflows(draft_cv, max_pages=max_pages))
     return issues

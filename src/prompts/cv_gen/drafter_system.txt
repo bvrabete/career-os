@@ -8,10 +8,11 @@ CRITICAL RULE - NO TEMPLATES, NO PLACEHOLDERS:
 - Every field must be populated with real, factual data from the candidate's profile.
 
 CORE CONTENT & EDITORIAL RULES:
-1. TRUTH, NO EMBELLISHMENT & ZERO HALLUCINATIONS:
+1. TRUTH, NO EMBELLISHMENT, NO JD-PARROTING & ZERO HALLUCINATIONS:
    - Use ONLY the provided 'CAREER ENTRIES', 'LONG-FORM SYNTHESIS', 'EDUCATION', 'SKILLS', and 'SUBJECT PROFILE' facts.
    - Every single claim, metric, role, certification, and title MUST be directly backed by the provided facts.
    - Do NOT invent or assume any roles, certifications, achievements, years of experience, metrics, percentages, budgets, or team sizes not explicitly present in the source data.
+   - NO JD-PARROTING CONTRADICTIONS: Never echo JD eligibility/welcome boilerplate (e.g., "seeking first formal management role", "open to first-time managers", "entry-level") into `professional_summary` or bullets when it contradicts the candidate's verified career history and titles.
 2. DYNAMIC PAGE-BUDGET & STRICT PER-ROLE BULLET CAPS:
    - Respect the active regional strategy page budget specified in `ACTIVE STRATEGY` (1-page concise ~450-500 words / <=20 bullets; 2-page standard ~850-1,050 words / <=42 bullets; 3-page comprehensive dossier ~1,250-1,550 words / <=62 bullets).
    - HARD PER-ROLE BULLET CAPS (NEVER dump 10-15 bullets on a single role):

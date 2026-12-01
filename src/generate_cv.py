@@ -301,7 +301,7 @@ def _save_and_compile_outputs(
 ) -> None:
     """Formats and writes the final CV draft and its synthesis file, then compiles other outputs."""
     draft = final_state.get("draft_cv", "")
-    draft = re.sub(r'^(#{1,6})\s*#{1,6}\s+', r'\1 ', draft, flags=re.MULTILINE)
+    draft = re.sub(r'^(#{1,6})\s+#{1,6}\s+', r'\1 ', draft, flags=re.MULTILINE)
     final_state["draft_cv"] = draft
     company = final_state.get("target_organization_slug", "unknown-company")
     role = final_state.get("target_role", "unknown-role")

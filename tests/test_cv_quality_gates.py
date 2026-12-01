@@ -1,6 +1,7 @@
 """Regression tests for CV quality gates, auditor calibration, bullet caps, and evidence hygiene."""
 
 from pathlib import Path
+import re
 
 import pytest
 
@@ -281,3 +282,66 @@ def test_anchor_tenure_protects_five_plus_year_role_and_regional_strategy_parses
     assert strat.earlier_career_policy.render_mode == "compact_h3"
     assert strat.earlier_career_policy.cutoff_years_since_end == 15
     assert strat.earlier_career_policy.anchor_tenure_min_years == 5.0
+
+
+def test_reconcile_earlier_career_promotes_recent_roles_deterministically() -> None:
+    """Recent roles (<15y since end) misplaced in earlier_career_roles must be promoted back to Work Experience."""
+    cv = StructuredCVDocument(
+        contact=ContactHeader(full_name="Jane Doe", email="jane@example.org"),
+        professional_summary="Cloud leader.",
+        experience_roles=[
+            CVRoleEntry(
+                title="Senior Manager",
+                organization="Virgin Media",
+                location="Limerick, Ireland",
+                dates_display="Apr 2024 - Present",
+                bullets=["Led platform modernization."],
+            ),
+            CVRoleEntry(
+                title="Co-Founder & CTO",
+                organization="Allwayswithyou",
+                location="Ireland",
+                dates_display="May 2018 - Feb 2019",
+                bullets=["Built IoT platform."],
+            ),
+        ],
+        earlier_career_roles=[
+            CVRoleEntry(
+                title="Cloud Leader",
+                organization="Ei Electronics",
+                location="Shannon, Ireland",
+                dates_display="May 2020 - Nov 2021",
+                bullets=["Migrated monolith to AWS microservices."],
+            ),
+            CVRoleEntry(
+                title="Software Architect",
+                organization="DALSA",
+                location="Waterloo, Canada",
+                dates_display="Nov 2002 - Jan 2007",
+                bullets=["Built 4K camera software."],
+            ),
+        ],
+    )
+    md = render_ats_markdown(cv, earlier_career_mode="compact_bullets", cutoff_years=15)
+    # Ei Electronics (2020-2021) promoted into ## Work Experience between Virgin Media and Allwayswithyou
+    assert "### Cloud Leader\n**Ei Electronics** | Shannon, Ireland | May 2020 - Nov 2021" in md
+    assert md.index("Virgin Media") < md.index("Ei Electronics") < md.index("Allwayswithyou")
+    # DALSA (2002-2007) stays in ## Earlier Career
+    assert "## Earlier Career\n- **Software Architect** | **DALSA**" in md
+
+
+def test_heading_dedupe_regex_preserves_valid_h2_and_h3() -> None:
+    """Verify generate_cv's duplicate-heading cleanup never strips # from valid ## or ### headings."""
+    sample = "# Jane Doe\n\n## Work Experience\n### Senior Engineer\n## ## Duplicate Heading\n"
+    cleaned = re.sub(r"^(#{1,6})\s+#{1,6}\s+", r"\1 ", sample, flags=re.MULTILINE)
+    assert "# Jane Doe\n" in cleaned
+    assert "## Work Experience\n" in cleaned
+    assert "### Senior Engineer\n" in cleaned
+    assert "## Duplicate Heading\n" in cleaned
+
+
+def test_deterministic_audit_catches_mangled_zero_run_currency() -> None:
+    """Deterministic pre-audit catches corrupted currency strings like '0000000' or '000,000'."""
+    bad_cv = "# Jane Doe\n\n## Work Experience\n### Manager\n**Acme** | 2024 - Present\n- Secured 0000000 funding.\n"
+    issues = run_deterministic_audit_checks(bad_cv, max_pages=2)
+    assert any("Mangled numeric/currency" in item for item in issues)

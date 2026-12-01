@@ -1,5 +1,6 @@
 """Deterministic final-stage ATS & Executive CV renderer from StructuredCVDocument to Markdown."""
 
+import datetime
 import logging
 import re
 from typing import Any
@@ -296,10 +297,50 @@ def _render_languages(items: list[LanguageItem]) -> list[str]:
     return lines if len(lines) > 1 else []
 
 
+def _extract_role_year_bounds(dates_display: str) -> tuple[int, int]:
+    """Return (end_year, start_year) parsed from a role's dates_display string."""
+    current_year = datetime.date.today().year
+    years = [int(y) for y in re.findall(r"\b(?:19|20)\d{2}\b", dates_display or "")]
+    if re.search(r"\b(present|current|ongoing)\b", dates_display or "", re.IGNORECASE):
+        end_year = current_year
+        start_year = years[0] if years else current_year
+        return end_year, start_year
+    if len(years) >= 2:
+        return years[-1], years[0]
+    if len(years) == 1:
+        return years[0], years[0]
+    return 0, 0
+
+
+def _reconcile_earlier_career_roles(
+    roles: list[CVRoleEntry],
+    earlier_roles: list[CVRoleEntry],
+    cutoff_years: int = 15,
+) -> tuple[list[CVRoleEntry], list[CVRoleEntry]]:
+    """Deterministically promote any role in earlier_roles ending within cutoff_years back to experience_roles."""
+    if not earlier_roles:
+        return roles, earlier_roles
+    current_year = datetime.date.today().year
+    promoted: list[CVRoleEntry] = []
+    true_earlier: list[CVRoleEntry] = []
+    for role in earlier_roles:
+        end_yr, _ = _extract_role_year_bounds(role.dates_display)
+        if end_yr > 0 and (current_year - end_yr) < cutoff_years:
+            promoted.append(role)
+        else:
+            true_earlier.append(role)
+    if not promoted:
+        return roles, true_earlier
+    merged = list(roles) + promoted
+    merged.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
+    return merged, true_earlier
+
+
 def render_ats_markdown(
     cv: StructuredCVDocument,
     strategy_region: str = "emea",
     earlier_career_mode: str = "compact_h3",
+    cutoff_years: int = 15,
 ) -> str:
     """
     Deterministic Final-Stage Renderer: converts a validated StructuredCVDocument into
@@ -311,11 +352,14 @@ def render_ats_markdown(
         blocks.append(header_block)
 
     mode = (earlier_career_mode or "compact_h3").strip().lower()
+    exp_roles, early_roles = _reconcile_earlier_career_roles(
+        cv.experience_roles, cv.earlier_career_roles, cutoff_years=cutoff_years
+    )
     section_map: dict[str, list[str]] = {
         "summary": _render_summary(cv.professional_summary),
         "skills": _render_key_skills(cv.skill_categories),
-        "experience": _render_work_experience(cv.experience_roles, cv.earlier_career_roles, earlier_career_mode=mode),
-        "earlier_career": _render_earlier_career_bullets(cv.earlier_career_roles) if mode == "compact_bullets" else [],
+        "experience": _render_work_experience(exp_roles, early_roles, earlier_career_mode=mode),
+        "earlier_career": _render_earlier_career_bullets(early_roles) if mode == "compact_bullets" else [],
         "patents": _render_patents(cv.patents_and_publications),
         "projects": _render_projects(cv.selected_projects),
         "education": _render_education(cv.education),
@@ -382,6 +426,7 @@ def parse_and_render_structured_cv(
     region: str = "emea",
     max_pages: int | None = None,
     earlier_career_mode: str = "compact_h3",
+    cutoff_years: int = 15,
 ) -> tuple[dict[str, Any] | None, str]:
     """Validate StructuredCVDocument JSON if present, reject placeholders, and render ATS-safe Markdown."""
     if "{" in raw_content and "}" in raw_content:
@@ -394,7 +439,10 @@ def parse_and_render_structured_cv(
                 if max_pages is not None:
                     cv_doc = compress_structured_cv_deterministically(cv_doc, max_pages)
                 rendered_md = render_ats_markdown(
-                    cv_doc, strategy_region=region, earlier_career_mode=earlier_career_mode
+                    cv_doc,
+                    strategy_region=region,
+                    earlier_career_mode=earlier_career_mode,
+                    cutoff_years=cutoff_years,
                 )
                 validate_no_cv_placeholders(rendered_md)
                 return cv_doc.model_dump(), rendered_md
