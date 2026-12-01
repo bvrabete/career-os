@@ -1,9 +1,12 @@
 """Unit tests for non-destructive, idempotent vault schema & strategy frontmatter sync."""
 
 from pathlib import Path
+from unittest.mock import patch
 
+import pytest
 import yaml
 
+import kb_cleanup
 from kb_schema_sync import sync_wiki_schema
 
 
@@ -95,3 +98,28 @@ def test_sync_wiki_schema_upgrades_frontmatter_preserves_prose_and_is_idempotent
     assert second["schema_updated"] == 0
     assert second["strategies_updated"] == 0
     assert second["strategies_unchanged"] == 3
+
+
+def test_kb_cleanup_flagless_prints_help_without_running_llm_rewrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Running kb-cleanup without an explicit action flag must print help and never invoke run_cleanup()."""
+    monkeypatch.setattr("sys.argv", ["kb-cleanup", "--wiki-dir", str(tmp_path), "--dry-run"])
+    with patch("kb_cleanup.run_cleanup") as mock_cleanup:
+        kb_cleanup.main()
+        mock_cleanup.assert_not_called()
+    captured = capsys.readouterr()
+    assert "--consolidate-experiences" in captured.out
+    assert "--sync-schema" in captured.out
+
+
+def test_kb_cleanup_consolidate_experiences_explicit_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Passing --consolidate-experiences explicitly dispatches to run_cleanup()."""
+    monkeypatch.setattr(
+        "sys.argv", ["kb-cleanup", "--wiki-dir", str(tmp_path), "--consolidate-experiences", "--dry-run"]
+    )
+    with patch("kb_cleanup.run_cleanup") as mock_cleanup:
+        kb_cleanup.main()
+        mock_cleanup.assert_called_once_with(tmp_path, dry_run=True)

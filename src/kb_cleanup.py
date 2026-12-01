@@ -438,55 +438,42 @@ def main() -> None:
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
-    parser = argparse.ArgumentParser(description="Career OS Experiences Retroactive Cleanup Tool")
+    parser = argparse.ArgumentParser(description="Career OS Wiki Maintenance & Cleanup Tool (safe by default; pass an explicit action flag)")
     parser.add_argument("--wiki-dir", help="Path to llm-wiki folder (defaults to PATHS.WIKI_DIR in config.yaml)")
-    parser.add_argument("--dry-run", action="store_true", help="Analyze files but do not modify them")
-    parser.add_argument("--sync-case-studies", action="store_true", help="Sync case studies into parent experiences")
-    parser.add_argument("--generate-catalog", action="store_true", help="Generate or update catalog.json index")
-    parser.add_argument("--normalize-frontmatter", action="store_true", help="Normalize YAML frontmatter & entities")
-    parser.add_argument("--extract-voice", action="store_true", help="Refresh wiki/voice/my-voice.md")
-    parser.add_argument("--migrate-applications", action="store_true", help="Migrate flat applications/ to nested layout")
-    parser.add_argument("--sync-schema", action="store_true", help="Sync schema.md and strategy frontmatter non-destructively")
+    parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files")
+    parser.add_argument("--sync-schema", action="store_true", help="[Zero-LLM] Sync schema.md & strategy frontmatter")
+    parser.add_argument("--normalize-frontmatter", action="store_true", help="[Zero-LLM] Normalize YAML frontmatter & entities")
+    parser.add_argument("--migrate-applications", action="store_true", help="[Zero-LLM] Migrate flat applications/ to nested layout")
+    parser.add_argument("--sync-case-studies", action="store_true", help="[Zero-LLM] Link case studies into parent experiences")
+    parser.add_argument("--generate-catalog", action="store_true", help="[Zero-LLM] Rebuild catalog.json index")
+    parser.add_argument("--extract-voice", action="store_true", help="[Zero-LLM] Refresh wiki/voice/my-voice.md")
+    parser.add_argument("--consolidate-experiences", action="store_true", help="[LLM] Rewrite & deduplicate experience bullets via LLM")
     args = parser.parse_args()
-
     if args.wiki_dir:
         set_wiki_dir(args.wiki_dir)
-
     wiki_dir = get_wiki_dir()
-
     if args.sync_schema:
-        stats = sync_wiki_schema(wiki_dir, dry_run=args.dry_run)
-        print(f"✨ Wiki schema & strategy sync complete: {stats}")
+        print(f"✨ Wiki schema & strategy sync complete: {sync_wiki_schema(wiki_dir, dry_run=args.dry_run)}")
         return
-
     if args.migrate_applications:
-        stats = migrate_application_dossiers(wiki_dir, dry_run=args.dry_run)
-        print(f"✨ Application dossier migration complete: {stats}")
+        print(f"✨ Application dossier migration complete: {migrate_application_dossiers(wiki_dir, dry_run=args.dry_run)}")
         return
-
     if args.normalize_frontmatter:
-        stats = normalize_wiki_frontmatter(wiki_dir, dry_run=args.dry_run)
-        print(f"✨ Frontmatter normalization complete: {stats}")
+        print(f"✨ Frontmatter normalization complete: {normalize_wiki_frontmatter(wiki_dir, dry_run=args.dry_run)}")
         return
-
     if args.extract_voice:
-        target = extract_voice_profile(wiki_dir, dry_run=args.dry_run)
-        print(f"✨ Voice profile updated at: {target}")
+        print(f"✨ Voice profile updated at: {extract_voice_profile(wiki_dir, dry_run=args.dry_run)}")
         return
-
     if args.generate_catalog:
-        print(f"📦 Generating catalog index for: {wiki_dir}")
-        catalog_path = save_catalog(wiki_dir)
-        print(f"✨ Catalog generated at: {catalog_path}")
+        print(f"✨ Catalog generated at: {save_catalog(wiki_dir)}")
         return
-
     if args.sync_case_studies:
-        print(f"🔍 Running case study synchronization on: {wiki_dir}")
-        stats = sync_case_studies(wiki_dir, dry_run=args.dry_run)
-        print(f"✨ Case study synchronization complete: {stats}")
+        print(f"✨ Case study synchronization complete: {sync_case_studies(wiki_dir, dry_run=args.dry_run)}")
         return
-
-    run_cleanup(wiki_dir, dry_run=args.dry_run)
+    if args.consolidate_experiences:
+        run_cleanup(wiki_dir, dry_run=args.dry_run)
+        return
+    parser.print_help()
 
 
 if __name__ == "__main__":
