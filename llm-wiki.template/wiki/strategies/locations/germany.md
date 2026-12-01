@@ -7,6 +7,12 @@ is_fallback: false
 focus: [Rigor, Precision, Structured Roles, Qualifications]
 pdf_template: "templates/base.css"
 max_pages: 3
+earlier_career_policy:
+  cutoff_years_since_end: 15
+  anchor_tenure_min_years: 5
+  relevance_promotion_threshold: 75
+  render_mode: "compact_h3"
+  include_technologies_line: false
 created: 2026-09-20
 updated: 2026-11-30
 ---

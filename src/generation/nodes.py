@@ -340,7 +340,12 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     raw_content = strip_wikilinks(llm_text(response.content))
     region = str(state.get("target_region") or "emea")
     max_pages = _resolve_max_pages(state)
-    structured_dict, clean_draft = parse_and_render_structured_cv(raw_content, region=region, max_pages=max_pages)
+    strat_meta = state.get("strategy_metadata")
+    ec_policy = getattr(strat_meta, "earlier_career_policy", None)
+    ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
+    structured_dict, clean_draft = parse_and_render_structured_cv(
+        raw_content, region=region, max_pages=max_pages, earlier_career_mode=ec_mode
+    )
     if structured_dict is not None:
         return {"structured_cv": structured_dict, "draft_cv": clean_draft}
     return {"draft_cv": clean_draft}
@@ -419,7 +424,9 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     compression_count = state.get("compression_count", 0) + 1
     cv_doc = _resolve_compressed_cv_doc(llm, prompt, state, max_pages)
 
-    rendered_md = render_ats_markdown(cv_doc, strategy_region=region)
+    ec_policy = getattr(state.get("strategy_metadata"), "earlier_career_policy", None)
+    ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
+    rendered_md = render_ats_markdown(cv_doc, strategy_region=region, earlier_career_mode=ec_mode)
     return {
         "structured_cv": cv_doc.model_dump(),
         "draft_cv": rendered_md,

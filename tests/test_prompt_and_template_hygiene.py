@@ -165,6 +165,9 @@ class TestPromptAndTemplateHygiene:
             assert isinstance(fm.get("regions"), list) and fm["regions"], f"{loc_file.name} missing regions list"
             assert isinstance(fm.get("aliases"), list) and fm["aliases"], f"{loc_file.name} missing aliases list"
             assert "is_fallback" in fm, f"{loc_file.name} missing is_fallback boolean"
+            ec_pol = fm.get("earlier_career_policy")
+            assert isinstance(ec_pol, dict), f"{loc_file.name} missing earlier_career_policy mapping"
+            assert ec_pol.get("render_mode") in {"omit", "relevant_only", "compact_bullets", "compact_h3"}
 
         for track_file in sorted((strategies_root / "tracks").glob("*.md")):
             raw = track_file.read_text(encoding="utf-8")

@@ -38,9 +38,13 @@ def _parse_date_safe(date_str: str, fallback: datetime.date) -> datetime.date:
 
 
 def _is_anchor_tenure(
-    fm: dict[str, Any], score: int = 0, min_years: float = 5.0, min_score: int = 75
+    fm: dict[str, Any],
+    score: int = 0,
+    min_years: float = 5.0,
+    min_score: int = 75,
+    cutoff_years: int = 15,
 ) -> bool:
-    """Return True if a role is a high-relevance multi-year anchor tenure that should not be 1-line compressed."""
+    """Return True if a role is a high-relevance flagship multi-year anchor tenure (>= min_years)."""
     if score < min_score:
         return False
     today = datetime.date.today()
@@ -48,12 +52,17 @@ def _is_anchor_tenure(
     end_dt = _parse_date_safe(_extract_end_date_normalized(fm), today)
     duration_years = max(0.0, (end_dt - start_dt).days / 365.25)
     years_since_end = max(0, today.year - end_dt.year)
-    return duration_years >= min_years and years_since_end <= 12
+    return duration_years >= min_years and years_since_end <= cutoff_years
 
 
-def _is_old_role(fm: dict[str, Any], score: int = 0) -> bool:
-    """Check if the career entry ended before or at current_year - 10 (unless protected as an Anchor Tenure)."""
-    if _is_anchor_tenure(fm, score=score):
+def _is_old_role(
+    fm: dict[str, Any],
+    score: int = 0,
+    cutoff_years: int = 10,
+    anchor_min_years: float = 5.0,
+) -> bool:
+    """Check if the career entry ended >= cutoff_years ago (unless protected as an Anchor Tenure)."""
+    if _is_anchor_tenure(fm, score=score, min_years=anchor_min_years, cutoff_years=max(cutoff_years, 15)):
         return False
     current_year = datetime.datetime.now().year
     dates = fm.get("dates")
@@ -67,10 +76,10 @@ def _is_old_role(fm: dict[str, Any], score: int = 0) -> bool:
         if end_val.lower() in {"present", "current", "ongoing"}:
             return False
         if len(end_val) >= 4 and end_val[:4].isdigit():
-            return int(end_val[:4]) <= (current_year - 10)
+            return int(end_val[:4]) <= (current_year - cutoff_years)
 
     start_year = _extract_start_year(fm)
-    return bool(start_year and start_year.isdigit() and int(start_year) <= (current_year - 10))
+    return bool(start_year and start_year.isdigit() and int(start_year) <= (current_year - cutoff_years))
 
 
 def _detect_employment_type(fm: dict[str, Any], content: str) -> str:

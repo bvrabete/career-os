@@ -7,14 +7,13 @@ MODELS:
   gemini_pro: "gemini-2.5-pro"         # 1M-context executive drafting & deep synthesis model
   gemini_lite: "gemini-2.5-flash-lite" # Ultra-low latency document classification model
 
-# Pipeline Step Configurations (Cross-Family Adversarial Cloud Setup: Gemini + OpenAI)
-# Requires both GEMINI_API_KEY and OPENAI_API_KEY in .env.
-# Strategy:
-# - Gemini 2.5 Pro drafts from the full career wiki (1M-token context window prevents truncation),
-#   with an explicit cross-provider fallback to OpenAI gpt-4.1.
-# - OpenAI gpt-4.1 acts as an independent adversarial Recruiter & ATS Auditor (eliminating same-model
-#   blind spots and self-preference bias).
-# - Fast tiers (gemini-2.5-flash / gpt-4.1-mini) handle high-volume scoring, compression, and extraction.
+# Pipeline Step Configurations (Cross-Family Adversarial Cloud Setup: OpenAI + Gemini)
+# Requires both OPENAI_API_KEY and GEMINI_API_KEY in .env.
+# Strategy (benchmark-validated):
+# - OpenAI gpt-4.1 drafts fast, grounded, metric-rich CVs (with cross-provider fallback to gemini-2.5-pro).
+# - Gemini 2.5 Pro acts as an independent 1M-context adversarial Recruiter & ATS Auditor (eliminating
+#   same-model blind spots and self-preference bias).
+# - Fast tiers (gpt-4.1-mini / gemini-2.5-flash) handle high-volume scoring, compression, and extraction.
 STEPS:
   EXTRACTION:
     TYPE: "gemini"
@@ -46,19 +45,19 @@ STEPS:
     MODEL_NAME: "gpt-4.1-mini" # Structured JD requirement extraction
 
   RETRIEVAL:
-    TYPE: "gemini"
-    MODEL_NAME: "gemini-2.5-flash" # Fast semantic relevance scoring across all wiki roles
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini" # Fast, high-precision semantic relevance scoring across all wiki roles
 
   DRAFTING:
-    TYPE: "gemini"
-    MODEL_NAME: "gemini-2.5-pro" # 1M-context drafting to synthesize deep career history without truncation
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1" # Benchmark-validated fast, grounded, metric-rich executive & IC drafting
     FALLBACK:
-      TYPE: "openai"
-      MODEL_NAME: "gpt-4.1" # Cross-provider fallback if Gemini hits quota/429 limits
+      TYPE: "gemini"
+      MODEL_NAME: "gemini-2.5-pro" # 1M-context cross-provider fallback if OpenAI hits quota/429 limits
 
   AUDIT:
-    TYPE: "openai"
-    MODEL_NAME: "gpt-4.1" # Adversarial cross-family recruiter critic & strict ATS gap auditor
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-pro" # Adversarial cross-family 1M-context recruiter critic & strict ATS auditor
 
   # Ingestion pipeline steps
   INGESTION_CLASSIFY:

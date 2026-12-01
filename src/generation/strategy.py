@@ -50,6 +50,15 @@ def build_role_context_info(
 ) -> str:
     """Format the unified ROLE CONTEXT, regional strategy, and career track block for the Drafter."""
     voice_block = f"\n--- CANDIDATE VOICE & STYLE GUIDE ---\n{voice_guide}\n" if voice_guide else ""
+    strat_meta = state.get("strategy_metadata")
+    ec_policy = getattr(strat_meta, "earlier_career_policy", None)
+    ec_line = (
+        f"Earlier Career Policy: cutoff_years_since_end={ec_policy.cutoff_years_since_end}, "
+        f"anchor_tenure_min_years={ec_policy.anchor_tenure_min_years}, "
+        f"render_mode={ec_policy.render_mode}\n"
+        if ec_policy is not None
+        else ""
+    )
     return (
         f"\n--- SUBJECT PROFILE (The Truth Source for Contact/Bio) ---\n{subject_info}\n{voice_block}"
         f"\n--- ROLE CONTEXT ---\n"
@@ -64,6 +73,7 @@ def build_role_context_info(
         f"Archetype: {state.get('employer_archetype', 'enterprise_corporate')}\n"
         f"CV Format Expectations: {expectations}\n"
         f"Target Page Budget: {max_pages} Page(s)\n"
+        f"{ec_line}"
         f"\n--- REGIONAL TAILORING STRATEGY ({region.upper()}) ---\n{strategy_text}\n"
         f"\n--- CAREER TRACK STRATEGY ({track.upper()}) ---\n{track_strategy_text}\n"
     )

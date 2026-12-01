@@ -43,15 +43,16 @@ def test_evaluate_draft_metrics_scores_workday_ascii_and_keywords() -> None:
     assert metrics["auditor_score"] == 88
 
 
-def test_run_blind_pairwise_judge_maps_randomized_winner_back_to_config(tmp_path: Path) -> None:
-    """Verify blind A/B judge strips config labels and maps winner ('A'/'B') back to the right config."""
+def test_run_blind_pairwise_judge_agrees_across_swapped_order(tmp_path: Path) -> None:
+    """Verify swap-order blind judge declares a winner when Order 1 (A) and swapped Order 2 (B) agree."""
     judge_cfg = tmp_path / "judge.yaml"
     judge_cfg.write_text("STEPS:\n  AUDIT:\n    TYPE: openai\n    MODEL_NAME: gpt-4.1\n", encoding="utf-8")
 
     mock_llm = MagicMock()
-    mock_llm.invoke.return_value = AIMessage(
-        content='{"winner": "A", "rationale": "Stronger IC framing.", "key_differences": ["Better metrics"]}'
-    )
+    mock_llm.invoke.side_effect = [
+        AIMessage(content='{"winner": "A", "rationale": "Stronger IC framing.", "key_differences": ["Better metrics"]}'),
+        AIMessage(content='{"winner": "B", "rationale": "Still stronger when swapped.", "key_differences": ["Better metrics"]}'),
+    ]
 
     with patch("tools.cv_bench.get_model_for_step", return_value=mock_llm):
         verdicts = run_blind_pairwise_judge(
@@ -63,11 +64,37 @@ def test_run_blind_pairwise_judge_maps_randomized_winner_back_to_config(tmp_path
 
     assert len(verdicts) == 1
     assert verdicts[0]["winner"] in {"config.gemini", "config.openai"}
+    assert verdicts[0]["order_1_winner"] == verdicts[0]["order_2_winner"]
     assert verdicts[0]["rationale"] == "Stronger IC framing."
-    # Ensure config names were never leaked into the judge prompt
-    sent_prompt = mock_llm.invoke.call_args[0][0][0].content
-    assert "config.gemini" not in sent_prompt
-    assert "config.openai" not in sent_prompt
+    # Ensure config names were never leaked into either judge prompt
+    for call in mock_llm.invoke.call_args_list:
+        sent_prompt = call[0][0][0].content
+        assert "config.gemini" not in sent_prompt
+        assert "config.openai" not in sent_prompt
+
+
+def test_run_blind_pairwise_judge_flags_position_bias_as_tie(tmp_path: Path) -> None:
+    """Verify swap-order blind judge flags position bias ('A' in both orders) as TIE (position-inconsistent)."""
+    judge_cfg = tmp_path / "judge.yaml"
+    judge_cfg.write_text("STEPS:\n  AUDIT:\n    TYPE: openai\n    MODEL_NAME: gpt-4.1\n", encoding="utf-8")
+
+    mock_llm = MagicMock()
+    mock_llm.invoke.side_effect = [
+        AIMessage(content='{"winner": "A", "rationale": "Liked first draft.", "key_differences": ["D1"]}'),
+        AIMessage(content='{"winner": "A", "rationale": "Liked first draft again.", "key_differences": ["D2"]}'),
+    ]
+
+    with patch("tools.cv_bench.get_model_for_step", return_value=mock_llm):
+        verdicts = run_blind_pairwise_judge(
+            jd_text="Senior Go Engineer",
+            drafts_by_config={"config.gemini": "# Draft Gemini", "config.openai": "# Draft OpenAI"},
+            judge_config_path=judge_cfg,
+            seed=42,
+        )
+
+    assert len(verdicts) == 1
+    assert verdicts[0]["winner"] == "TIE (position-inconsistent)"
+    assert verdicts[0]["order_1_winner"] != verdicts[0]["order_2_winner"]
 
 
 def test_render_benchmark_report_contains_table_and_verdicts() -> None:

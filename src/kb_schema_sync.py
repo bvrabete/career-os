@@ -63,7 +63,7 @@ def _merge_strategy_frontmatter(
         if "region" in merged and "regions" not in merged:
             merged["regions"] = merged.pop("region")
         if template_fm:
-            for key in ("regions", "aliases", "is_fallback"):
+            for key in ("regions", "aliases", "is_fallback", "earlier_career_policy"):
                 if key not in merged and key in template_fm:
                     merged[key] = template_fm[key]
     elif subdir == "tracks":

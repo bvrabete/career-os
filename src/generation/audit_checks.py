@@ -12,6 +12,14 @@ logger = logging.getLogger(__name__)
 
 MIN_AUDIT_PASS_SCORE = 75
 _PIPE_TABLE_SEP_RE = re.compile(r"^\|\s*:?-{2,}:?\s*\|")
+_BANNED_CLICHE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Spearheaded", re.compile(r"\bspearheaded\b", re.IGNORECASE)),
+    ("Proven track record", re.compile(r"\bproven track record\b", re.IGNORECASE)),
+    ("Orchestrated", re.compile(r"\borchestrated\b", re.IGNORECASE)),
+    ("Synergized", re.compile(r"\bsynergized\b", re.IGNORECASE)),
+    ("Visionary", re.compile(r"\bvisionary\b", re.IGNORECASE)),
+    ("Paradigm", re.compile(r"\bparadigm\b", re.IGNORECASE)),
+)
 
 
 def _count_role_bullet_overflows(draft_cv: str, max_pages: int) -> list[str]:
@@ -69,6 +77,12 @@ def run_deterministic_audit_checks(draft_cv: str, max_pages: int = 2) -> list[st
 
     if any(_PIPE_TABLE_SEP_RE.match(line.strip()) for line in draft_cv.splitlines()):
         issues.append("Markdown pipe table detected; replace tables with ATS-safe categorized bullet lists.")
+
+    found_cliches = [label for label, pat in _BANNED_CLICHE_PATTERNS if pat.search(draft_cv)]
+    if found_cliches:
+        issues.append(
+            f"Banned AI cliche(s) detected ({', '.join(found_cliches)}); replace with grounded, factual action verbs."
+        )
 
     issues.extend(_count_role_bullet_overflows(draft_cv, max_pages=max_pages))
     return issues
