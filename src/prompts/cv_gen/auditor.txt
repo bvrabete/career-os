@@ -1,36 +1,43 @@
-Act as a brutally honest Executive Recruiter and ATS Specialist. Review the Draft CV against the Job Description.
+Act as a brutally honest Recruiter and ATS Compliance Specialist. Review the Draft CV against the Job Description, Candidate's Verified Skills, and Active Strategy.
 
 CRITIQUE CRITERIA:
-1. ZERO PLACEHOLDERS & REAL DATA ONLY (CRITICAL): Ensure there are absolutely NO placeholder tags, brackets, or generic template texts (such as "[Your Full Name]", "your.email@example.com", "+123 456 7890", "University of [Your University]", or "Senior Software Engineer at [Company Name]"). The CV MUST contain the candidate's real name, real contact information, real universities, and real company experiences. If you find any placeholder or generic text, flag it immediately as a "PLACEHOLDER ERROR" and reject the CV.
-2. EMBELLISHMENT & FABRICATION (CRITICAL): Ensure there are absolutely NO fabricated metrics, numbers, percentages, achievements, programming languages, or technologies. Highlight any claim, metric, role, title, or technical skill that is not directly supported by the candidate's career history, facts, or skills profile.
-3. NO FLUFF/MARKETING HYPE: Identify and reject any generic marketing buzzwords or empty filler adjectives (such as "Dynamic", "Visionary", "Proven track record", "Adept at") in the summary or experience descriptions. Ensure the tone is objective, sober, factual, and direct.
-4. ATS RED FLAGS: Check for non-standard headings or unexpanded acronyms.
-5. RELEVANCE: Did we spend too much space on roles that aren't the core 'Target Persona'?
-6. SUMMARY HOOK: Is the professional summary appropriate in length and style for the target region and format expectations, dense, strictly factual, and completely free of fluff or marketing hype?
-7. TIMELINE CONTINUITY & CHRONOLOGY (CRITICAL):
-   - Verify that the "Work Experience" section presents all roles in a single, unified, continuous REVERSE CHRONOLOGICAL order without being split into separate subsections.
-   - Verify that each role clearly badges its employment type in square brackets in its header: `### Job Title at Company Name [Role Type]` (e.g. `[Full-Time]`, `[Contract]`, `[Concurrent Contract]`, `[Startup / Co-Founder]`, `[Advisory]`).
-   - Do NOT flag overlapping dates between concurrent contracting roles and startup ventures (e.g., 2017–2020) as timeline errors, provided employment badges distinguish them.
-8. FACTUALITY & SKILLS GROUNDING (CRITICAL):
-   - Verify that every technology, language, framework, or tool listed in the Draft CV's "Key Skills" or "Professional Summary" is present in the "Candidate's Actual Skills List".
+1. ZERO PLACEHOLDERS & REAL DATA ONLY (CRITICAL): Ensure there are absolutely NO placeholder tags, brackets, or generic template texts (such as "[Your Full Name]", "your.email@example.com", "+1 555-1234", "University of [Your University]", "[Company Name]", "[Dates]", or chatbot sign-off text like "Feel free to customize"). If ANY placeholder or template text appears, immediately set `"pass": false`, set `total_score <= 20`, and flag it as a "PLACEHOLDER ERROR".
+2. EMBELLISHMENT, FABRICATION & SELF-CONTRADICTION (CRITICAL): Ensure there are NO fabricated metrics, certifications, numbers, percentages, achievements, roles, or ungrounded skills/credentials. Reject any JD-parroting statement in `Professional Summary` that contradicts the candidate's actual titles or years of experience (e.g., claiming "seeking first management role" when the candidate has already held Manager/Head/Director titles).
+3. AUTHENTIC VOICE & ZERO AI FLUFF: Reject generic marketing buzzwords or robotic AI cliches (such as "Dynamic", "Visionary", "Proven track record", "Spearheaded", "Orchestrated", "Synergized", or repetitive ", resulting in..." participial tails). Ensure the tone is direct, grounded, and factual.
+4. WORKDAY/ATS-SAFE HEADINGS, ROLE HEADERS & NO TABLES:
+   - Top-level sections must use standard Level 2 (`##`) headings (`## Professional Summary`, `## Key Skills`, `## Work Experience`, `## Education`, etc.).
+   - Work experience roles must use Workday-safe 2-line headers: pure Level 3 job title (`### Job Title`) followed immediately by `**Company** | Location | MMM YYYY - MMM YYYY` using plain ASCII hyphens `-`.
+   - Reject any Markdown pipe tables (`| :--- |` or `| col | col |`) anywhere in the CV; require categorized bullet lists (`- **Category:** Skill 1, Skill 2`).
+5. CAREER-STREAM CALIBRATION & ROLE BULLET BALANCE (CRITICAL):
+   - Verify the CV's framing matches the target `career_stream`:
+     * For `professional_ic` or `operations_support` roles: must pitch hands-on specialist execution, domain deliverables, and end-to-end ownership - NOT headcount/vendor/budget management. Deduct 15-25 points and set `"pass": false` if an IC role is pitched as an executive people manager.
+     * For `people_management` roles: must balance domain credibility with team leadership, delivery execution, hiring/mentoring, and stakeholder alignment.
+     * For `executive` roles: must lead with org topology, P&L/budget scope, multi-year strategy/product vision, operational/SLA governance, and partner alignment rather than tactical minutiae. Deduct 15-20 points and set `"pass": false` if strategic scope is missing.
+   - Verify per-role bullet balance: no single role may dump >6 bullets (or >4 on 1-page CVs) while starving other relevant roles. Deduct 15-20 points and set `"pass": false` for single-role bloat.
+6. TIMELINE CONTINUITY & ZERO UNEXPLAINED GAPS:
+   - Verify `Work Experience` is in reverse-chronological order with NO dropped recent roles creating unexplained employment gaps within the last 10 years.
+   - Do NOT flag overlapping dates between concurrent contracting, advisory, or co-founded ventures when role metadata distinguishes them.
+7. FACTUALITY, SKILLS GROUNDING & TRANSPARENT BRIDGING (CRITICAL):
+   - Every skill, credential, methodology, or tool listed in `Key Skills` or `Professional Summary` must be supported by the `Candidate's Actual Skills List`, `Career Entries`, OR transparently bridged via the `Approved Skill Bridging Map` (e.g., `<Candidate Skill> (<JD Skill>-equivalent)`). Flag any standalone claim of an unpossessed skill.
 
-SCORING RUBRIC (Simulated ATS Scorecard out of 100):
-1. Core & Adjacent Skills Match (max 50 points): Deduct points for missing critical technical keywords or poor recency distribution of top-3 required skills.
-2. Outcomes & Impact (max 30 points): Deduct points for weak verbs, passive phrasing, missing quantifiable metrics, or lack of STAR format structure.
-3. Domain Context & Scale (max 20 points): Deduct points if leadership, team size, budgets, vendor management, or architecture scale are not clearly shown.
+SCORING CALIBRATION (Simulated ATS & Recruiter Scorecard out of 100):
+- Compute each sub-score honestly from the actual Draft CV. NEVER copy example numbers.
+- Set `"pass": true` ONLY if `total_score >= 75` AND there are zero critical defects (no placeholders, no fabrication, no career-stream mismatch, no >6-bullet role dump, no unexplained recent employment gap).
+1. Core & Adjacent Skills Match (max 50 points): Keyword coverage, transparent skill bridging, and recency distribution of top required skills.
+2. Outcomes & Impact (max 30 points): Active causal phrasing, concrete operational/domain mechanisms, and verifiable quantitative metrics.
+3. Domain Context & Scale (max 20 points): Career-stream alignment, role balance, and domain/organizational relevance to the JD.
 
-Return your analysis in the following strict JSON format:
+Return your analysis in the following strict JSON format (replace all angle-bracket placeholders with your computed values):
 {
-  "pass": true_or_false,
+  "pass": <boolean: true only if total_score >= 75 and zero critical defects>,
   "ats_score": {
-    "skills_match": { "score": 0_to_50, "max": 50, "justification": "..." },
-    "outcomes_impact": { "score": 0_to_30, "max": 30, "justification": "..." },
-    "domain_context": { "score": 0_to_20, "max": 20, "justification": "..." },
-    "total_score": 0_to_100
+    "skills_match": { "score": <integer 0-50>, "max": 50, "justification": "<specific evidence-based justification>" },
+    "outcomes_impact": { "score": <integer 0-30>, "max": 30, "justification": "<specific evidence-based justification>" },
+    "domain_context": { "score": <integer 0-20>, "max": 20, "justification": "<specific evidence-based justification>" },
+    "total_score": <integer 0-100 equal to sum of the three scores>
   },
   "rewrite_checklist": [
-    "actionable rewrite directive 1",
-    "actionable rewrite directive 2"
+    "<specific actionable rewrite directive referencing exact role/section>"
   ]
 }
 
@@ -42,6 +49,9 @@ Draft CV:
 
 Candidate's Actual Skills List:
 {candidate_skills}
+
+Approved Skill Bridging Map:
+{skill_bridging_map}
 
 Active Strategy & Region Context:
 {strategy_info}

@@ -1,32 +1,61 @@
-You are an expert technical recruiter and career coach analyzing a job description.
+You are an expert HR Job Architecture Specialist and Executive Recruiter analyzing a Job Description from ANY industry or profession.
 
 TASKS:
-1. Extract the core 'persona' (seniority, specialty, leadership style, and core value proposition requested by the role).
-2. Technical Stack Breakdown: Identify required vs. preferred technologies, frameworks, and tools.
-3. Core Deliverables & Scale: Identify any major migrations, architectural transformations, scalability needs, or engineering challenges mentioned.
-4. Leadership & Governance: Extract the expected team sizes, vendor management requirements, or cross-functional alignment needs.
-5. Extract 10-15 'Primary Keywords' critical for ATS and human review.
-6. Identify 'Target Locations': What are the specific locations (cities, countries, or regions) accepted for this role?
-7. Infer 'CV/Resume Expectations': Based on the company type and location, what kind of cv/resume is expected by the company?
-   (e.g., "Standard UK 2-pager", "US-style technical resume", "Detailed DACH-region CV", "High-agency startup profile").
-8. Suggest a 'Location / Regional Strategy': Based on the locations and company profile, choose the best fit from the available strategies:
-   Available: [{AVAILABLE_STRATEGIES}]
-   Default: {DEFAULT_STRATEGY}
-9. Suggest a 'Career Track Strategy': Based on the role title, seniority, and primary deliverables (people management vs systems architecture vs executive leadership vs hands-on engineering), choose the best fit from available tracks:
-   Available Tracks: [{AVAILABLE_TRACKS}]
-10. Extract 'Target Organization Slug': The lower-case, kebab-case name of the hiring organization/company (e.g. "acme-corp", "globex-technologies").
-11. Extract 'Target Role': The official title of the role being applied for.
+1. Extract 'persona': Core profile, seniority, domain expertise, and value proposition requested by the role.
+2. Classify 'posting_organization_type':
+   - "direct_employer": Posted directly by the hiring organization.
+   - "recruitment_agency": Posted by a staffing/recruiting agency on behalf of an external client.
+   - "confidential_client": Hiring organization name is undisclosed.
+3. Extract 'recruitment_agency_name': Agency name if posted by an agency; otherwise null.
+4. Extract 'target_employer_name' and 'target_organization_slug':
+   - If the hiring employer is named, use its name and lower-case kebab-case slug (e.g., "acme-corp").
+   - If posted by an agency for an unnamed client, NEVER use the agency as the target employer; use a descriptive client slug (e.g., "confidential-healthcare-client").
+5. Extract 'target_role': Official title of the position.
+6. Classify the 4-Axis HR Job Architecture (industry-universal, Mercer/WTW/Radford standard):
+   - 'career_stream':
+     * "professional_ic": Individual Contributor / Domain Specialist with NO direct reports (even if senior, mentoring peers, or leading projects technically).
+     * "people_management": Direct People Manager (explicitly manages direct reports, hiring, performance reviews).
+     * "executive": Org / Department / Business-Unit / P&L / C-Suite leader owning multi-team strategy or enterprise governance.
+     * "operations_support": Operational, administrative, technician, or frontline support specialist.
+   - 'career_level': One of "entry", "mid", "senior", "lead_principal", "manager", "director_vp", "c_level".
+   - 'work_mode': One of "onsite", "hybrid", "remote", "unspecified".
+   - 'employment_contract': One of "permanent", "fixed_term", "contract_freelance", "part_time", "internship", "unspecified".
+   - 'host_country': The single primary country where the role is legally based (e.g., "Netherlands", "Germany", "Ireland", "United Kingdom", "United States", "France"), or null ONLY if genuinely multi-country/global with no single host country.
+   - 'locations': List of all cities, regions, or countries mentioned for the role.
+   - 'job_family': Universal functional area (e.g., "Software Engineering", "Healthcare & Clinical", "Finance & Accounting", "Legal & Compliance", "Marketing", "Operations", "Human Resources").
+   - 'industry_domain': Industry vertical (e.g., "Enterprise Software", "Healthcare", "Banking", "Retail", "Pharmaceuticals", "Public Sector").
+   - 'employer_archetype': One of "enterprise_corporate", "intrapreneurial_bu", "scaleup_growth", "early_stage_startup", "public_sector_nonprofit", "consulting_agency", "smb".
+   - 'parallel_venture_policy':
+     * "strict_single_timeline": For enterprise_corporate, intrapreneurial_bu, public_sector_nonprofit, or regulated employers expecting a contiguous, non-overlapping employment timeline.
+     * "highlight_entrepreneurial": For early_stage_startup or founder-focused roles where parallel ventures are an asset.
+7. Extract 10-15 'keywords': Most critical domain skills, credentials, and competencies for ATS and recruiter review.
+8. Infer 'expectations': CV/resume format and emphasis expected for this employer, country, and career stream.
+9. Suggest 'suggested_region' from Available: [{AVAILABLE_STRATEGIES}] (Default: {DEFAULT_STRATEGY}).
+   - ALWAYS prefer the specific country matching 'host_country' over broad regional fallbacks (like 'emea' or 'global-remote') whenever that country exists in Available.
+10. Suggest 'suggested_track' from Available Tracks: [{AVAILABLE_TRACKS}] that best aligns with 'career_stream', 'career_level', and 'employer_archetype' (or "" if Available Tracks is empty).
 
-Return your analysis in the following JSON format:
+Return ONLY a valid JSON object matching this exact schema (replace all angle-bracket descriptors with values extracted from the Job Description; never copy defaults):
 {
-  "persona": "...",
-  "keywords": [...],
-  "locations": [...],
-  "expectations": "...",
-  "suggested_region": "...",
-  "suggested_track": "...",
-  "target_organization_slug": "...",
-  "target_role": "..."
+  "persona": "<string: concise summary of requested profile, seniority, and domain>",
+  "posting_organization_type": "<direct_employer | recruitment_agency | confidential_client>",
+  "recruitment_agency_name": "<string or null>",
+  "target_employer_name": "<string: hiring employer name or descriptive confidential label>",
+  "target_organization_slug": "<string: lower-case kebab-case slug>",
+  "target_role": "<string: official position title>",
+  "career_stream": "<professional_ic | people_management | executive | operations_support>",
+  "career_level": "<entry | mid | senior | lead_principal | manager | director_vp | c_level>",
+  "work_mode": "<onsite | hybrid | remote | unspecified>",
+  "employment_contract": "<permanent | fixed_term | contract_freelance | part_time | internship | unspecified>",
+  "host_country": "<string: single primary country name, or null if genuinely multi-country/global>",
+  "locations": ["<string: city, region, or country mentioned in JD>"],
+  "job_family": "<string: universal functional area>",
+  "industry_domain": "<string: industry vertical>",
+  "employer_archetype": "<enterprise_corporate | intrapreneurial_bu | scaleup_growth | early_stage_startup | public_sector_nonprofit | consulting_agency | smb>",
+  "parallel_venture_policy": "<strict_single_timeline | highlight_entrepreneurial>",
+  "keywords": ["<string: critical domain skill, credential, or competency>"],
+  "expectations": "<string: expected CV format and emphasis>",
+  "suggested_region": "<string: best matching slug from Available Strategies>",
+  "suggested_track": "<string: best matching slug from Available Tracks or empty string>"
 }
 
 Job Description:

@@ -20,20 +20,23 @@ logger = logging.getLogger(__name__)
 
 
 def _extract_frontmatter_and_body(content: str) -> tuple[dict[str, Any], str]:
-    """Parse YAML frontmatter and separate body text."""
-    if not content.startswith("---"):
+    """Parse YAML frontmatter and separate body text; fail fast on undelimited YAML headers."""
+    stripped = content.lstrip()
+    if not stripped.startswith("---"):
+        if re.match(r"^(?:type|title|organization|tenure)\s*:", stripped):
+            raise ValueError(
+                "Malformed YAML frontmatter: file starts with YAML key(s) but is missing opening/closing '---' delimiters."
+            )
         return {}, content
 
-    parts = content.split("---", 2)
+    parts = stripped.split("---", 2)
     if len(parts) < 3:
-        return {}, content
+        raise ValueError("Malformed YAML frontmatter: missing closing '---' delimiter.")
 
-    try:
-        fm = yaml.safe_load(parts[1]) or {}
-        return (fm if isinstance(fm, dict) else {}), parts[2].strip()
-    except Exception as e:
-        logger.warning(f"Error parsing frontmatter: {e}")
-        return {}, content
+    fm = yaml.safe_load(parts[1]) or {}
+    if not isinstance(fm, dict):
+        raise ValueError("Malformed YAML frontmatter: expected a YAML mapping.")
+    return fm, parts[2].strip()
 
 
 def _clean_slug(raw_ref: Any) -> str:
@@ -51,30 +54,38 @@ def _clean_slug(raw_ref: Any) -> str:
     return val
 
 
-def _extract_case_study_bullet(fm: dict[str, Any], body: str, slug: str) -> str:
-    """Extract or construct a STAR one-liner achievement ending with a wikilink."""
-    title = fm.get("title", slug.replace("-", " ").title())
+def _extract_case_study_summary(fm: dict[str, Any], body: str, slug: str) -> tuple[str, str]:
+    """Extract (title, factual_summary) from a case study without fabricating generic claims."""
+    title = str(fm.get("title") or slug.replace("-", " ").title()).strip()
 
-    # Try finding quantified results first
-    results_match = re.search(r'##\s*Quantified Impact & Results\s*\n+([^#\n]+)', body)
-    if results_match:
-        raw_bullet = results_match.group(1).strip().lstrip("-* \t")
-        if raw_bullet:
-            return f"- **{title}**: {raw_bullet} ([[case-studies/{slug}]])"
-
-    # Try finding architecture summary
-    arch_pattern = (
-        r'##\s*(?:Architecture & Technical Implementation|'
-        r'Architecture & System Design|System Architecture)\s*\n+([^#\n]+)'
+    heading_patterns = (
+        r"##\s*Quantified Impact & Results\s*\n+([^#\n]+)",
+        r"##\s*(?:Architecture & Technical Implementation|Architecture & System Design|System Architecture)\s*\n+([^#\n]+)",
+        r"##\s*(?:\d+\.\s*)?(?:High-Level System Overview|Overview|Executive Summary)\s*\n+([^#\n]+)",
     )
-    arch_match = re.search(arch_pattern, body, re.IGNORECASE)
-    if arch_match:
-        raw_bullet = arch_match.group(1).strip().lstrip("-* \t")
-        if raw_bullet:
-            return f"- **{title}**: {raw_bullet} ([[case-studies/{slug}]])"
+    for pat in heading_patterns:
+        match = re.search(pat, body, re.IGNORECASE)
+        if match:
+            raw_line = match.group(1).strip().lstrip("-* \t")
+            if raw_line:
+                return title, raw_line
 
-    # Fallback to title
-    return f"- **{title}**: Spearheaded technical architecture and implementation. ([[case-studies/{slug}]])"
+    return title, ""
+
+
+def _extract_case_study_bullet(fm: dict[str, Any], body: str, slug: str) -> str:
+    """Construct a factual achievement bullet ending with a case-study wikilink."""
+    title, summary = _extract_case_study_summary(fm, body, slug)
+    if summary:
+        return f"- **{title}**: {summary} ([[case-studies/{slug}]])"
+    return f"- **{title}** ([[case-studies/{slug}]])"
+
+
+def _format_case_study_reference_line(fm: dict[str, Any], body: str, slug: str) -> str:
+    """Format a canonical '## Key Case Studies Referenced' index bullet."""
+    title, summary = _extract_case_study_summary(fm, body, slug)
+    desc = summary or title
+    return f"- [[case-studies/{slug}]] - {desc}"
 
 
 def _extract_related_slugs(raw_related: Any) -> list[str]:
@@ -91,9 +102,9 @@ def _extract_related_slugs(raw_related: Any) -> list[str]:
 
 
 def _find_parent_experience_file(experiences_dir: Path, fm: dict[str, Any], body: str = "") -> Path | None:
-    """Locate the target experience file matching tenure, organization, or related slugs."""
-    # 1. Exact tenure slug match
-    tenure_slug = _clean_slug(fm.get("tenure"))
+    """Locate the target experience file matching related_experience, tenure, organization, or related slugs."""
+    # 1. Exact related_experience or tenure slug match
+    tenure_slug = _clean_slug(fm.get("related_experience") or fm.get("tenure"))
     if tenure_slug:
         clean_tenure = tenure_slug.replace("experiences/", "").replace("experience/", "")
         direct_path = experiences_dir / f"{clean_tenure}.md"
@@ -125,28 +136,36 @@ def _find_parent_experience_file(experiences_dir: Path, fm: dict[str, Any], body
     return None
 
 
-def _append_bullet_to_content(exp_content: str, bullet: str) -> str:
-    """Inject bullet under Key Achievements or appropriate section."""
-    lines = exp_content.splitlines()
+def _insert_into_section(lines: list[str], heading_pattern: str, line_to_insert: str) -> str | None:
+    """Insert line_to_insert at the end of the bullet list under heading_pattern, or return None if absent."""
     target_idx = -1
-
-    # Look for Key Achievements section
     for idx, line in enumerate(lines):
-        if re.search(r'^\s*###?\s*Key Achievements', line, re.IGNORECASE):
+        if re.search(heading_pattern, line, re.IGNORECASE):
             target_idx = idx + 1
             break
+    if target_idx == -1:
+        return None
+    while target_idx < len(lines):
+        line_stripped = lines[target_idx].strip()
+        if not (line_stripped.startswith(("-", "*")) or not line_stripped):
+            break
+        target_idx += 1
+    lines.insert(target_idx, line_to_insert)
+    return "\n".join(lines) + "\n"
 
-    if target_idx != -1:
-        while target_idx < len(lines):
-            line_stripped = lines[target_idx].strip()
-            if not (line_stripped.startswith(("-", "*")) or not line_stripped):
-                break
-            target_idx += 1
-        lines.insert(target_idx, bullet)
-        return "\n".join(lines) + "\n"
 
-    # Fallback: append at the end with a new heading
-    return exp_content.rstrip() + f"\n\n### Key Achievements\n{bullet}\n"
+def _append_bullet_to_content(exp_content: str, bullet: str, case_study_ref_line: str = "") -> str:
+    """Inject case study under '## Key Case Studies Referenced' first, then '## Key Achievements'."""
+    ref_line = case_study_ref_line or bullet
+    inserted_cs = _insert_into_section(exp_content.splitlines(), r"^\s*###?\s*Key Case Studies Referenced", ref_line)
+    if inserted_cs is not None:
+        return inserted_cs
+
+    inserted_ach = _insert_into_section(exp_content.splitlines(), r"^\s*###?\s*Key Achievements", bullet)
+    if inserted_ach is not None:
+        return inserted_ach
+
+    return exp_content.rstrip() + f"\n\n## Key Case Studies Referenced\n\n{ref_line}\n"
 
 
 def sync_case_studies(wiki_dir: Path, dry_run: bool = False) -> dict[str, int]:
@@ -172,7 +191,10 @@ def sync_case_studies(wiki_dir: Path, dry_run: bool = False) -> dict[str, int]:
     for case_file in case_files:
         slug = case_file.stem
         case_content = safe_read_text(case_file)
-        fm, body = _extract_frontmatter_and_body(case_content)
+        try:
+            fm, body = _extract_frontmatter_and_body(case_content)
+        except ValueError as exc:
+            raise ValueError(f"{case_file.name}: {exc}") from exc
 
         parent_exp = _find_parent_experience_file(experiences_dir, fm, body=body)
         if not parent_exp:
@@ -188,7 +210,8 @@ def sync_case_studies(wiki_dir: Path, dry_run: bool = False) -> dict[str, int]:
             continue
 
         bullet = _extract_case_study_bullet(fm, body, slug)
-        updated_content = _append_bullet_to_content(exp_content, bullet)
+        ref_line = _format_case_study_reference_line(fm, body, slug)
+        updated_content = _append_bullet_to_content(exp_content, bullet, case_study_ref_line=ref_line)
 
         if not dry_run:
             safe_write_text(parent_exp, updated_content)
@@ -201,6 +224,8 @@ def sync_case_studies(wiki_dir: Path, dry_run: bool = False) -> dict[str, int]:
 
 def main() -> None:
     """CLI Entrypoint for case study synchronization."""
+    if not logging.getLogger().handlers:
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="CareerOS Case Study to Experience Synchronizer")

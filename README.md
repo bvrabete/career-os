@@ -57,33 +57,38 @@ graph TD
         Notes["wiki/notes/<br>(Performance Reviews)"]
         CoverLetters["wiki/cover-letters/"]
         Strategies["wiki/strategies/"]
-        Synthesis["wiki/synthesis/<br>(CRM Applied CV Archive)"]
+    end
+
+    subgraph APPS ["Application Dossiers & CRM"]
+        Dossiers["applications/&lt;company&gt;/&lt;date&gt;-&lt;role&gt;/<br>(cv.md, jd.md, cv.docx, scorecard)"]
+        CRM["applications/applications.yaml"]
     end
 
     Writer --> WIKI
 
     subgraph GENERATION ["Core: CV Generation (cv-gen)"]
         direction TB
-        JD["Job Description"] --> Analyzer["ANALYSIS<br>(Extract persona, org, role, region)"]
-        Analyzer --> Retriever["RETRIEVAL<br>(Rank experiences, projects, patents, notes,<br>retrieve few-shots, and build skill-bridge map)"]
+        JD["Job Description"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
+        Analyzer --> Retriever["RETRIEVAL<br>(Rank experiences, resolve timeline overlaps,<br>retrieve few-shots, build skill-bridge map)"]
         
-        Retriever --> Drafter["DRAFTING<br>(Tailor CV, resolve skill-bridge, inject My Voice, mirror few-shots)"]
-        Drafter --> Refiner["REFINER<br>(Validate density & page count limit)"]
-        Refiner --> Auditor["AUDIT<br>(Brutally honest recruiter check)"]
+        Retriever --> Drafter["DRAFTING<br>(Synthesize StructuredCVDocument JSON)"]
+        Drafter --> Refiner["REFINER & COMPRESSOR<br>(Enforce page budget on structured CV)"]
+        Refiner --> Auditor["AUDIT<br>(Structured ATS Scorecard & Recruiter Check)"]
         
-        Auditor -->|Feedback / Density Error| Drafter
+        Auditor -->|Feedback| Drafter
         
-        FinalCV["Final Tailored CV<br>(Markdown + context.json)"]
+        FinalCV["Deterministic ATS Formatter<br>(Markdown + context.json)"]
         Auditor -->|PASS| FinalCV
         
-        PDF["PDF Compilation<br>(WeasyPrint via final CSS template)"]
-        Word["Word Compilation<br>(pure-Python docx)"]
+        PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
+        Word["Word Compilation<br>(markdown-it-py AST + python-docx)"]
         FinalCV -->|--generate-pdf| PDF
         FinalCV -->|--generate-docx| Word
     end
 
     WIKI -->|Read Profile Data| Retriever
-    FinalCV -->|Automatic CRM Archiving| Synthesis
+    FinalCV -->|Automatic Dossier & CRM Archiving| Dossiers
+    Dossiers --> CRM
 ```
 
 ---
@@ -103,14 +108,18 @@ To maintain structural integrity and high ingestion speeds, `kb-ingest` employs:
 
 To ensure a perfectly structured, compact, and compliant CV, the generation pipeline utilizes:
 
+* **Industry-Universal 4-Axis HR Job Architecture**: Classifies any job description (tech or non-tech) into strongly-typed Mercer/WTW/Radford/ESCO dimensions (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) and matches them dynamically against `<LLM_WIKI_DIR>/wiki/strategies/` frontmatter.
+* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: Intermediate nodes (`Analyzer`, `Retriever`, `Drafter`, `Compressor`, `Auditor`) exchange strongly-typed Pydantic v2 models (`StructuredCVDocument`, `AuditOutput`), while a pure-Python renderer formats the final Workday-compliant, 7-bit ASCII Markdown, Word (`.docx` via `markdown-it-py` CommonMark AST + semantic `Heading 1`–`Heading 4`), and PDF documents (2-line separated role headers `### Job Title` + `**Company** | Location | MMM YYYY - MMM YYYY`, categorized skills bullets with zero Markdown tables, dedicated `## Languages` section, and clickable `mailto:`/`https://` hyperlinks). See [Architecture Decision Records](docs/adr/README.md) for full design rationale.
+* **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Under `strict_single_timeline` (enterprise/corporate targets), automatically demotes concurrent side-ventures overlapping recent permanent roles, clamps gap-bridging ventures to non-overlapping windows, suppresses subsumed low-relevance short contracts, and protects multi-year high-relevance corporate tenures from 1-line compression.
 * **Dynamic 10-Year Boundary Calculation**: Old roles are dynamically determined based on `current_year - 10` (e.g., 2016 or earlier when running in 2026), replacing any hardcoded year limits.
-* **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., historical Intel tenures) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
+* **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., multi-role tenures at the same employer) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
 * **Nested Grouped Compression**: Consolidated company groups are compressed using a specialized LLM instruction (`compress_grouped_experience.txt`) to produce a beautifully nested Markdown list layout with 1-line impact summaries for each role, guaranteeing a clean and space-efficient timeline under tight page constraints.
-* **Multi-Factor Experience Weighting (4-Tier Routing Engine)**: Evaluates each role based on *ATS Score Relevance* (50%), *Recency Decay* over 15 years (30%), and *Duration Factor* up to 3 years (20%). It dynamically routes roles to four distinct compression tiers:
-  * *Tier 1 (High Weight & Recent)*: Full detail with custom pruning.
-  * *Tier 2 (Medium-High Weight)*: Light compression keeping up to 4 key achievements.
-  * *Tier 3 (Medium Weight)*: Aggressive LLM summary collapsed into a short paragraph.
-  * *Tier 4 (Historic / Low Weight)*: Ultra-historic (15+ years) or low-relevance roles are pre-compressed into exactly one highly optimized, keyword-rich ATS-aligned sentence, guaranteeing zero chronological gaps or omissions while saving massive page budget.
+* **Multi-Objective Experience Scoring & Selection**: Formulates role selection as a two-stage optimization problem to prevent short contract engagements from overshadowing multi-year institutional leadership:
+  * **Stage 1 (Calibrated Value $V_i$)**: Combines multi-factor base relevance (*ATS Keyword Relevance* 50%, *Recency Decay* over 15 years 30%, and *Tenure Duration* up to 3 years 20%) with structural **Employment-Type Multipliers** (e.g., Permanent 1.00, Contract 0.85, Advisory 0.75) and **Org-Culture Alignment Multipliers** (`corporate` vs `startup`).
+  * **Stage 2 (Knapsack Budgeting & Detail Allocation)**: Sorts candidates by calibrated value $V_i$ (rather than raw LLM score) and allocates content density across calibrated tiers:
+    * *Tier 1 (Expanded STAR Detail, $V_i \ge 0.70$ and $<10$y)*: Full STAR achievements (6–8 bullets).
+    * *Tier 2 (Balanced STAR Detail, $0.45 \le V_i < 0.70$ and $<15$y)*: Top 4–7 STAR achievements.
+    * *Tier 3 (One-Liner / High-Level Compression, $V_i < 0.45$ or $\ge 15$y)*: Pre-compressed into single-line ATS summaries to guarantee zero chronological gaps without page bloat.
 
 ---
 
@@ -173,13 +182,24 @@ Point the generator at a Job Description text file and specify your external wik
 
 #### 🗂️ Zero-Config Default (Highly Recommended)
 
-By default, you do not need to specify an output file! If you omit the `--out` argument, CareerOS automatically saves the frontmatter-tracked, CRM-ready Markdown CV directly into your external wiki's synthesis folder (`<LLM_WIKI_DIR>/wiki/synthesis/synthesis-cv-{company}-{role}-{date}.md`), keeping your workspace clean and logging your application history:
+By default, you do not need to specify an output file! CareerOS automatically archives each application in a short, Windows-safe nested company dossier (`<LLM_WIKI_DIR>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md`, alongside `jd.md`, `audit-scorecard.json`, `long-matching-draft.json`, and `cv.docx`/`cv.pdf` when requested), logs the run in `<LLM_WIKI_DIR>/applications/applications.yaml`, and exports a clean copy to `OUTPUT_DIR` (`ai-generated-cvs/`):
 
 ```bash
 uv run cv-gen --jd job-descriptions/target_jd.txt --wiki-dir /path/to/my-external-wiki
 ```
 
-If you append `--generate-pdf` or `--generate-docx`, it will compile a clean PDF or Word (.docx) document alongside the Markdown file inside the same synthesis folder, while dynamically filtering out raw tracking frontmatter headers so your resume remains perfectly professional.
+If you append `--generate-pdf` or `--generate-docx`, CareerOS compiles clean PDF or Word (`.docx`) documents both in the application dossier (`cv.docx` / `cv.pdf`) and adjacent to your export path, automatically stripping YAML tracking frontmatter.
+
+To migrate legacy flat `applications/` folders or `wiki/synthesis/` files into the nested `applications/{company}/{YYYY-MM-DD}-{role}/cv.md` layout:
+
+```bash
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --migrate-applications --dry-run
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --migrate-applications
+
+# Non-destructively sync schema.md and strategy frontmatter (locations/tracks) in an existing vault
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema --dry-run
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema
+```
 
 #### 💾 Custom File Output & Theming
 
@@ -199,7 +219,7 @@ The generation pipeline supports direct override of region strategy selection, t
 * `--template <theme>`: Selects the visual layout theme (`base`, `executive`, `compact`, or a custom `.css` file path). Applies to both PDF and Word (`.docx`) output.
 * `--interactive`: Interactively prompts the user in the terminal if the auditor flags quality or density recommendations.
 * `--generate-pdf`: Compiles a beautifully styled PDF directly from the final tailored markdown using the designated stylesheet via WeasyPrint.
-* `--generate-docx`: Compiles a highly compatible and cleanly structured Word document (`.docx`) from the final tailored markdown using `python-docx` (100% OS-independent, requiring zero external system binaries).
+* `--generate-docx`: Compiles a Workday/ATS-compliant Word document (`.docx`) from the final tailored markdown using `markdown-it-py` (CommonMark AST) + `python-docx` with semantic Word `Heading 1`–`Heading 4` styles and strict 7-bit ASCII sanitization (100% OS-independent, requiring zero external system binaries).
 
 ### 6. Standalone Document Compiler (`doc-gen`)
 
@@ -228,6 +248,43 @@ uv run ats-audit \
 ```
 
 The tool generates a detailed Markdown scorecard (`affinda_ats_report.md`) outlining contact extraction, matched/missed skills, and the full parsed work experience timeline exactly as a corporate recruiter would see it in their internal software.
+
+### 8. Multi-Model / Multi-Config Benchmark CLI (`cv-bench`)
+
+Compare multiple model configs (e.g., `config.gemini.yaml`, `config.openai.yaml`, `config.adversarial-cloud.yaml`) on the same Job Description and wiki, measuring deterministic ATS/Workday metrics, latency, JD keyword coverage, and optional blind pairwise judging:
+
+```bash
+uv run cv-bench \
+  --jd job-descriptions/target_jd.txt \
+  --configs config.gemini.yaml config.openai.yaml config.adversarial-cloud.yaml \
+  --wiki-dir /path/to/my-external-wiki \
+  --judge-config config.adversarial-cloud.yaml
+```
+
+### 9. Wiki Maintenance & Cleanup CLI (`kb-cleanup`)
+
+`kb-cleanup` is **safe by default**: running it without an explicit action flag prints `--help` and exits without modifying files or invoking an LLM. Append `--dry-run` to preview any action before writing changes.
+
+| Flag | Mode | Description |
+| :--- | :---: | :--- |
+| `--wiki-dir <path>` | Common | Path to external `llm-wiki` vault (defaults to `PATHS.WIKI_DIR` in `config.yaml`). |
+| `--dry-run` | Common | Preview changes without modifying any files on disk. |
+| `--sync-schema` | Zero-LLM | Non-destructively sync `schema.md` and upgrade `wiki/strategies/` frontmatter (`regions`, `aliases`, `career_stream`, `earlier_career_policy`, ASCII hygiene) while preserving custom prose. |
+| `--normalize-frontmatter` | Zero-LLM | Normalize YAML frontmatter fields, `[[wikilink]]` quoting, and entity stubs across the vault. |
+| `--migrate-applications` | Zero-LLM | Migrate legacy flat `applications/` folders and `wiki/synthesis/` files into nested `applications/{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers. |
+| `--sync-case-studies` | Zero-LLM | Link `wiki/case-studies/*.md` into their parent experience files. |
+| `--generate-catalog` | Zero-LLM | Rebuild the root `catalog.json` wiki index. |
+| `--extract-voice` | Zero-LLM | Refresh `wiki/voice/my-voice.md`. |
+| `--consolidate-experiences` | **LLM** | Explicit opt-in: uses `STEPS.INGESTION_MERGE` to re-partition H3 headings and deduplicate overlapping bullets across `wiki/experiences/*.md` (creates `experiences_backup/` first). |
+
+```bash
+# Preview and apply non-destructive schema & strategy frontmatter sync (Zero-LLM)
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema --dry-run
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema
+
+# Explicit opt-in for LLM-powered experience deduplication (creates backup first)
+uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --consolidate-experiences --dry-run
+```
 
 ---
 
@@ -262,16 +319,73 @@ To run local models, you must first install Ollama:
 
 We provide several predefined configurations tailored for different hardware setups:
 
-1. **`config.yaml` (Active Default / Low VRAM Local-First)**:
-   Optimized specifically to run **100% on GPU under 6GB VRAM**. By using `llama3.1:8b` and `qwen2.5:7b`, it completely avoids slow CPU offloading, making local execution near-instantaneous. Heavy drafting is offloaded to OpenAI's `gpt-4o` (which handles >30k token contexts effortlessly).
-2. **`config.hybrid-openai.yaml` (Cloud-Assisted OpenAI Hybrid)**:
-   A high-speed, high-precision layout pairing local Ollama models with OpenAI APIs (`gpt-4o` and `gpt-4o-mini`) for intensive parsing, drafting, and deduplication tasks.
-3. **`config.hybrid-gemini.yaml` (Cloud-Assisted Gemini Hybrid)**:
-   A fast, high-context layout pairing local Ollama models with Google Gemini APIs (`gemini-1.5-flash` and `gemini-1.5-pro`) for extensive drafting and schema-extraction tasks.
-4. **`config.original-heavy.yaml` (High-End Local)**:
-   The original model setup utilizing high-parameter local models (`qwen2.5:14b` and `gemma2:27b`) for high-reasoning local matching. Recommended only if you have 16GB+ VRAM or a dedicated cluster.
+1. **`config.yaml` (Active Configuration)**:
+   The active configuration file loaded by CareerOS.
+2. **`config.openai.yaml` (Pure OpenAI-Assisted)**:
+   Runs exclusively via OpenAI API using `gpt-4.1-mini` for lightweight tasks and `gpt-4.1` for high-reasoning drafting, audit, and ingestion tasks.
+3. **`config.gemini.yaml` (Pure Google Gemini)**:
+   Runs exclusively via Gemini API using `gemini-2.5-flash` and `gemini-2.5-pro`.
+4. **`config.low-vram-local.yaml` (Low VRAM Local-First)**:
+   Optimized specifically to run **100% on GPU under 6GB VRAM** using `llama3.1:8b` and `qwen2.5:7b`, with heavy drafting offloaded to cloud API.
+5. **`config.hybrid-openai.yaml` (Cloud-Assisted OpenAI Hybrid)**:
+   Pairs local Ollama models with OpenAI APIs for intensive parsing, drafting, and deduplication tasks.
+6. **`config.hybrid-gemini.yaml` (Cloud-Assisted Gemini Hybrid)**:
+   Pairs local Ollama models with Google Gemini APIs for drafting and schema-extraction tasks.
+7. **`config.local-heavy.yaml` (High-End Local)**:
+   Utilizes high-parameter local models (`qwen2.5:14b` and `gemma2:27b`) for local matching and generation (recommended for 16GB+ VRAM).
 
-*To activate an alternative setup, simply overwrite `config.yaml` with your chosen template (e.g., `cp config.hybrid-openai.yaml config.yaml`).*
+*To activate an alternative setup, simply copy your chosen template to `config.yaml` (e.g., `cp config.openai.yaml config.yaml`).*
+
+---
+
+### 🎯 Multi-Objective Scoring Configuration (`SCORING`)
+
+CareerOS centralizes all experience scoring parameters in `config.yaml` under `SCORING:`:
+
+```yaml
+SCORING:
+  FACTORS:
+    ATS_SCORE: 0.50          # Keyword relevance weight
+    RECENCY: 0.30            # Recency decay weight
+    DURATION: 0.20           # Tenure duration weight
+  DURATION_CAP_YEARS: 3.0    # Duration saturation cap
+  RECENCY_HORIZON_YEARS: 15.0 # Horizon for linear recency decay
+
+  EMPLOYMENT_TYPE_MULTIPLIERS:
+    Permanent: 1.00
+    Startup / Co-Founder: 1.00
+    Contract: 0.85           # Discounts short-term contract gigs
+    Advisory: 0.75
+
+  CULTURE_MULTIPLIERS:
+    corporate:
+      Permanent: 1.00
+      Contract: 1.00
+      Startup / Co-Founder: 0.80 # De-emphasizes startup roles for corporate targets
+      Advisory: 0.85
+    startup:
+      Permanent: 1.00
+      Contract: 1.00
+      Startup / Co-Founder: 1.10 # Boosts entrepreneurial roles for startup targets
+      Advisory: 1.00
+
+  TIERS:
+    TIER_1_EXPANDED: 0.70       # Expanded STAR achievements (6-8 bullets)
+    TIER_2_BALANCED: 0.45       # Balanced STAR achievements (4-7 bullets)
+    TIER_3_COMPRESSED: 0.30     # One-liner ATS summary compression
+```
+
+#### Track Frontmatter Overrides
+Any career track strategy file under `<LLM_WIKI_DIR>/wiki/strategies/tracks/<track>.md` can declare its universal `career_stream` and target `org_culture`:
+
+```yaml
+---
+type: strategy-track
+title: "Executive Leadership Track"
+career_stream: executive # professional_ic | people_management | executive | operations_support
+org_culture: corporate   # or 'startup'
+---
+```
 
 ---
 
@@ -284,7 +398,7 @@ CareerOS includes a comprehensive test suite to ensure the stability and correct
 You can run the unit test suite locally using `uv`:
 
 ```bash
-uv run python tests/test_pipeline.py
+uv run pytest
 ```
 
 ### GitHub Actions CI Pipeline
@@ -317,14 +431,16 @@ Now, GitHub will block any Pull Request from merging unless all unit tests pass 
 
 CareerOS treats your professional history as a queryable graph. By defining the `LLM_WIKI_DIR` environment variable, your database is decoupled from this engine, allowing you to run it against multiple independent career graphs safely.
 
-### Structured Graph Layout (under `<LLM_WIKI_DIR>/wiki/`)
+### Structured Vault Layout (under `<LLM_WIKI_DIR>/`)
 
-1. **Experiences (`wiki/experiences/`)**: Canonical, structured records of professional roles (The Source of Truth).
-2. **Projects & Patents (`wiki/projects/`, `wiki/patents/`)**: Standalone, reusable technical accomplishments, cross-linked back to experiences via frontmatter (e.g., `organization: [[intel-corporation]]`).
-3. **Skills & Languages (`wiki/skills/`)**: Deep capabilities and languages, referencing specific experience nodes where they were demonstrated.
-4. **Strategies (`wiki/strategies/`)**: Regional tailoring profiles containing localized bio copy, relocation rules, and style guidelines (e.g., Dutch directness vs. US brevity).
-5. **Notes (`wiki/notes/`)**: Peer praise, performance reviews (`tags: ["performance-review"]`), and subjective reflections which are dynamically injected to enrich descriptions and enforce the **"My Voice" Standard**.
-6. **Cover Letters (`wiki/cover-letters/`)**: Historical applications archived for style and tone consistency.
+- **Vault Root**: `schema.md`, `mappings.md`, `purpose.md`, `log.md`, `catalog.json`, `templates/*.css`, and `applications/` (`applications.yaml` CRM registry + nested `{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers).
+- **Canonical Knowledge Graph (`<LLM_WIKI_DIR>/wiki/`)**:
+  1. **Experiences (`wiki/experiences/`)**: Canonical, structured records of professional roles (The Source of Truth).
+  2. **Projects & Patents (`wiki/projects/`, `wiki/patents/`)**: Standalone, reusable accomplishments, cross-linked back to experiences via frontmatter (e.g., `organization: "[[acme-corp]]"`).
+  3. **Skills & Languages (`wiki/skills/`, `wiki/languages/`)**: Deep capabilities and spoken languages, referencing specific experience nodes where they were demonstrated.
+  4. **Strategies (`wiki/strategies/locations/`, `wiki/strategies/tracks/`)**: Regional tailoring profiles and career track rules dynamically matched via YAML frontmatter.
+  5. **Notes & Voice (`wiki/notes/`, `wiki/voice/`)**: Peer praise, performance reviews (`tags: ["performance-review"]`), and personal style guides (`my-voice.md`).
+  6. **Cover Letters (`wiki/cover-letters/`)**: Historical applications archived for style and tone consistency.
 
 ### 🌐 Visualizing Your Knowledge Graph
 CareerOS adheres strictly to **Andrej Karpathy's LLM-Wiki standard** (100% plain Markdown + YAML frontmatter + `[[wikilinks]]`). You can open and visualize your graph interchangeably using:
@@ -333,7 +449,7 @@ CareerOS adheres strictly to **Andrej Karpathy's LLM-Wiki standard** (100% plain
 * **Obsidian**: Interactive 2D/3D knowledge graph with pre-configured semantic color coding.
 * **Quartz**: Fast browser-based local web portal.
 
-For quick setup steps and color coding schemes, see [docs/visualization-guide.md](file:///C:/Users/bvrabete/source/personal/career-os/docs/visualization-guide.md).
+For quick setup steps and color coding schemes, see [docs/visualization-guide.md](docs/visualization-guide.md).
 
 ---
 

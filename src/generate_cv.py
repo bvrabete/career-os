@@ -12,7 +12,7 @@ from generation import build_graph
 from ingestion.bootstrapping import is_wiki_initialized
 from kb_config import get_output_dir, get_wiki_dir, set_wiki_dir
 from tools.crm import record_application
-from utils import validate_path
+from utils import slugify_path_segment, validate_path
 from pdf_generator import generate_pdf
 from docx_generator import generate_docx
 
@@ -21,9 +21,7 @@ SUGGESTION_STR = "💡 Suggestion:"
 
 
 def parse_arguments() -> argparse.Namespace:
-    """
-    Parses command-line arguments for the CV generator.
-    """
+    """Parse command-line arguments for the CV generator."""
     args_parser = argparse.ArgumentParser(description="Agentic AI CV Generator")
     args_parser.add_argument("--jd", required=True,
                              help="Path to the Job Description text file")
@@ -122,13 +120,18 @@ def save_outputs(
         json.dump(state_to_save, f, indent=2, cls=EnhancedJSONEncoder)
     logger.info("Context State saved to %s", context_path)
 
+    manifest = final_state.get("selection_manifest")
+    if manifest:
+        manifest_path = validate_path(out_path.with_name(f"{out_path.stem}_selection_manifest.json"))
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2, cls=EnhancedJSONEncoder)
+        logger.info("Selection Manifest saved to %s", manifest_path)
+
     return out_path
 
 
 def compile_optional_formats(args: argparse.Namespace, draft: str, out_path: Path, final_state: dict[str, Any]) -> None:
-    """
-    Compiles PDF and DOCX formats if requested.
-    """
+    """Compile PDF and DOCX formats if requested."""
     if args.generate_pdf:
         logger.info("Compiling to PDF format...")
         try:
@@ -157,9 +160,7 @@ def compile_optional_formats(args: argparse.Namespace, draft: str, out_path: Pat
 
 
 def _parse_synthesis_metadata(file_path: Path) -> dict[str, str]:
-    """
-    Parses status and created date from an existing synthesis file's frontmatter.
-    """
+    """Parse status and created date from an existing synthesis file's frontmatter."""
     metadata = {"status": "", "created": ""}
     try:
         with open(file_path, "r", encoding="utf-8") as f:
@@ -264,28 +265,31 @@ def _triage_pipeline_exception(e: Exception) -> None:
 
 
 def _resolve_synthesis_path(company_clean: str, role_clean: str, today_str: str) -> tuple[Path, str]:
-    """Finds or constructs the appropriate synthesis file path and its creation date."""
-    synthesis_dir = get_wiki_dir() / "wiki" / "synthesis"
-    synthesis_dir.mkdir(parents=True, exist_ok=True)
+    """Find or construct the nested dossier CV path: <wiki_dir>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md."""
+    company_dir = get_wiki_dir() / "applications" / company_clean
+    company_dir.mkdir(parents=True, exist_ok=True)
 
     existing_path: Path | None = None
     created_date = today_str
 
-    prefix = f"synthesis-cv-{company_clean}-{role_clean}"
-    for child in synthesis_dir.glob(f"{prefix}*.md"):
-        meta = _parse_synthesis_metadata(child)
+    for dossier in sorted(company_dir.glob(f"*-{role_clean}")):
+        candidate_cv = dossier / "cv.md"
+        if not candidate_cv.is_file():
+            continue
+        meta = _parse_synthesis_metadata(candidate_cv)
         if meta.get("status") == "Generated":
-            existing_path = child
+            existing_path = candidate_cv
             if meta.get("created"):
                 created_date = meta["created"]
             break
 
     if existing_path:
-        logger.info("Reusing active 'Generated' synthesis file: %s", existing_path.name)
+        logger.info("Reusing active 'Generated' application dossier: %s", existing_path.parent.name)
         return existing_path, created_date
 
-    synthesis_filename = f"synthesis-cv-{company_clean}-{role_clean}-{today_str}.md"
-    return synthesis_dir / synthesis_filename, created_date
+    dossier_dir = company_dir / f"{today_str}-{role_clean}"
+    dossier_dir.mkdir(parents=True, exist_ok=True)
+    return dossier_dir / "cv.md", created_date
 
 
 def _save_and_compile_outputs(
@@ -297,7 +301,7 @@ def _save_and_compile_outputs(
 ) -> None:
     """Formats and writes the final CV draft and its synthesis file, then compiles other outputs."""
     draft = final_state.get("draft_cv", "")
-    draft = re.sub(r'^(#{1,6})\s*#{1,6}\s+', r'\1 ', draft, flags=re.MULTILINE)
+    draft = re.sub(r'^(#{1,6})\s+#{1,6}\s+', r'\1 ', draft, flags=re.MULTILINE)
     final_state["draft_cv"] = draft
     company = final_state.get("target_organization_slug", "unknown-company")
     role = final_state.get("target_role", "unknown-role")
@@ -310,7 +314,7 @@ title: "Tailored CV for {role} at {company}"
 track: {track_val}
 location_strategy: {location_val}
 target_role: "{role}"
-target_organization: [[{company}]]
+target_organization: "[[{company}]]"
 status: Generated
 created: {created_date}
 updated: {today_str}
@@ -322,6 +326,29 @@ updated: {today_str}
     out_path = save_outputs(args, draft, final_state, synthesis_path, synthesis_content)
     logger.info("Audit iterations required: %s", final_state.get("iteration_count"))
     compile_optional_formats(args, draft, out_path, final_state)
+
+    try:
+        dossier_dir = validate_path(synthesis_path.parent)
+        dossier_dir.mkdir(parents=True, exist_ok=True)
+        (dossier_dir / "jd.md").write_text(str(final_state.get("job_description", "")), encoding="utf-8")
+        if args.generate_docx:
+            docx_template = args.template or final_state.get("docx_template", "base")
+            generate_docx(draft, str(dossier_dir / "cv.docx"), template=docx_template)
+        if args.generate_pdf:
+            pdf_template = args.template or final_state.get("pdf_template", "templates/base.css")
+            generate_pdf(draft, str(dossier_dir / "cv.pdf"), pdf_template)
+        if final_state.get("long_draft"):
+            (dossier_dir / "long-matching-draft.json").write_text(
+                json.dumps(final_state["long_draft"], indent=2, cls=EnhancedJSONEncoder),
+                encoding="utf-8",
+            )
+        if final_state.get("ats_scorecard"):
+            (dossier_dir / "audit-scorecard.json").write_text(
+                json.dumps(final_state["ats_scorecard"], indent=2, cls=EnhancedJSONEncoder),
+                encoding="utf-8",
+            )
+    except Exception as dossier_err:
+        logger.debug("Could not write application dossier: %s", dossier_err)
 
     ats_score = None
     ats_card = final_state.get("ats_scorecard")
@@ -344,7 +371,7 @@ updated: {today_str}
     }
     try:
         record_application(get_wiki_dir(), crm_record)
-        logger.info("Application logged to CRM registry: %s", get_wiki_dir() / "wiki" / "applications.yaml")
+        logger.info("Application logged to CRM registry: %s", get_wiki_dir() / "applications" / "applications.yaml")
     except Exception as ex:
         logger.warning("Failed to record application to CRM: %s", ex)
 
@@ -361,9 +388,18 @@ def _print_node_feedback(node_name: str, node_state: dict[str, Any]) -> None:
             role, company, strategy, track
         )
     elif node_name == "retriever":
-        exps = len(node_state.get("retrieved_experiences", []))
+        exps = len(node_state.get("selected_entries") or node_state.get("retrieved_experiences") or [])
         skills = len(node_state.get("skills_entries", []))
         logger.info("  📦 [Node B: Retriever] Completed -> Selected %d experiences, %d skills", exps, skills)
+    elif node_name == "requirement_mapper":
+        reqs = len(node_state.get("requirements", []))
+        cands = len(node_state.get("candidate_evidence", []))
+        logger.info("  🎯 [Requirement Mapper] Extracted %d JD requirements, normalized %d candidate items", reqs, cands)
+    elif node_name == "evidence_selector":
+        manifest = node_state.get("selection_manifest") or {}
+        sel_ev = len(manifest.get("selected_evidence", []))
+        cov = manifest.get("coverage_summary", {}).get("total_coverage", 0.0)
+        logger.info("  🧮 [Evidence Selector] Selected %d evidence items (Total Requirement Coverage: %.1f%%)", sel_ev, cov * 100)
     elif node_name == "drafter":
         draft_len = len(node_state.get("draft_cv", ""))
         logger.info("  ✍️ [Node C: Drafter] Completed -> Draft CV generated (%d chars)", draft_len)
@@ -406,6 +442,9 @@ def main() -> None:
     log_level = "DEBUG" if args.verbose else args.log_level
     _setup_logging(log_level)
 
+    if args.wiki_dir:
+        set_wiki_dir(args.wiki_dir)
+
     wiki_dir = get_wiki_dir()
     if not is_wiki_initialized(wiki_dir):
         logger.error(
@@ -446,8 +485,8 @@ def main() -> None:
     company: str = final_state.get("target_organization_slug", "unknown-company")
     role: str = final_state.get("target_role", "unknown-role")
 
-    company_clean = "".join(c if c.isalnum() or c in "-_" else "_" for c in company).lower()
-    role_clean = "".join(c if c.isalnum() or c in "-_" else "_" for c in role).lower()
+    company_clean = slugify_path_segment(company, max_len=24, fallback="unknown-company")
+    role_clean = slugify_path_segment(role, max_len=36, fallback="unknown-role")
     today_str = datetime.now().date().isoformat()
 
     synthesis_path, created_date = _resolve_synthesis_path(company_clean, role_clean, today_str)
