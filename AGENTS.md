@@ -1,6 +1,6 @@
 # AGENTS.md — Career Operating System (CareerOS)
 
-This document serves as the primary operational directive, architecture blueprint, and coding standard for all AI agents, pairing assistants, and autonomous tools working in the **CareerOS** workspace.
+This is the canonical repository instruction for coding assistants working in CareerOS. Keep operational rules here; use `README.md` for current user-facing product behavior and architecture. The instructions describe intended invariants, not proof that every invariant is already enforced by the code.
 
 ---
 
@@ -9,7 +9,7 @@ This document serves as the primary operational directive, architecture blueprin
 **CareerOS** is an AI-powered operating system for career knowledge management and tailored document generation. It integrates:
 1. **A Semantic Knowledge Graph (LLM-Wiki)**: A canonical, versioned, file-based database storing the candidate's career history, skills, education, projects, patents, notes, and past applications.
 2. **Wiki Ingestion Pipeline (`kb-ingest`)**: An automated extraction and normalization engine that parses raw resumes, cover letters, and performance notes into structured YAML/Markdown files conforming strictly to schema.
-3. **Tailored Generation Pipeline (`cv-gen`)**: A LangGraph-based multi-agent synthesizer that tailors executive CVs to specific job descriptions with ATS scoring, regional styling, and recruiter audits.
+3. **Tailored Generation Pipeline (`cv-gen`)**: A LangGraph-based pipeline that selects source-backed career evidence, drafts and refines a CV for a job description, checks selected evidence references, and produces an advisory HR/ATS review.
 4. **Standalone Document Compiler (`doc-gen`)**: Direct renderer from Markdown to production-ready styled PDF (WeasyPrint) and Word (.docx).
 
 ---
@@ -18,14 +18,14 @@ This document serves as the primary operational directive, architecture blueprin
 
 ### The Canonical Wiki Principle
 - **The Wiki is Master**: The `<LLM_WIKI_DIR>/wiki/` directory is the single source of truth.
-- **Zero Hallucination**: Never invent, extrapolate, or embellish roles, dates, or achievements. All generated professional claims must trace directly back to wiki entries.
+- **Factuality goal**: Never invent, extrapolate, or embellish roles, dates, or achievements. The current deterministic evidence gate covers experience and earlier-career achievement bullets; it does not yet verify every factual field in a CV. Do not describe the system as guaranteeing zero hallucinations.
 
 ### The Total Recall Master Archive Principle
-- **Exhaustive History**: The Knowledge Base must record 100% of the candidate's career history, milestones, minor accomplishments, metrics, and technical contributions over their entire lifetime, regardless of size or quantity.
+- **Exhaustive-history goal**: Preserve all supplied career history, milestones, accomplishments, metrics, and technical contributions in the wiki. This is a recall objective, not a claim that ingestion has already achieved 100% extraction.
 - **Zero Pre-Filtering or Length Budgets in the Wiki**: Ingestion and maintenance pipelines must NEVER drop, summarize away, or truncate achievements to "save space". A single role may contain 30, 40, or more achievements.
 - **Separation of Concerns**:
   - The **Wiki** maximizes recall, evidence retention, and historical completeness.
-  - The **CV Generation Pipeline (`cv-gen`)** performs the surgical knapsack selection, choosing the top 5% of relevant evidence to fit a strict 1-to-2 page executive document.
+  - The **CV Generation Pipeline (`cv-gen`)** selects relevant evidence for the target document and page budget configured by the user or applicable strategy. Do not hardcode a universal evidence percentage, document type, or page limit.
 
 ### Semantic Integrity Tiers
 - **Tier 1: Factual Records (`wiki/experiences/`, `wiki/education/`, `wiki/projects/`, `wiki/patents/`)**
@@ -36,7 +36,7 @@ This document serves as the primary operational directive, architecture blueprin
   - Unstructured input files used solely for parsing, extraction, and verification.
 
 ### Schema & Source Traceability
-- Every entry in `<LLM_WIKI_DIR>/wiki/` must adhere strictly to `<LLM_WIKI_DIR>/schema.md`.
+- Wiki entries should conform to `<LLM_WIKI_DIR>/schema.md`; use the project's validators where available and report unvalidated assumptions accurately.
 - All extracted entities must record their raw file origin in the `sources` YAML frontmatter field.
 
 ---
@@ -84,33 +84,27 @@ Job Description (JD) + LLM-Wiki
        │
        ▼
  [RETRIEVAL Node]
-   - Applies 4-Tier Multi-Factor Experience Weighting:
-     * ATS keyword relevance (50%)
-     * Recency decay over 15 years (30%)
-     * Tenure duration up to 3 years (20%)
-   - Dynamic 10-year boundary calculation (current_year - 10).
-   - Programmatic pre-grouping of multi-tenure company histories.
-   - Skill-bridging & few-shot retrieval.
+   - Loads and ranks experience, education, skills, projects, patents, notes, and strategy context.
+   - Resolves timeline overlaps and builds role evidence bundles.
        │
        ▼
- [DRAFTING Node]
-   - Generates tailored CV sections matching regional strategy and tone.
-   - Uses high-context LLMs (e.g. GPT-4o, Gemini 2.5/Pro) to prevent context truncation.
+ [REQUIREMENT MAPPING + EVIDENCE SELECTION]
+   - Normalizes job requirements and candidate evidence, then ranks evidence for coverage and budget.
+   - Uses structured evidence IDs and an auditable selection/compression manifest.
        │
        ▼
- [REFINER Node]
-   - Evaluates line density, section flow, and strict page budget limits (e.g. 1-page vs 2-page).
+ [DRAFTING + REFINEMENT]
+   - Produces and refines a typed structured CV under the selected strategy and budget.
        │
        ▼
- [AUDITOR Node]
-   - Recruiter & ATS simulation check.
-   - Loops back to Drafter with actionable feedback if density/keyword criteria fail.
+ [EVIDENCE VALIDATION + HR/ATS REVIEW]
+   - Blocks export when checked role-bullet evidence references are invalid.
+   - Produces an advisory HR/ATS critique; this review does not establish factual support.
        │
        ▼
- [EXPORTER Node]
-   - Saves final tailored CV (Markdown + context.json).
-   - Automatically archives CRM record to wiki/synthesis/.
-   - Optionally invokes WeasyPrint (--generate-pdf) and python-docx (--generate-docx).
+ [RENDER + EXPORT]
+   - Renders the validated structured CV and saves the application dossier and run context under the configured applications directory.
+   - Optionally compiles PDF and DOCX outputs.
 ```
 
 ---
@@ -133,11 +127,12 @@ uv sync --group dev
 ```
 
 ### Environment Variables
-Configure `.env` based on `.env.example`:
+Configure `.env` based on `.env.example` for secrets only:
 - `OPENAI_API_KEY`: Required for high-fidelity drafting and synthesis.
 - `GEMINI_API_KEY`: Required when using Gemini model configurations.
-- `LLM_WIKI_DIR`: Path to the external knowledge base (default: `llm-wiki`).
 - Ollama endpoint (default `http://localhost:11434`) when using local models.
+
+Configure operational paths, including the wiki directory, in `config.yaml` under `PATHS` or through supported CLI options. Do not put filesystem paths in `.env`.
 
 ### Key Commands
 
@@ -149,7 +144,7 @@ uv run kb-init --wiki-dir /path/to/llm-wiki
 uv run kb-ingest --dir /path/to/raw/sources/ --wiki-dir /path/to/llm-wiki
 uv run kb-ingest --dir /path/to/cover-letters/ --wiki-dir /path/to/llm-wiki
 
-# Generate tailored CV (Zero-config saves directly to wiki/synthesis/)
+# Generate tailored CV (zero-config archives the application dossier under the wiki applications directory)
 uv run cv-gen --jd job-descriptions/target_jd.txt --wiki-dir /path/to/llm-wiki
 
 # Generate tailored CV with custom output, theming, and document compilation
@@ -178,16 +173,16 @@ career-os/
 ├── ai-generated-cvs/             # Exported CV drafts and tailored outputs
 ├── llm-wiki.template/            # Seed templates, schemas, and default styles for bootstrapping
 ├── src/                          # Main application source code
-│   ├── generation/               # CV Generation LangGraph pipeline
+│   ├── generation/               # CV generation graph, retrieval, selection, validation, and rendering
 │   │   ├── graph.py              # LangGraph compilation & workflow definition
-│   │   ├── nodes.py              # Generation pipeline nodes (analyzer, retriever, drafter, etc.)
-│   │   ├── state.py              # Pydantic schemas and pipeline state
-│   │   ├── retrieval.py          # Fast-filter scoring & transferable skill equivalence
-│   │   ├── pruning.py            # Frontmatter pruning & achievement selection
-│   │   ├── formatting.py         # Chronological sorting & markdown builders
-│   │   ├── helpers.py            # Core generation facade & text helpers
-│   │   └── skills_helper.py      # Skill bridging and categorization logic
-│   │   └── skills_helper.py      # Skill bridging and categorization logic
+│   │   ├── nodes.py              # Analysis, retrieval, drafting, refinement, and review nodes
+│   │   ├── selection_nodes.py    # Requirement mapping and evidence selection nodes
+│   │   ├── evidence_mapping.py   # Candidate evidence normalization and requirement support
+│   │   ├── evidence_selection.py # Coverage and content-budget selection
+│   │   ├── evidence_nodes.py     # Evidence validation node
+│   │   ├── claim_validation.py   # Deterministic evidence-reference checks
+│   │   ├── state.py              # Pipeline state and typed evidence models
+│   │   └── cv_renderer.py        # Deterministic structured-CV renderer
 │   ├── ingestion/                # Wiki Ingestion pipeline
 │   │   ├── graph.py              # Ingestion graph orchestration
 │   │   ├── nodes.py              # Classifier, extractor, generator, merger nodes
@@ -210,7 +205,8 @@ career-os/
 │   ├── kb_ingest_graph.py        # Ingestion graph entrypoint
 │   ├── kb_skills_sync.py         # Skill synchronization utility
 │   └── utils.py                  # Core utility functions, path security sanitizers
-├── tests/                        # Comprehensive unit and integration test suite
+├── tests/                        # Offline unit/contract checks and opt-in integrations
+├── evals/                        # Frozen synthetic data and offline/model-backed evaluation suites
 ├── pyproject.toml                # Project metadata, dependencies, and CLI script mappings
 └── README.md                     # Human-facing documentation and project overview
 ```
@@ -219,13 +215,37 @@ career-os/
 
 ## 6. Code Standards & Architecture Guidelines
 
-All contributions in `src/` must strictly observe these engineering rules:
+All contributions in `src/`, `tests/`, and `evals/` must observe these engineering rules:
 
 ### Code Style & Formatting
 - **PEP 8 Compliance**: Strictly enforced. Maximum line length is **120 characters**.
 - **Imports**: All imports must reside exclusively at the top of the file. Inline or inside-function imports are strictly prohibited.
   - Import order: Standard library → Third-party libraries → Local project modules.
 - **Ruff & Formatter**: Code must pass `ruff check` and formatting before submission.
+- **DRY**: Keep one authoritative implementation for shared behavior. Extract shared logic when doing so clarifies ownership; avoid speculative abstractions and do not duplicate policy across code, prompts, and configuration.
+
+### Typed Contracts and Validation
+- Use Pydantic models for configuration, structured LLM inputs/outputs, and cross-node or external data contracts where the project already uses typed schemas. Validate at system boundaries and pass typed values internally where practical.
+- Do not replace an existing Pydantic contract with ad hoc dictionaries or permissive parsing. Add or update model validators when fields, enums, aliases, or constraints change.
+- Keep schema validation distinct from semantic factuality validation: a valid Pydantic response can still contain unsupported claims.
+
+### Skills and Framework Guidance
+Read the relevant repository skill before changing code that depends on its subject. Skill files are under `.agents/skills/`.
+
+| Work area | Read first |
+| --- | --- |
+| Python environment, dependency and ecosystem choices | `ecosystem-primer/SKILL.md`; follow the Python standards in this document and the Python reference in `langgraph-fundamentals/references/python.md` when relevant |
+| LangChain APIs, runnables, prompts, and structured output | `langchain-fundamentals/SKILL.md` |
+| LangChain package selection or dependency changes | `langchain-dependencies/SKILL.md` |
+| LangChain middleware | `langchain-middleware/SKILL.md` |
+| Retrieval-augmented generation | `langchain-rag/SKILL.md` |
+| LangGraph graph/state design | `langgraph-fundamentals/SKILL.md` and its Python reference |
+| LangGraph persistence/checkpointing | `langgraph-persistence/SKILL.md` |
+| LangGraph routing and decision models | `langgraph-decision-models/SKILL.md` |
+| LangGraph human approval/interruption flows | `langgraph-human-in-the-loop/SKILL.md` |
+| LangGraph CLI and local server workflows | `langgraph-cli/SKILL.md` |
+
+There is no standalone Python-only skill in the current repository skill set; do not invent a path for one. Check whether a referenced skill exists before relying on it. The `eval-engineering` skill is for constructing and auditing agent tasks with the Harbor harness; it is not the default workflow for CareerOS unit tests, semantic regression evaluations, or `cv-bench` model comparisons.
 
 ### Type Annotations & Static Checking
 - **Strict Typing**: All function parameters, return values, and module-level variables must include complete type annotations.
@@ -250,17 +270,17 @@ All contributions in `src/` must strictly observe these engineering rules:
 ### Error Handling & LLM Interfacing
 - Wrap external LLM calls and network operations in explicit try/except blocks with descriptive custom exceptions.
 - Always coerce LLM response content to `str` before downstream consumption (e.g. `str(response.content)`).
-- Implement explicit, user-configured fallback models where defined in `config.yaml`.
+- Use a fallback model only when that fallback is explicitly configured for the step and failure class. Validate its result against the same typed contract and evidence checks as the primary result.
 
 ### Configuration & Fail-Fast Mandate
-- **No Silent Fallbacks in Processing**: Never catch an error, pipeline failure, or schema-validation exception and silently substitute heuristic guesses, mock data, uncompressed text, or dummy defaults to simulate successful completion. At this early stage, fail immediately and raise the underlying error with descriptive context so problems are surfaced and diagnosed rather than masked by phantom success.
+- **No Silent Fallbacks in Processing**: Never catch an error, pipeline failure, or schema-validation exception and silently substitute heuristic guesses, mock data, uncompressed text, or dummy defaults to simulate successful completion. Surface the failure with descriptive context. An explicitly configured fallback is permitted only under the rule above and must be observable.
 - **Strictly Config-Driven**: All model selections, step bindings, and operational paths must be resolved from `config.yaml` or explicit CLI flags. Never embed hardcoded fallback model names (e.g. `qwen2.5:7b`, `gpt-4o`, `gemma`) in Python source code.
 - **Fail-Fast Principles**:
   - **No Silent Fallbacks**: Pipeline steps must raise exceptions on failures (missing step definitions, invalid LLM outputs, schema mismatches) rather than falling back to unvalidated heuristics.
   - **Missing Configuration File**: If `config.yaml` does not exist, immediately raise `FileNotFoundError` with clear setup instructions. Never return a phantom internal dummy configuration.
   - **Missing Step Binding**: If a pipeline step is invoked but absent in `config.yaml` under `STEPS`, immediately raise `KeyError`. Never silently fall back to an arbitrary default provider (e.g. Ollama).
   - **Missing Model Name**: If a step or provider does not specify `MODEL_NAME`, immediately raise `ValueError`.
-  - **Secret Isolation**: Never place filesystem paths in `.env`. The `.env` file is strictly reserved for API credentials and secrets. Operational directories belong in `config.yaml` under `PATHS`.
+  - **Secret Isolation**: Never place filesystem paths in `.env`. The `.env` file is strictly reserved for API credentials and secrets. Operational directories belong in `config.yaml` under `PATHS` or supported CLI options.
 
 ### Security & Path Validation (pythonsecurity:S8707)
 - **Path Traversal Prevention**: To eliminate directory traversal vulnerabilities, all filesystem reads and writes must pass through `validate_path()` in [src/utils.py](src/utils.py). Never read or write paths provided by CLI parameters or LLM outputs without canonicalization and sanitization.
@@ -308,8 +328,18 @@ Keep cognitive complexity **strictly below 15** per function/method:
 - **Mandatory `monkeypatch` for Environment & Global State (`python:S6796`)**: Always use the `monkeypatch: pytest.MonkeyPatch` fixture (`monkeypatch.setenv()`, `monkeypatch.delenv(..., raising=False)`, `monkeypatch.setattr()`) when modifying environment variables or global state in tests. Never mutate `os.environ` directly (`os.environ[...] = ...` or `del os.environ[...]`).
 - **Use `tmp_path` for Temporary Files**: Always use pytest's `tmp_path: Path` fixture for temporary directories and files rather than manual `tempfile.mkdtemp()` / `shutil.rmtree()` boilerplate.
 
+### Offline Tests, Semantic Regressions, and Benchmarks
+- **Offline tests** are deterministic, credential-free, and must not require network access. They are the default required unit/contract suite and run with `uv run pytest`; the configured default excludes the `ollama` and `live_llm` markers. Keep synthetic fixture checks offline even when they exercise evaluation data.
+- **Live integration tests** (`ollama`, `live_llm`) are opt-in and must never be added to the default suite. Run them only when their service, credentials, and authorization are available.
+- **Semantic regression evaluations** are a separate, optional, model-backed suite. They evaluate a pinned model/provider deployment, generation config, prompts, evaluator/judge version, and frozen scenario/wiki set against a recorded baseline. They are intended to detect quality regressions after relevant changes; they are not comparisons between candidate model configurations.
+- Semantic regression cases should include clean and adversarial inputs, explicit expected evidence, and prohibited claims. Use deterministic code for schema, evidence-ID, source, and prohibited-claim checks. Use semantic judging only for entailment or other interpretation that code cannot reliably decide; record judge rationale and evidence, and do not treat an LLM judge as ground truth.
+- Account for model variance: retain per-scenario results, compare against a known baseline, repeat runs where variance could change the decision, and require human review of regressions. Do not invent pass thresholds before recording and reviewing a baseline.
+- Mark model-backed semantic tests (for example `semantic_regression`) and exclude that marker from pytest's default selection when such tests are introduced. Provide a separate explicit command and report when it was not run. Never invoke a paid or network-backed semantic evaluation implicitly.
+- **Benchmarks are separate from regressions.** `cv-bench` compares candidate model/config setups on common scenarios and reports quality measures alongside latency/cost and optional pairwise judging. Benchmark results inform a user-selected production configuration; they must not rewrite production config or become the regression baseline automatically.
+- The semantic regression suite is not yet implemented. Do not imply that offline tests prove semantic entailment, factuality, or adversarial robustness.
+
 ### Codebase Search & Discovery (Codebase-Memory MCP First)
-- **Mandatory MCP Indexing & Persistence**: The repository must be indexed as a standalone project with local persistence (`.codebase-memory/graph.db.zst`) using `codebase-memory-mcp` (`C-Users-bvrabete-source-personal-career-os`), with no cross-repository links.
+- **MCP Indexing**: Use the repository identifier `cv-generator-engine` for codebase-memory. When creating or refreshing the project index, pass `name="cv-generator-engine"` explicitly so the identifier is not derived from a user's absolute checkout path. Discover the repository root from the current workspace; never put machine-specific paths in project instructions. Do not create cross-repository links unless explicitly needed.
 - **Strict Prohibition on Unfiltered Global File Searches**: Never execute unfiltered global searches (`find .`, `grep -r`, glob across root) that scan and pull noisy build artifacts, virtual environments (`.venv`), or cache directories (`.mypy_cache`, `.ruff_cache`, `__pycache__`) into context. This wastes context tokens and degrades agent reasoning.
 - **Priority Order**:
   1. `search_graph` — find functions, classes, routes, or variables by name pattern.
@@ -342,7 +372,7 @@ Before concluding any feature, refactor, or bug fix, the agent **MUST** execute 
    Must produce zero type errors and zero untyped definitions.
 3. **Linting & Code Cleanliness**:
    ```bash
-   uv run ruff check src tests
+   uv run ruff check src tests evals
    ```
    Must pass with zero lint errors or warnings.
 4. **Complexity & Security Validation**:
@@ -351,4 +381,4 @@ Before concluding any feature, refactor, or bug fix, the agent **MUST** execute 
 5. **Changelog, ADR & Documentation Maintenance (Mandatory for Every Change)**:
    - Update `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format (`Added`, `Changed`, `Fixed`, `Removed`) for every feature, refactor, or bug fix.
    - Review and update `README.md` whenever CLI flags, folder layouts, pipeline architecture, or configuration options change.
-   - Record requirement-level or architectural decisions as numbered ADRs in `docs/adr/` (updating `docs/adr/README.md`) and sync the project ADR in `codebase-memory-mcp` (`manage_adr`).
+   - Record requirement-level or architectural decisions as numbered ADRs in `docs/adr/` (updating `docs/adr/README.md`) and sync the project ADR in `codebase-memory-mcp` (`manage_adr`). Routine implementation changes do not need an ADR.
