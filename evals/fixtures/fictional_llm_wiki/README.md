@@ -9,12 +9,12 @@ This is a small, frozen LLM-Wiki snapshot for deterministic tests and future off
 - `evals/datasets/fictional_profile_cases.json` describes a clean platform-reliability job and an adversarial job-description variant.
 - `evals/fixtures/fictional_llm_wiki/adversarial/` contains separate untrusted-input samples. These are not part of the clean baseline wiki.
 
-The first tests cover page parsing, source-file retention, stable evidence identifiers, and the current role-bullet provenance gate. They do **not** establish semantic entailment, retrieval recall, injection resistance, or provenance for non-bullet CV fields.
+The deterministic checks cover page parsing, source-file retention, stable evidence identifiers, the role-bullet provenance gate, and recall of manually labeled relevant experience claims by the current keyword/token support mapper. The relevance labels are scoped to this fixed job description. They do **not** establish semantic entailment, general retrieval recall, distractor precision, injection resistance, or provenance for non-bullet CV fields.
 
 ## Planned evaluation steps
 
 1. Ingestion: test exact fact retention, source attribution, ambiguity handling, and instruction-like text treated as data.
-2. Retrieval: compare selected evidence to scenario-level expected evidence and measure relevant-fact recall plus distractor selection.
+2. Retrieval: evaluate end-to-end selected evidence against scenario-level labels, including relevant-fact recall and distractor selection. Current checks only evaluate support mapping, not the full retrieval and selection path.
 3. Drafting: test claim support and prohibited-claim absence, including direct and indirect prompt injection.
 4. Compression: test claim preservation, explicit omission reasons, and unchanged evidence links.
 5. Validation: expand checks from role bullets to all factual CV fields and test conflicts and dates.
