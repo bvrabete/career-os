@@ -52,7 +52,16 @@ class TestZeroTokenPipelineContracts:
     def setup_method(self) -> None:
         self.temp_dir = Path(tempfile.mkdtemp())
         self.wiki_root = self.temp_dir / "wiki"
-        for subdir in ["experiences", "entities", "case-studies", "projects", "patents", "notes", "voice", "cover-letters"]:
+        for subdir in [
+            "experiences",
+            "entities",
+            "case-studies",
+            "projects",
+            "patents",
+            "notes",
+            "voice",
+            "cover-letters",
+        ]:
             (self.wiki_root / subdir).mkdir(parents=True, exist_ok=True)
 
     def teardown_method(self) -> None:
@@ -128,7 +137,7 @@ class TestZeroTokenPipelineContracts:
             "---\n"
             "type: experience\n"
             "title: Principal Cloud Architect\n"
-            "organization: \"[[acme-corp]]\"\n"
+            'organization: "[[acme-corp]]"\n'
             "---\n\n"
             "## Key Achievements\n"
             "- **Situation**: Legacy monolith. **Action**: Migrated to [[kubernetes]] microservices. **Result**: Cut latency 45%.\n"
@@ -155,7 +164,7 @@ class TestZeroTokenPipelineContracts:
         wrapped_entry = (
             "--- CAREER ENTRY: acme-architect.md | START_DATE: 2022-01-01 | "
             "(SEMANTIC RELEVANCE SCORE: 92) ---\n"
-            "---\ntitle: Principal Architect\norganization: \"[[acme-corp]]\"\n---\n"
+            '---\ntitle: Principal Architect\norganization: "[[acme-corp]]"\n---\n'
             "- Architected Kubernetes multi-cluster platform on AWS reducing FinOps costs by 40%.\n"
             "- Mentored 18 senior engineers across 4 distributed platform squads.\n"
             "--- END CAREER ENTRY ---\n"
@@ -195,8 +204,8 @@ class TestZeroTokenPipelineContracts:
         entry = (
             "--- CAREER ENTRY: acme-corp-architect.md | START_DATE: 2022-01-01 | "
             "(SEMANTIC RELEVANCE SCORE: 88) ---\n"
-            "---\ntype: experience\ntitle: Staff Architect\norganization: \"[[acme-corp]]\"\n"
-            "case_studies:\n  - \"[[cs-mesh]]\"\n---\n"
+            '---\ntype: experience\ntitle: Staff Architect\norganization: "[[acme-corp]]"\n'
+            'case_studies:\n  - "[[cs-mesh]]"\n---\n'
             "- Built cloud mesh architecture.\n"
             "--- END CAREER ENTRY ---\n"
         )
@@ -222,11 +231,11 @@ class TestZeroTokenPipelineContracts:
         assert prose_bundles[0]["slug"] == "berg-computers-senior-software-engineer"
 
     @patch("generation.nodes.get_model_for_step")
-    def test_auditor_resets_compression_count_and_drafter_strips_wikilinks(self, mock_get_model: Any) -> None:
-        """node_auditor resets compression_count to 0 on rewrite loops, and node_drafter strips [[wikilinks]]."""
-        drafter_llm = DeterministicStructuredChatModel(
-            responses=["# Jane Doe\n### Staff Architect — [[acme-corp]]\n- Built [[kubernetes]] platform."]
-        )
+    def test_hr_review_is_advisory_and_drafter_requires_structured_output(self, mock_get_model: Any) -> None:
+        """The drafter emits a typed document and a failed HR review does not loop into drafting."""
+        from schemas.cv_models import StructuredCVDocument
+
+        drafter_llm = DeterministicStructuredChatModel(responses=[StructuredCVDocument().model_dump_json()])
         auditor_llm = DeterministicStructuredChatModel(
             responses=['{"pass": false, "ats_score": {"total_score": 70}, "rewrite_checklist": ["Add metrics"]}']
         )
@@ -235,16 +244,19 @@ class TestZeroTokenPipelineContracts:
         assert "[[" not in draft_res["draft_cv"]
 
         mock_get_model.return_value = auditor_llm
-        audit_cmd = node_auditor({
-            "job_description": "JD",
-            "draft_cv": draft_res["draft_cv"],
-            "iteration_count": 0,
-            "compression_count": 2,
-            "skill_bridging_map": {"AWS": "GCP"},
-            "all_candidate_skills": ["Python", "Kubernetes"],
-        })
-        assert audit_cmd.goto == "drafter"
-        assert audit_cmd.update["compression_count"] == 0
+        audit_cmd = node_auditor(
+            {
+                "job_description": "JD",
+                "draft_cv": draft_res["draft_cv"],
+                "iteration_count": 0,
+                "compression_count": 2,
+                "skill_bridging_map": {"AWS": "GCP"},
+                "all_candidate_skills": ["Python", "Kubernetes"],
+            }
+        )
+        assert audit_cmd["hr_review_status"] == "review_required"
+        assert "Add metrics" in audit_cmd["hr_review_critique"]
+        assert "compression_count" not in audit_cmd
 
     def test_kb_cleanup_normalize_frontmatter_and_extract_voice(self) -> None:
         """normalize_wiki_frontmatter quotes unquoted wikilinks and creates missing company entity files."""

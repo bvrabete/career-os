@@ -12,3 +12,4 @@ This directory contains the numbered Architecture Decision Records (ADRs) docume
 | [0006](0006-cv-quality-gates-auditor-calibration-and-stream-framing.md) | CV Quality Gates, Auditor Score Calibration & Career-Stream Framing | Accepted | 2026-11-30 |
 | [0007](0007-zero-hardcoding-prompt-hygiene-and-wiki-schema-sync.md) | Zero-Hardcoding Prompt Hygiene, Canonical Enum Parity & Vault Schema Synchronization | Accepted | 2026-11-30 |
 | [0008](0008-strategy-driven-earlier-career-policy.md) | Strategy-Driven Earlier Career Policy & Deterministic Banned-Cliche Audit Gate | Accepted | 2026-12-01 |
+| [0009](0009-evidence-referenced-cv-claims-and-advisory-hr-review.md) | Evidence-Referenced Role Claims, Auditable Compression & Advisory HR Review | Accepted | 2026-12-14 |

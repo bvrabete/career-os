@@ -5,7 +5,7 @@ CareerOS is an AI-powered engine designed to generate high-fidelity, ATS-optimiz
 ## The Core Value Proposition
 
 1. **Agentic Synthesis**: A multi-node pipeline that simulates a master executive writer and a brutally honest recruiter to tailor your experience to any job description.
-2. **Semantic Truth**: Every generated line is grounded in a canonical Knowledge Graph, ensuring 100% factual accuracy with zero hallucination.
+2. **Source-Grounded Drafting**: CV generation draws candidate facts from the canonical wiki and validates evidence references for role achievement bullets. The check is field-scoped; confidence in other factual fields depends on ongoing validation and evaluation work.
 3. **Regional Intelligence**: Dynamic strategies that automatically adjust tone, section order, and formatting for target markets (e.g., EU, USA, UK).
 
 ## System Architecture
@@ -70,15 +70,15 @@ graph TD
         direction TB
         JD["Job Description"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
         Analyzer --> Retriever["RETRIEVAL<br>(Rank experiences, resolve timeline overlaps,<br>retrieve few-shots, build skill-bridge map)"]
-        
-        Retriever --> Drafter["DRAFTING<br>(Synthesize StructuredCVDocument JSON)"]
+        Retriever --> RequirementMapper["REQUIREMENT MAPPING<br>(Normalize JD criteria and candidate evidence)"]
+        RequirementMapper --> EvidenceSelector["EVIDENCE SELECTION<br>(Rank source-backed claims and coverage)"]
+        EvidenceSelector --> Drafter["DRAFTING<br>(Synthesize StructuredCVDocument JSON with evidence IDs)"]
         Drafter --> Refiner["REFINER & COMPRESSOR<br>(Enforce page budget on structured CV)"]
-        Refiner --> Auditor["AUDIT<br>(Structured ATS Scorecard & Recruiter Check)"]
-        
-        Auditor -->|Feedback| Drafter
+        Refiner --> EvidenceCheck["EVIDENCE VALIDATION<br>(Selected role-bullet source references)"]
+        EvidenceCheck --> Auditor["HR / ATS REVIEW<br>(Advisory critique)"]
         
         FinalCV["Deterministic ATS Formatter<br>(Markdown + context.json)"]
-        Auditor -->|PASS| FinalCV
+        Auditor --> FinalCV
         
         PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
         Word["Word Compilation<br>(markdown-it-py AST + python-docx)"]
@@ -109,7 +109,7 @@ To maintain structural integrity and high ingestion speeds, `kb-ingest` employs:
 To ensure a perfectly structured, compact, and compliant CV, the generation pipeline utilizes:
 
 * **Industry-Universal 4-Axis HR Job Architecture**: Classifies any job description (tech or non-tech) into strongly-typed Mercer/WTW/Radford/ESCO dimensions (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) and matches them dynamically against `<LLM_WIKI_DIR>/wiki/strategies/` frontmatter.
-* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: Intermediate nodes (`Analyzer`, `Retriever`, `Drafter`, `Compressor`, `Auditor`) exchange strongly-typed Pydantic v2 models (`StructuredCVDocument`, `AuditOutput`), while a pure-Python renderer formats the final Workday-compliant, 7-bit ASCII Markdown, Word (`.docx` via `markdown-it-py` CommonMark AST + semantic `Heading 1`–`Heading 4`), and PDF documents (2-line separated role headers `### Job Title` + `**Company** | Location | MMM YYYY - MMM YYYY`, categorized skills bullets with zero Markdown tables, dedicated `## Languages` section, and clickable `mailto:`/`https://` hyperlinks). See [Architecture Decision Records](docs/adr/README.md) for full design rationale.
+* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: The drafter and compressor exchange `StructuredCVDocument`; rendering happens after the structured pipeline. Role achievement bullets carry stable evidence IDs derived from their wiki page and text. A deterministic validator blocks export if a role bullet references an unknown ID or its selected wiki record lacks a source file. The current validator covers experience and earlier-career achievement bullets; summary, skills, credentials, and contact-field claim provenance remain future work. The separate HR/ATS review is advisory and does not rewrite the CV. See [Architecture Decision Records](docs/adr/README.md) for the design rationale.
 * **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Under `strict_single_timeline` (enterprise/corporate targets), automatically demotes concurrent side-ventures overlapping recent permanent roles, clamps gap-bridging ventures to non-overlapping windows, suppresses subsumed low-relevance short contracts, and protects multi-year high-relevance corporate tenures from 1-line compression.
 * **Dynamic 10-Year Boundary Calculation**: Old roles are dynamically determined based on `current_year - 10` (e.g., 2016 or earlier when running in 2026), replacing any hardcoded year limits.
 * **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., multi-role tenures at the same employer) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
@@ -209,7 +209,7 @@ If you want to write a clean Markdown CV to a specific file outside of your LLM-
 uv run cv-gen --jd job-descriptions/target_jd.txt --out outputs/My_Tailored_CV.md --wiki-dir /path/to/my-external-wiki --generate-pdf --generate-docx --template executive
 ```
 
-*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking, and a context JSON file is saved adjacent to the custom output for debugging).*
+*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking. Context, selection manifest, and the complete advisory HR/ATS critique are saved beside the output as JSON/Markdown artifacts. The critique file uses the `<cv-name>_hr_review.md` suffix.)*
 
 ### 5. Advanced CLI Strategy, PDF & Word Compilation
 
@@ -217,7 +217,7 @@ The generation pipeline supports direct override of region strategy selection, t
 
 * `--strategy <slug>`: Force-bypasses the analyzer LLM's target region inference and enforces the specified regional strategy (e.g. `ireland`, `emea`, `nl_modern`).
 * `--template <theme>`: Selects the visual layout theme (`base`, `executive`, `compact`, or a custom `.css` file path). Applies to both PDF and Word (`.docx`) output.
-* `--interactive`: Interactively prompts the user in the terminal if the auditor flags quality or density recommendations.
+* `--interactive`: Deprecated. HR/ATS findings are saved as advisory critique; they no longer pause generation or loop back to drafting.
 * `--generate-pdf`: Compiles a beautifully styled PDF directly from the final tailored markdown using the designated stylesheet via WeasyPrint.
 * `--generate-docx`: Compiles a Workday/ATS-compliant Word document (`.docx`) from the final tailored markdown using `markdown-it-py` (CommonMark AST) + `python-docx` with semantic Word `Heading 1`–`Heading 4` styles and strict 7-bit ASCII sanitization (100% OS-independent, requiring zero external system binaries).
 
@@ -401,6 +401,14 @@ You can run the unit test suite locally using `uv`:
 uv run pytest
 ```
 
+The separate synthetic pipeline evaluation fixture lives in `evals/fixtures/fictional_llm_wiki/`; it contains only invented career data. Run its deterministic checks with:
+
+```bash
+uv run pytest evals/tests/test_fictional_profile_eval.py
+```
+
+The current checks cover source parsing, stable evidence references, and role-bullet provenance. The fixture also records baseline and adversarial scenarios for later retrieval, drafting, compression, and broader factuality evaluations; those scenarios are not evidence that the current pipeline resists prompt injection.
+
 ### GitHub Actions CI Pipeline
 
 A GitHub Actions CI workflow is configured in `.github/workflows/test.yml`. It runs automatically on every `push` and `pull_request` to the `main` or `master` branches, performing the following steps:
@@ -493,7 +501,8 @@ When you compile a CV with PDF generation enabled (`--generate-pdf`), the engine
   * *Nested Grouped Compression:* Compresses merged historical experiences using a specialized LLM node and a prompt designed for tight nesting, rendering a clean, multi-role indented timeline with single-line impact statements.
 * **Drafter:** A high-fidelity executive writer that applies acronym expansion, aggressive quantification, and regional profile tailoring.
 * **Refiner:** Validates document density and page limits, checking length constraints and adjusting formatting if necessary to guarantee professional layout presentation.
-* **Auditor:** Acts as a **Brutally Honest Senior Recruiter**, hunting for weak metrics, "fluff," or style violations, feeding constructive adjustments back into the pipeline.
+* **Evidence Validator:** Checks that every experience and earlier-career achievement bullet cites selected evidence IDs backed by a wiki reference and raw source file. Export fails on a missing or invalid citation.
+* **HR/ATS Reviewer:** Acts as a **Brutally Honest Senior Recruiter**, evaluating positioning, JD fit, and style. The full critique is advisory, stored in the dossier, and written to `<cv-name>_hr_review.md` beside the CV.
 
 ---
 

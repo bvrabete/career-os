@@ -8,10 +8,25 @@ from utils import extract_wikilink_list, extract_wikilink_slug
 
 DATE_ISO_PATTERN = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$|^Present$", re.IGNORECASE)
 VALID_SKILL_CATEGORIES = (
-    "Language-Code", "Language", "Framework", "Infrastructure", "Leadership",
-    "Spoken-Language", "Architecture", "Cloud", "Data",
-    "Domain-Expertise", "Methodology", "Certification", "Tool-System",
-    "Governance-Compliance", "Operations", "Finance", "Clinical", "Legal", "General",
+    "Language-Code",
+    "Language",
+    "Framework",
+    "Infrastructure",
+    "Leadership",
+    "Spoken-Language",
+    "Architecture",
+    "Cloud",
+    "Data",
+    "Domain-Expertise",
+    "Methodology",
+    "Certification",
+    "Tool-System",
+    "Governance-Compliance",
+    "Operations",
+    "Finance",
+    "Clinical",
+    "Legal",
+    "General",
 )
 VALID_EMPLOYMENT_TYPES = ("Permanent", "Contract", "Startup / Co-Founder", "Advisory")
 
@@ -104,6 +119,7 @@ class DateSpan(BaseModel):
 
 class ExperienceScope(BaseModel):
     """Structured executive scope metadata for an experience role."""
+
     model_config = ConfigDict(populate_by_name=True, extra="allow")
     team_size: str = ""
     budget: str = ""
@@ -113,6 +129,7 @@ class ExperienceScope(BaseModel):
 
 class ExperienceFrontmatter(BaseModel):
     """Pydantic v2 schema for wiki/experiences/*.md frontmatter."""
+
     model_config = ConfigDict(populate_by_name=True, extra="allow")
     type: Literal["experience"] = "experience"
     title: str = Field(min_length=1)
@@ -135,6 +152,7 @@ class ExperienceFrontmatter(BaseModel):
 
 class EducationFrontmatter(BaseModel):
     """Pydantic v2 schema for wiki/education/*.md frontmatter."""
+
     model_config = ConfigDict(populate_by_name=True, extra="allow")
     type: Literal["education"] = "education"
     title: str = Field(min_length=1)
@@ -150,6 +168,7 @@ class EducationFrontmatter(BaseModel):
 
 class SkillFrontmatter(BaseModel):
     """Pydantic v2 schema for wiki/skills/*.md frontmatter."""
+
     model_config = ConfigDict(populate_by_name=True, extra="allow")
     type: Literal["skill"] = "skill"
     title: str = Field(min_length=1)
@@ -191,7 +210,9 @@ class ProjectFrontmatter(BaseModel):
 
     type: Literal["project"] = "project"
     title: str = Field(min_length=1)
-    project_nature: Literal["open_source", "side_project", "research_prototype", "enterprise_initiative"] = "open_source"
+    project_nature: Literal["open_source", "side_project", "research_prototype", "enterprise_initiative"] = (
+        "open_source"
+    )
     status: str = "completed"
     repo_url: str = ""
     demo_url: str = ""
@@ -228,7 +249,9 @@ class PatentFrontmatter(BaseModel):
     related_experience: OptionalWikiLinkSlug = Field(
         default="", validation_alias=AliasChoices("related_experience", "tenure")
     )
-    grant_date: ValidatedDateStr = Field(default="", validation_alias=AliasChoices("grant_date", "date_granted", "filing_date"))
+    grant_date: ValidatedDateStr = Field(
+        default="", validation_alias=AliasChoices("grant_date", "date_granted", "filing_date")
+    )
     link: str = ""
     skills: CoercedStrList = Field(default_factory=list)
     sources: CoercedStrList = Field(default_factory=list)
@@ -282,7 +305,9 @@ class NoteFrontmatter(BaseModel):
 
     type: Literal["note"] = "note"
     title: str = Field(min_length=1)
-    related: WikiLinkSlugList = Field(default_factory=list, validation_alias=AliasChoices("related", "related_experiences"))
+    related: WikiLinkSlugList = Field(
+        default_factory=list, validation_alias=AliasChoices("related", "related_experiences")
+    )
     perspective: CoercedStrList | str = "Third-Party"
     tags: CoercedStrList = Field(default_factory=list)
     sources: CoercedStrList = Field(default_factory=list)
@@ -415,39 +440,6 @@ class RoleEvidenceBundle(BaseModel):
     linked_projects: list[str] = Field(default_factory=list)
     linked_patents: list[str] = Field(default_factory=list)
     linked_notes: list[str] = Field(default_factory=list)
-
-
-class SynthesizedBullet(BaseModel):
-    """A single synthesized, JD-aligned STAR achievement bullet produced by the Long-Form Evidence Synthesizer."""
-
-    text: str
-    covered_requirement_ids: list[str] = Field(default_factory=list)
-    source_refs: list[str] = Field(default_factory=list)
-
-
-class SynthesizedRole(BaseModel):
-    """A role's synthesized executive scope and JD-aligned achievement bullets in the Master Matching Draft."""
-
-    role_slug: str
-    title: str
-    organization: str
-    location: str = ""
-    dates_display: str = ""
-    employment_type: str = "Permanent"
-    is_old_role: bool = False
-    scope_summary: str = ""
-    technologies: list[str] = Field(default_factory=list)
-    bullets: list[SynthesizedBullet] = Field(default_factory=list)
-
-
-class TailoredLongDraft(BaseModel):
-    """Stage 3 Master Matching Draft containing all synthesized, requirement-mapped role evidence before page sculpting."""
-
-    hiring_thesis: str = ""
-    executive_summary_draft: str = ""
-    synthesized_roles: list[SynthesizedRole] = Field(default_factory=list)
-    standalone_projects: list[str] = Field(default_factory=list)
-    standalone_patents_publications: list[str] = Field(default_factory=list)
 
 
 class DimensionScore(BaseModel):

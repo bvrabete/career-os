@@ -1,4 +1,5 @@
 """Unit tests for the CV generation and ingestion graph architectures."""
+
 from unittest.mock import patch, MagicMock
 
 from generation.graph import build_graph
@@ -14,32 +15,28 @@ class TestGraphArchitectures:
     def test_cv_refiner_guard_routing_overflow(self):
         """Test node_refiner routes to compressor when overflow feedback exists and cycles < 2."""
         state = CVPipelineState(
-            draft_cv="word " * 2000, # forces overflow
+            draft_cv="word " * 2000,  # forces overflow
             compression_count=0,
-            strategy_metadata=RegionalStrategy(max_pages=1)
+            strategy_metadata=RegionalStrategy(max_pages=1),
         )
         command = node_refiner(state)
         assert command.goto == "compressor"
 
     def test_cv_refiner_guard_routing_max_cycles(self):
-        """Test node_refiner forces to auditor after 2 compression passes."""
+        """Test node_refiner validates provenance after the configured compression passes."""
         state = CVPipelineState(
-            draft_cv="word " * 2000,
-            compression_count=2,
-            strategy_metadata=RegionalStrategy(max_pages=1)
+            draft_cv="word " * 2000, compression_count=2, strategy_metadata=RegionalStrategy(max_pages=1)
         )
         command = node_refiner(state)
-        assert command.goto == "auditor"
+        assert command.goto == "evidence_validator"
 
     def test_cv_refiner_guard_routing_within_budget(self):
-        """Test node_refiner proceeds directly to auditor when within budget."""
+        """Test node_refiner routes a within-budget draft to provenance validation."""
         state = CVPipelineState(
-            draft_cv="word " * 100,
-            compression_count=0,
-            strategy_metadata=RegionalStrategy(max_pages=1)
+            draft_cv="word " * 100, compression_count=0, strategy_metadata=RegionalStrategy(max_pages=1)
         )
         command = node_refiner(state)
-        assert command.goto == "auditor"
+        assert command.goto == "evidence_validator"
 
     def test_build_cv_graph(self):
         """Test compile of build_graph."""
@@ -49,6 +46,7 @@ class TestGraphArchitectures:
         assert "compressor" in graph.nodes
         assert "refiner" in graph.nodes
         assert "auditor" in graph.nodes
+        assert "evidence_validator" in graph.nodes
         assert "retriever" in graph.nodes
         assert "drafter" in graph.nodes
         assert "refiner" in graph.nodes
