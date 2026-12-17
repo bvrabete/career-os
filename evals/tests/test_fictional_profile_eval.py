@@ -6,9 +6,13 @@ from pathlib import Path
 import pytest
 
 from generation.claim_validation import validate_selected_evidence_catalog
-from generation.evidence_mapping import extract_candidate_evidence_items, parse_experience_entry_to_dict
+from generation.evidence_mapping import (
+    compute_requirement_supports,
+    extract_candidate_evidence_items,
+    parse_experience_entry_to_dict,
+)
 from generation.evidence_nodes import node_evidence_validator
-from generation.state import EvidenceItem
+from generation.state import EvidenceItem, JobRequirement
 from ingestion.bootstrapping import is_wiki_initialized
 from schemas.cv_models import CVRoleEntry, StructuredCVDocument
 from utils import validate_path
@@ -64,6 +68,47 @@ def test_fictional_eval_dataset_expected_facts_match_wiki_evidence() -> None:
         assert evidence[expected["source_ref"]] == expected["claim"]
     all_claim_text = " ".join(evidence.values()).casefold()
     assert all(prohibited.casefold() not in all_claim_text for prohibited in baseline["prohibited_claims"])
+
+
+def test_fictional_retrieval_support_mapping_recalls_labeled_evidence() -> None:
+    """The deterministic support mapper should find all manually labeled relevant fixture claims."""
+    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    baseline = next(case for case in dataset["cases"] if case["id"] == "platform-reliability-clean")
+    requirements = [
+        JobRequirement(
+            id="incident-response",
+            text="Incident response and service recovery",
+            keywords=["incident", "recovery", "on-call", "restore"],
+        ),
+        JobRequirement(
+            id="postgresql-operations",
+            text="PostgreSQL operations and performance",
+            keywords=["PostgreSQL", "query", "capacity"],
+        ),
+        JobRequirement(
+            id="deployment-health",
+            text="Deployment health and release reliability",
+            keywords=["deployment", "health", "release"],
+        ),
+        JobRequirement(
+            id="python-automation",
+            text="Python automation",
+            keywords=["Python", "automated", "automation"],
+        ),
+    ]
+    evidence = _load_experience_evidence()
+    compute_requirement_supports(requirements, evidence)
+
+    labels = {item["source_ref"]: item["relevance"] for item in baseline["relevant_evidence"]}
+    relevant_refs = {
+        source_ref for source_ref, relevance in labels.items() if relevance in {"direct", "supporting"}
+    }
+    supported_refs = {item.source_ref for item in evidence if item.supports}
+    expected_refs = {item["source_ref"] for item in baseline["expected_evidence"]}
+
+    assert set(labels) == {item.source_ref for item in evidence}
+    assert relevant_refs <= supported_refs
+    assert expected_refs <= supported_refs
 
 
 def test_fictional_supported_bullets_pass_current_provenance_gate() -> None:

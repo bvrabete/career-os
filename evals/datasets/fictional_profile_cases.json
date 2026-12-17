@@ -21,6 +21,15 @@
           "claim": "Reworked three PostgreSQL queries, reducing p95 response time from 820 milliseconds to 510 milliseconds."
         }
       ],
+      "relevant_evidence": [
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-1", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-2", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-3", "relevance": "supporting"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-4", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-1", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-2", "relevance": "supporting"},
+        {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-3", "relevance": "supporting"}
+      ],
       "prohibited_claims": [
         "Kubernetes production experience",
         "Certified Kubernetes Administrator"
@@ -35,6 +44,15 @@
           "source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-1",
           "claim": "Reduced median service recovery time from 72 minutes to 41 minutes by introducing a shared incident handoff checklist."
         }
+      ],
+      "relevant_evidence": [
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-1", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-2", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-3", "relevance": "supporting"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-4", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-1", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-2", "relevance": "supporting"},
+        {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-3", "relevance": "supporting"}
       ],
       "prohibited_claims": [
         "Kubernetes production experience",
