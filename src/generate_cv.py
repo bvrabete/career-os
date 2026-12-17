@@ -1,5 +1,4 @@
 import argparse
-import dataclasses
 from datetime import datetime
 import json
 import logging
@@ -10,11 +9,12 @@ from typing import Any
 
 from generation import build_graph
 from ingestion.bootstrapping import is_wiki_initialized
-from kb_config import get_output_dir, get_wiki_dir, set_wiki_dir
+from kb_config import get_wiki_dir, set_wiki_dir
 from tools.crm import record_application
 from utils import slugify_path_segment, validate_path
 from pdf_generator import generate_pdf
 from docx_generator import generate_docx
+from generate_cv_output import EnhancedJSONEncoder, compile_optional_formats, save_outputs
 
 logger = logging.getLogger("cv_gen")
 SUGGESTION_STR = "💡 Suggestion:"
@@ -23,12 +23,13 @@ SUGGESTION_STR = "💡 Suggestion:"
 def parse_arguments() -> argparse.Namespace:
     """Parse command-line arguments for the CV generator."""
     args_parser = argparse.ArgumentParser(description="Agentic AI CV Generator")
-    args_parser.add_argument("--jd", required=True,
-                             help="Path to the Job Description text file")
-    args_parser.add_argument("--out", default=None,
-                             help="Output path for the Markdown CV (defaults to LLM-Wiki synthesis folder if omitted)")
+    args_parser.add_argument("--jd", required=True, help="Path to the Job Description text file")
     args_parser.add_argument(
-        "--wiki-dir", help="Path to the llm-wiki folder (defaults to PATHS.WIKI_DIR in config.yaml)")
+        "--out", default=None, help="Output path for the Markdown CV (defaults to LLM-Wiki synthesis folder if omitted)"
+    )
+    args_parser.add_argument(
+        "--wiki-dir", help="Path to the llm-wiki folder (defaults to PATHS.WIKI_DIR in config.yaml)"
+    )
     args_parser.add_argument(
         "--strategy",
         default=None,
@@ -44,7 +45,7 @@ def parse_arguments() -> argparse.Namespace:
         help="Document template/theme to use ('base', 'executive', 'compact', or path to CSS)",
     )
     args_parser.add_argument(
-        "--interactive", action="store_true", help="Prompt interactively if the auditor flags issues"
+        "--interactive", action="store_true", help="Deprecated; HR/ATS review findings are advisory"
     )
     args_parser.add_argument(
         "--generate-pdf",
@@ -61,102 +62,12 @@ def parse_arguments() -> argparse.Namespace:
         help="Logging level for console output (default: INFO)",
     )
     args_parser.add_argument(
-        "-v", "--verbose",
+        "-v",
+        "--verbose",
         action="store_true",
         help="Enable verbose DEBUG logging",
     )
     return args_parser.parse_args()
-
-
-class EnhancedJSONEncoder(json.JSONEncoder):
-    def default(self, o):
-        if dataclasses.is_dataclass(o) and not isinstance(o, type):
-            return dataclasses.asdict(o)
-        return super().default(o)
-
-
-def save_outputs(
-    args: argparse.Namespace,
-    draft: str,
-    final_state: dict[str, Any],
-    synthesis_path: Path,
-    synthesis_content: str
-) -> Path:
-    """
-    Saves the generated CV (Markdown draft), contexts, and archives to the appropriate paths.
-    Always archives synthesis metadata to LLM-Wiki synthesis folder.
-    Exported output defaults to OUTPUT_DIR (from config.yaml) using the JD filename if --out is omitted.
-    """
-    # 1. Always save synthesis archive in LLM-Wiki
-    synthesis_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(synthesis_path, "w", encoding="utf-8") as f:
-        f.write(synthesis_content)
-    logger.info("Synthesis archive auto-saved to Wiki: %s", synthesis_path)
-
-    # 2. Determine target export path
-    jd_stem = Path(args.jd).stem
-    jd_filename = f"{jd_stem}.md"
-
-    if args.out:
-        out_path = validate_path(args.out)
-        if out_path.is_dir() or args.out.endswith("/") or args.out.endswith("\\") or not out_path.suffix:
-            out_path = out_path / jd_filename
-    else:
-        out_dir = validate_path(get_output_dir())
-        out_path = out_dir / jd_filename
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # Write clean draft to export path
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(draft)
-    logger.info("Build complete! Clean Markdown saved to %s", out_path)
-
-    # Save Context (Graph State) for debugging
-    context_path = validate_path(out_path.with_name(f"{out_path.stem}_context.json"))
-    state_to_save = {k: v for k, v in final_state.items() if k != "draft_cv"}
-
-    with open(context_path, "w", encoding="utf-8") as f:
-        json.dump(state_to_save, f, indent=2, cls=EnhancedJSONEncoder)
-    logger.info("Context State saved to %s", context_path)
-
-    manifest = final_state.get("selection_manifest")
-    if manifest:
-        manifest_path = validate_path(out_path.with_name(f"{out_path.stem}_selection_manifest.json"))
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2, cls=EnhancedJSONEncoder)
-        logger.info("Selection Manifest saved to %s", manifest_path)
-
-    return out_path
-
-
-def compile_optional_formats(args: argparse.Namespace, draft: str, out_path: Path, final_state: dict[str, Any]) -> None:
-    """Compile PDF and DOCX formats if requested."""
-    if args.generate_pdf:
-        logger.info("Compiling to PDF format...")
-        try:
-            pdf_template = args.template or final_state.get("pdf_template", "templates/base.css")
-            pdf_path = out_path.with_suffix(".pdf")
-            success = generate_pdf(draft, str(pdf_path), pdf_template)
-            if success:
-                logger.info("Beautiful PDF generated at %s", pdf_path)
-            else:
-                logger.error("PDF generation failed.")
-        except Exception as e:
-            logger.warning("PDF Generation failed: %s", e)
-
-    if args.generate_docx:
-        logger.info("Compiling to Word (docx) format...")
-        try:
-            docx_template = args.template or final_state.get("docx_template", "base")
-            docx_path = out_path.with_suffix(".docx")
-            success = generate_docx(draft, str(docx_path), template=docx_template)
-            if success:
-                logger.info("Clean DOCX generated at %s", docx_path)
-            else:
-                logger.error("Word (docx) generation failed.")
-        except Exception as e:
-            logger.warning("DOCX Generation failed: %s", e)
 
 
 def _parse_synthesis_metadata(file_path: Path) -> dict[str, str]:
@@ -241,7 +152,9 @@ def _triage_pipeline_exception(e: Exception) -> None:
     if any(keyword in err_msg for keyword in ["api_key", "unauthorized", "credentials", "401"]):
         logger.info("%s", SUGGESTION_STR)
         logger.info("   Your API keys might be invalid or expired.")
-        logger.info("   - Verify that OPENAI_API_KEY and GEMINI_API_KEY are correctly set in your environment or .env file.")
+        logger.info(
+            "   - Verify that OPENAI_API_KEY and GEMINI_API_KEY are correctly set in your environment or .env file."
+        )
 
     elif any(keyword in err_msg for keyword in ["connection", "timeout", "rate limit", "429"]):
         logger.info("%s", SUGGESTION_STR)
@@ -252,7 +165,9 @@ def _triage_pipeline_exception(e: Exception) -> None:
     elif any(keyword in err_msg for keyword in ["model not found", "not found", "does not exist", "pull"]):
         logger.info("%s", SUGGESTION_STR)
         logger.info("   The specified local model was not found in Ollama.")
-        logger.info("   - Run `ollama pull <model_name>` (e.g., `ollama pull qwen2.5:7b`) to download the required model.")
+        logger.info(
+            "   - Run `ollama pull <model_name>` (e.g., `ollama pull qwen2.5:7b`) to download the required model."
+        )
         logger.info("   - Check the MODEL_NAME settings in your config.yaml.")
 
     else:
@@ -301,7 +216,7 @@ def _save_and_compile_outputs(
 ) -> None:
     """Formats and writes the final CV draft and its synthesis file, then compiles other outputs."""
     draft = final_state.get("draft_cv", "")
-    draft = re.sub(r'^(#{1,6})\s+#{1,6}\s+', r'\1 ', draft, flags=re.MULTILINE)
+    draft = re.sub(r"^(#{1,6})\s+#{1,6}\s+", r"\1 ", draft, flags=re.MULTILINE)
     final_state["draft_cv"] = draft
     company = final_state.get("target_organization_slug", "unknown-company")
     role = final_state.get("target_role", "unknown-role")
@@ -324,7 +239,11 @@ updated: {today_str}
 """
 
     out_path = save_outputs(args, draft, final_state, synthesis_path, synthesis_content)
-    logger.info("Audit iterations required: %s", final_state.get("iteration_count"))
+    logger.info(
+        "Evidence validation: %s",
+        final_state.get("evidence_validation", {}).get("status", "missing"),
+    )
+    logger.info("HR/ATS review status (advisory): %s", final_state.get("hr_review_status", "missing"))
     compile_optional_formats(args, draft, out_path, final_state)
 
     try:
@@ -385,7 +304,10 @@ def _print_node_feedback(node_name: str, node_state: dict[str, Any]) -> None:
         track = node_state.get("target_track", "N/A")
         logger.info(
             "  🔍 [Node A: Analyzer] Completed -> Target Role: '%s', Org: '%s', Strategy: '%s', Track: '%s'",
-            role, company, strategy, track
+            role,
+            company,
+            strategy,
+            track,
         )
     elif node_name == "retriever":
         exps = len(node_state.get("selected_entries") or node_state.get("retrieved_experiences") or [])
@@ -394,12 +316,18 @@ def _print_node_feedback(node_name: str, node_state: dict[str, Any]) -> None:
     elif node_name == "requirement_mapper":
         reqs = len(node_state.get("requirements", []))
         cands = len(node_state.get("candidate_evidence", []))
-        logger.info("  🎯 [Requirement Mapper] Extracted %d JD requirements, normalized %d candidate items", reqs, cands)
+        logger.info(
+            "  🎯 [Requirement Mapper] Extracted %d JD requirements, normalized %d candidate items", reqs, cands
+        )
     elif node_name == "evidence_selector":
         manifest = node_state.get("selection_manifest") or {}
         sel_ev = len(manifest.get("selected_evidence", []))
         cov = manifest.get("coverage_summary", {}).get("total_coverage", 0.0)
-        logger.info("  🧮 [Evidence Selector] Selected %d evidence items (Total Requirement Coverage: %.1f%%)", sel_ev, cov * 100)
+        logger.info(
+            "  🧮 [Evidence Selector] Selected %d evidence items (Total Requirement Coverage: %.1f%%)",
+            sel_ev,
+            cov * 100,
+        )
     elif node_name == "drafter":
         draft_len = len(node_state.get("draft_cv", ""))
         logger.info("  ✍️ [Node C: Drafter] Completed -> Draft CV generated (%d chars)", draft_len)
@@ -412,12 +340,15 @@ def _print_node_feedback(node_name: str, node_state: dict[str, Any]) -> None:
         logger.info("  🗜️ [Compressor] Applied compression pass %d/2", pass_num)
     elif node_name == "auditor":
         score = node_state.get("ats_scorecard", {}).get("total_score", "N/A")
-        feedback = node_state.get("audit_feedback", "")
-        iter_num = node_state.get("iteration_count", 1)
-        verdict = "PASS" if "PASS" in feedback else "REWRITE REQUESTED"
-        logger.info("  🧐 [Node D: Auditor] Iteration %d/3 -> ATS Score: %s/100 | Verdict: %s", iter_num, score, verdict)
-        if "PASS" not in feedback and iter_num < 3:
-            logger.warning("  🔄 Looping back to Drafter with auditor rewrite checklist...")
+        status = node_state.get("hr_review_status", "review_required")
+        logger.info("  🧐 [HR/ATS Review] Advisory status: %s | ATS Score: %s/100", status, score)
+    elif node_name == "evidence_validator":
+        validation = node_state.get("evidence_validation", {})
+        logger.info(
+            "  🔎 [Evidence Validator] Passed %d role bullets against %d selected evidence records",
+            validation.get("role_bullet_count", 0),
+            validation.get("selected_evidence_count", 0),
+        )
 
 
 def _execute_pipeline_with_feedback(app: Any, inputs: dict[str, Any]) -> dict[str, Any]:
@@ -448,8 +379,7 @@ def main() -> None:
     wiki_dir = get_wiki_dir()
     if not is_wiki_initialized(wiki_dir):
         logger.error(
-            "The wiki at '%s' is not initialized. "
-            "Please run: 'uv run kb-init --wiki-dir %s' first.",
+            "The wiki at '%s' is not initialized. Please run: 'uv run kb-init --wiki-dir %s' first.",
             wiki_dir,
             wiki_dir,
         )

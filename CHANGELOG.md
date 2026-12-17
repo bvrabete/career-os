@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- Added a privacy-safe fictional LLM-Wiki snapshot and offline evaluation cases for source parsing, stable evidence references, and the current role-bullet provenance gate. Adversarial JD/source samples define upcoming prompt-injection regression coverage.
+- Added stable evidence identifiers with wiki record/source-file references for selected experience, project, patent, case-study, and note evidence. CV role bullets now carry evidence IDs, and a validation node checks their references before the advisory HR/ATS review and export.
+- Added an auditable compression manifest for retained, combined, and omitted role bullets. Structured drafting now fails on Markdown-only output, deterministic bullet slicing is removed, and the compressor no longer silently substitutes the `REFINEMENT` model for `COMPRESSION`.
+- Persisted the full HR/ATS critique in the context dossier and as `<cv-name>_hr_review.md` beside the generated CV. The review is advisory and no longer loops back into drafting.
+
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.7.0] - 2026-11-29
@@ -24,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **CV Quality Gates, Auditor Calibration & Career-Stream Framing**: Removed hardcoded `90/100` rubber-stamp example scores from `src/prompts/cv_gen/auditor.txt`, added fail-fast placeholder rejection (`validate_no_cv_placeholders`), enforced deterministic per-role bullet caps (Role 1 max 4–6, Roles 2+ max 3–4), added career-stream persona framing in `src/prompts/cv_gen/drafter_system.txt`, stripped `case-studies/` index links and compression artifacts from evidence selection (`src/generation/evidence_mapping.py`, `src/generation/pruning.py`, `src/generation/formatting.py`), populated `TailoredLongDraft` metadata (`src/generation/selection_nodes.py`), added `cv_exclude: true` wiki project frontmatter support (`src/generation/retrieval.py`), and added `tests/test_cv_quality_gates.py`.
 
 ### Changed
+- Replaced the README's unsupported guarantee of complete factual accuracy with a scope-specific description of the current role-bullet provenance check.
 - **Safe-by-Default `kb-cleanup` CLI**: Running `uv run kb-cleanup` without an explicit action flag now prints `--help` (clearly labeling `[Zero-LLM]` vs. `[LLM]` actions) instead of silently invoking the LLM experience-body rewrite (`run_cleanup()`), which now requires explicit opt-in via `--consolidate-experiences`.
 - **Vault Folder Topology Alignment**: Standardized `<wiki_dir>/` root layout with `log.md`, `catalog.json`, `templates/`, and `applications/` (`applications.yaml` + nested company dossiers) at the vault root, keeping `<wiki_dir>/wiki/` strictly for canonical career entities.
 - **Strongly-Typed Pydantic v2 Pipeline Outputs**: Migrated all generation and ingestion LLM steps (`node_analyzer`, `_score_single_experience`, `compress_*_llm`, `generate_skill_bridging_map`, `extract_requirements_from_jd`, `node_drafter`, `node_compressor`, `node_auditor`, `node_classifier`, `_extract_*`) to validate responses against Pydantic v2 models.

@@ -1,6 +1,7 @@
 """Candidate evidence normalization and requirement support mapping for CV generation."""
 
 import logging
+from hashlib import sha256
 import re
 from typing import Any
 
@@ -58,11 +59,51 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
 
     return {
         "title": title,
+        "source_ref": _extract_experience_source_ref(entry_str),
+        "source_files": _coerce_source_files(fm.get("sources")),
         "organization": org_clean,
         "location": str(fm.get("location") or "").strip(),
         "dates_display": dates_display,
         "score": min(1.0, max(0.1, score)),
         "achievements": bullets or [strip_wikilinks(entry_str.strip())],
+    }
+
+
+def _extract_experience_source_ref(entry: str) -> str:
+    """Return the canonical wiki page slug from a retrieved career entry wrapper."""
+    match = re.search(r"CAREER ENTRY:\s*([^\s|]+)", entry)
+    if match:
+        return match.group(1).removesuffix(".md")
+    fm = _parse_yaml_frontmatter_from_text(entry)
+    return str(fm.get("id") or fm.get("slug") or "experience")
+
+
+def _coerce_source_files(raw_sources: Any) -> list[str]:
+    """Normalize page-level source paths without inventing claim-level locations."""
+    if isinstance(raw_sources, str):
+        return [raw_sources] if raw_sources.strip() else []
+    if isinstance(raw_sources, list):
+        return [str(item).strip() for item in raw_sources if str(item).strip()]
+    return []
+
+
+def parse_asset_entry_to_dict(entry: str, asset_type: str) -> dict[str, Any]:
+    """Extract a retrieved wiki asset's stable page reference and source-file list."""
+    fm = _parse_yaml_frontmatter_from_text(entry)
+    folder = {"case_study": "case-studies"}.get(asset_type, f"{asset_type}s")
+    marker = re.search(r"ENTRY:\s*([^\s|]+)", entry)
+    page_name = marker.group(1) if marker else str(fm.get("id") or fm.get("title") or asset_type)
+    body = re.sub(r"^--- [A-Z ]+ ENTRY:.*?---\n", "", entry, flags=re.DOTALL)
+    body = re.sub(r"--- END [A-Z ]+ ENTRY ---\s*$", "", body, flags=re.DOTALL)
+    body = re.sub(r"^---\n.*?\n---\s*", "", body, flags=re.DOTALL).strip()
+    return {
+        "title": str(fm.get("title") or page_name.removesuffix(".md")),
+        "description": body,
+        "summary": body,
+        "abstract": body,
+        "text": body,
+        "source_ref": f"wiki/{folder}/{page_name}",
+        "sources": _coerce_source_files(fm.get("sources")),
     }
 
 
@@ -90,8 +131,13 @@ def extract_requirements_from_jd(jd: str, target_persona: str = "") -> list[JobR
                 continue
             category = str(r.get("category", "core_technical"))
             if category not in [
-                "core_technical", "system_architecture", "leadership_management",
-                "domain_specialization", "delivery_methodology", "business_impact", "cultural_soft_skill"
+                "core_technical",
+                "system_architecture",
+                "leadership_management",
+                "domain_specialization",
+                "delivery_methodology",
+                "business_impact",
+                "cultural_soft_skill",
             ]:
                 category = "core_technical"
 
@@ -107,15 +153,17 @@ def extract_requirements_from_jd(jd: str, target_persona: str = "") -> list[JobR
             keywords = [str(k) for k in r.get("keywords", []) if k]
             source_text = str(r.get("source_text", ""))
 
-            requirements.append(JobRequirement(
-                id=req_id,
-                text=text,
-                category=category,  # type: ignore[arg-type]
-                priority=priority,  # type: ignore[arg-type]
-                weight=max(0.1, min(2.0, weight)),
-                keywords=keywords,
-                source_text=source_text,
-            ))
+            requirements.append(
+                JobRequirement(
+                    id=req_id,
+                    text=text,
+                    category=category,  # type: ignore[arg-type]
+                    priority=priority,  # type: ignore[arg-type]
+                    weight=max(0.1, min(2.0, weight)),
+                    keywords=keywords,
+                    source_text=source_text,
+                )
+            )
         if requirements:
             return requirements
     except (KeyError, FileNotFoundError):
@@ -135,15 +183,17 @@ def _fallback_extract_requirements(jd: str) -> list[JobRequirement]:
         words = re.findall(r"\b[A-Za-z0-9+#.-]{3,}\b", line)
         priority = "essential" if idx <= 4 else ("important" if idx <= 8 else "supporting")
         weight = 1.5 if priority == "essential" else (1.0 if priority == "important" else 0.7)
-        requirements.append(JobRequirement(
-            id=f"req-{idx}",
-            text=line[:150],
-            category="core_technical",
-            priority=priority,  # type: ignore[arg-type]
-            weight=weight,
-            keywords=words[:6],
-            source_text=line[:100],
-        ))
+        requirements.append(
+            JobRequirement(
+                id=f"req-{idx}",
+                text=line[:150],
+                category="core_technical",
+                priority=priority,  # type: ignore[arg-type]
+                weight=weight,
+                keywords=words[:6],
+                source_text=line[:100],
+            )
+        )
     return requirements
 
 
@@ -169,19 +219,23 @@ def extract_candidate_evidence_items(
                 bullet_str = str(bullet).strip("- *• \t")
                 if len(bullet_str) < 10:
                     continue
-                item_id = f"exp_{exp_idx}_b_{b_idx}"
+                role_source = str(exp.get("source_ref") or exp.get("title") or "experience")
+                item_id = _stable_evidence_id("experience", role_source, bullet_str)
                 impact = _assess_impact_metrics(bullet_str)
                 words = len(bullet_str.split())
-                evidence_items.append(EvidenceItem(
-                    id=item_id,
-                    source_ref=f"experiences[{exp_idx}]:bullet[{b_idx}]",
-                    source_type="experience",
-                    role_or_project=role_title,
-                    text=bullet_str,
-                    existing_role_score=role_score,
-                    impact_assessment=impact,
-                    estimated_words=words,
-                ))
+                evidence_items.append(
+                    EvidenceItem(
+                        id=item_id,
+                        source_ref=f"wiki/experiences/{role_source}#achievement-{b_idx + 1}",
+                        source_files=[str(source) for source in exp.get("source_files", [])],
+                        source_type="experience",
+                        role_or_project=role_title,
+                        text=bullet_str,
+                        existing_role_score=role_score,
+                        impact_assessment=impact,
+                        estimated_words=words,
+                    )
+                )
 
     if projects_raw:
         for p_idx, proj in enumerate(projects_raw):
@@ -189,16 +243,19 @@ def extract_candidate_evidence_items(
             desc = str(proj.get("description") or proj.get("summary") or "").strip()
             score = float(proj.get("score") or 0.5)
             if len(desc) >= 10:
-                evidence_items.append(EvidenceItem(
-                    id=f"proj_{p_idx}",
-                    source_ref=f"projects[{p_idx}]",
-                    source_type="project",
-                    role_or_project=title,
-                    text=desc,
-                    existing_role_score=score,
-                    impact_assessment=_assess_impact_metrics(desc),
-                    estimated_words=len(desc.split()),
-                ))
+                evidence_items.append(
+                    EvidenceItem(
+                        id=_stable_evidence_id("project", title, desc),
+                        source_ref=str(proj.get("source_ref") or f"project:{title}#description"),
+                        source_files=_coerce_source_files(proj.get("sources")),
+                        source_type="project",
+                        role_or_project=title,
+                        text=desc,
+                        existing_role_score=score,
+                        impact_assessment=_assess_impact_metrics(desc),
+                        estimated_words=len(desc.split()),
+                    )
+                )
 
     if patents_raw:
         for pat_idx, pat in enumerate(patents_raw):
@@ -206,16 +263,19 @@ def extract_candidate_evidence_items(
             abstract = str(pat.get("abstract") or pat.get("summary") or "").strip()
             score = float(pat.get("score") or 0.5)
             if len(abstract) >= 10:
-                evidence_items.append(EvidenceItem(
-                    id=f"pat_{pat_idx}",
-                    source_ref=f"patents[{pat_idx}]",
-                    source_type="patent",
-                    role_or_project=title,
-                    text=abstract,
-                    existing_role_score=score,
-                    impact_assessment=0.8,  # Patents have inherent technical scope impact
-                    estimated_words=len(abstract.split()),
-                ))
+                evidence_items.append(
+                    EvidenceItem(
+                        id=_stable_evidence_id("patent", title, abstract),
+                        source_ref=str(pat.get("source_ref") or f"patent:{title}#abstract"),
+                        source_files=_coerce_source_files(pat.get("sources")),
+                        source_type="patent",
+                        role_or_project=title,
+                        text=abstract,
+                        existing_role_score=score,
+                        impact_assessment=0.8,  # Patents have inherent technical scope impact
+                        estimated_words=len(abstract.split()),
+                    )
+                )
 
     if case_studies_raw:
         for cs_idx, cs in enumerate(case_studies_raw):
@@ -223,16 +283,19 @@ def extract_candidate_evidence_items(
             summary = str(cs.get("summary") or cs.get("description") or "").strip()
             score = float(cs.get("score") or 0.7)
             if len(summary) >= 10:
-                evidence_items.append(EvidenceItem(
-                    id=f"cs_{cs_idx}",
-                    source_ref=f"case_studies[{cs_idx}]",
-                    source_type="case_study",
-                    role_or_project=title,
-                    text=summary,
-                    existing_role_score=score,
-                    impact_assessment=_assess_impact_metrics(summary),
-                    estimated_words=len(summary.split()),
-                ))
+                evidence_items.append(
+                    EvidenceItem(
+                        id=_stable_evidence_id("case_study", title, summary),
+                        source_ref=str(cs.get("source_ref") or f"case-study:{title}#summary"),
+                        source_files=_coerce_source_files(cs.get("sources")),
+                        source_type="case_study",
+                        role_or_project=title,
+                        text=summary,
+                        existing_role_score=score,
+                        impact_assessment=_assess_impact_metrics(summary),
+                        estimated_words=len(summary.split()),
+                    )
+                )
 
     if notes_raw:
         for n_idx, note in enumerate(notes_raw):
@@ -240,18 +303,27 @@ def extract_candidate_evidence_items(
             text = str(note.get("text") or note.get("description") or "").strip()
             score = float(note.get("score") or 0.6)
             if len(text) >= 10:
-                evidence_items.append(EvidenceItem(
-                    id=f"note_{n_idx}",
-                    source_ref=f"notes[{n_idx}]",
-                    source_type="note",
-                    role_or_project=title,
-                    text=text,
-                    existing_role_score=score,
-                    impact_assessment=_assess_impact_metrics(text),
-                    estimated_words=len(text.split()),
-                ))
+                evidence_items.append(
+                    EvidenceItem(
+                        id=_stable_evidence_id("note", title, text),
+                        source_ref=str(note.get("source_ref") or f"note:{title}#text"),
+                        source_files=_coerce_source_files(note.get("sources")),
+                        source_type="note",
+                        role_or_project=title,
+                        text=text,
+                        existing_role_score=score,
+                        impact_assessment=_assess_impact_metrics(text),
+                        estimated_words=len(text.split()),
+                    )
+                )
 
     return evidence_items
+
+
+def _stable_evidence_id(source_type: str, source_ref: str, text: str) -> str:
+    """Create a stable opaque ID from the source identity and exact claim text."""
+    digest = sha256(f"{source_type}\0{source_ref}\0{text}".encode("utf-8")).hexdigest()[:20]
+    return f"ev_{digest}"
 
 
 def _assess_impact_metrics(text: str) -> float:
@@ -289,12 +361,14 @@ def compute_requirement_supports(
             score = max(kw_ratio * 0.7 + overlap * 0.3, overlap)
             if score >= 0.25:
                 strength: Any = "primary" if score >= 0.60 else ("secondary" if score >= 0.40 else "supporting")
-                supports.append(RequirementSupport(
-                    requirement_id=req.id,
-                    relevance_score=round(score, 3),
-                    support_strength=strength,
-                    rationale=f"Matched {keyword_matches} keywords and {len(req_tokens & item_tokens)} tokens",
-                ))
+                supports.append(
+                    RequirementSupport(
+                        requirement_id=req.id,
+                        relevance_score=round(score, 3),
+                        support_strength=strength,
+                        rationale=f"Matched {keyword_matches} keywords and {len(req_tokens & item_tokens)} tokens",
+                    )
+                )
 
         item.supports = supports
         if supports:

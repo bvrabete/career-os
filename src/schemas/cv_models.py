@@ -10,12 +10,16 @@ class AnalyzerOutput(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="allow")
 
     persona: str = "Experienced Professional"
-    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client"] = "direct_employer"
+    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client"] = (
+        "direct_employer"
+    )
     recruitment_agency_name: str | None = None
     target_employer_name: str = "unknown-company"
     target_organization_slug: str = "unknown-company"
     target_role: str = "unknown-role"
-    career_stream: Literal["professional_ic", "people_management", "executive", "operations_support"] = "professional_ic"
+    career_stream: Literal["professional_ic", "people_management", "executive", "operations_support"] = (
+        "professional_ic"
+    )
     career_level: Literal["entry", "mid", "senior", "lead_principal", "manager", "director_vp", "c_level"] = "senior"
     work_mode: Literal["onsite", "hybrid", "remote", "unspecified"] = "unspecified"
     employment_contract: Literal[
@@ -127,6 +131,7 @@ class CVRoleEntry(BaseModel):
     employment_type: str = "Permanent"
     scope_summary: str = ""
     bullets: list[str] = Field(default_factory=list)
+    bullet_evidence_ids: list[list[str]] = Field(default_factory=list)
     technologies: list[str] = Field(default_factory=list)
 
     @field_validator("bullets", mode="before")
@@ -202,6 +207,16 @@ class LanguageItem(BaseModel):
     cefr: str = ""
 
 
+class CompressionDecision(BaseModel):
+    """Auditable disposition for one or more achievement claims during compression."""
+
+    action: Literal["retained", "combined", "omitted"]
+    original_claims: list[str] = Field(default_factory=list)
+    resulting_claim: str = ""
+    evidence_ids: list[str] = Field(default_factory=list)
+    reason: str = ""
+
+
 class StructuredCVDocument(BaseModel):
     """Complete, strongly-typed CV document produced by Drafter/Compressor before final deterministic rendering."""
 
@@ -216,6 +231,7 @@ class StructuredCVDocument(BaseModel):
     patents_and_publications: list[PatentOrPublicationItem] = Field(default_factory=list)
     selected_projects: list[ProjectItem] = Field(default_factory=list)
     languages: list[LanguageItem] = Field(default_factory=list)
+    compression_manifest: list[CompressionDecision] = Field(default_factory=list)
 
 
 class ClassifierOutput(BaseModel):

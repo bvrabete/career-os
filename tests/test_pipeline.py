@@ -83,9 +83,7 @@ class TestCVGeneratorPipeline:
 
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.get_wiki_dir")
-    def test_node_analyzer_with_strategy_override(
-        self, mock_get_wiki_dir, mock_get_model
-    ):
+    def test_node_analyzer_with_strategy_override(self, mock_get_wiki_dir, mock_get_model):
         """Test node_analyzer respects strategy_override and bypasses suggested_region."""
         # Mock strategy directory
         mock_wiki_path = Path("/mock/wiki")
@@ -160,21 +158,19 @@ class TestCVGeneratorPipeline:
 
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.helpers.get_fallback_model_for_step")
-    def test_node_drafter_fallback_on_rate_limit(
-        self, mock_get_fallback, mock_get_model
-    ):
+    def test_node_drafter_fallback_on_rate_limit(self, mock_get_fallback, mock_get_model):
         """Test that node_drafter falls back to configured fallback model when OpenAI raises rate limit exception."""
         # Mock main LLM to raise RateLimitError
         mock_openai_llm = MagicMock()
-        mock_openai_llm.invoke.side_effect = Exception(
-            "rate_limit_exceeded: TPM limit reached"
-        )
+        mock_openai_llm.invoke.side_effect = Exception("rate_limit_exceeded: TPM limit reached")
         mock_get_model.return_value = mock_openai_llm
 
         # Mock fallback LLM
         mock_gemini_llm = MagicMock()
         mock_gemini_response = MagicMock()
-        mock_gemini_response.content = "Gemini-drafted CV content"
+        from schemas.cv_models import StructuredCVDocument
+
+        mock_gemini_response.content = StructuredCVDocument().model_dump_json()
         mock_gemini_llm.invoke.return_value = mock_gemini_response
         mock_get_fallback.return_value = mock_gemini_llm
 
@@ -207,20 +203,17 @@ class TestCVGeneratorPipeline:
         }
 
         result = node_drafter(state)
-        assert result["draft_cv"] == "Gemini-drafted CV content"
+        assert result["draft_cv"].endswith("\n")
+        assert result["structured_cv"] == StructuredCVDocument().model_dump()
         mock_get_fallback.assert_called_once_with("DRAFTING")
 
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.helpers.get_fallback_model_for_step")
-    def test_node_drafter_no_fallback_configured(
-        self, mock_get_fallback, mock_get_model
-    ):
+    def test_node_drafter_no_fallback_configured(self, mock_get_fallback, mock_get_model):
         """Test that node_drafter raises the original exception when no fallback is configured."""
         # Mock main LLM to raise RateLimitError
         mock_openai_llm = MagicMock()
-        mock_openai_llm.invoke.side_effect = RuntimeError(
-            "rate_limit_exceeded: TPM limit reached"
-        )
+        mock_openai_llm.invoke.side_effect = RuntimeError("rate_limit_exceeded: TPM limit reached")
         mock_get_model.return_value = mock_openai_llm
 
         # Mock fallback loader to return None (no fallback configured)
@@ -305,9 +298,7 @@ This is some narrative text that should be stripped.
 """
 
         # Run with keywords matching the first 4 achievements (Python, Postgres, Kubernetes, Go)
-        pruned = _prune_recent_experience(
-            test_content, ["Python", "Postgres", "Kubernetes", "Go"]
-        )
+        pruned = _prune_recent_experience(test_content, ["Python", "Postgres", "Kubernetes", "Go"])
 
         # Verify that Narrative & Reflections is stripped
         assert "Narrative & Reflections" not in pruned
@@ -406,7 +397,10 @@ class TestOutputFolderHandling:
             )
 
             draft = "Draft content"
-            final_state = {}
+            final_state = {
+                "evidence_validation": {"status": "role_bullet_provenance_passed"},
+                "hr_review_critique": '{"pass": false, "rewrite_checklist": ["Improve positioning"]}',
+            }
             synthesis_path = Path(tmp_dir) / "synthesis.md"
             synthesis_content = "synthesis"
 
@@ -417,3 +411,11 @@ class TestOutputFolderHandling:
             assert out_path.exists()
             with open(out_path, "r", encoding="utf-8") as f:
                 assert f.read() == draft
+            critique_path = out_dir / "my_jumbo_jd_hr_review.md"
+            assert critique_path.exists()
+            assert "Improve positioning" in critique_path.read_text(encoding="utf-8")
+
+    def test_save_outputs_blocks_without_role_bullet_validation(self, tmp_path: Path):
+        args = argparse.Namespace(out=str(tmp_path / "cv.md"), jd="target.txt")
+        with pytest.raises(ValueError, match="role-bullet provenance validation"):
+            save_outputs(args, "Draft", {}, tmp_path / "synthesis.md", "Synthesis")

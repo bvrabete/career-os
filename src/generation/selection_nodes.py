@@ -8,6 +8,7 @@ from generation.evidence_mapping import (
     compute_requirement_supports,
     extract_candidate_evidence_items,
     extract_requirements_from_jd,
+    parse_asset_entry_to_dict,
     parse_experience_entry_to_dict,
 )
 from generation.evidence_selection import optimize_evidence_selection
@@ -47,10 +48,10 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
     case_studies_raw = state.get("case_studies_entries") or []
     notes_raw = state.get("notes_entries") or []
 
-    proj_dicts = [p if isinstance(p, dict) else {"title": "Project", "description": str(p)} for p in projects_raw]
-    pat_dicts = [p if isinstance(p, dict) else {"title": "Patent", "abstract": str(p)} for p in patents_raw]
-    cs_dicts = [c if isinstance(c, dict) else {"title": "Case Study", "summary": str(c)} for c in case_studies_raw]
-    note_dicts = [n if isinstance(n, dict) else {"title": "Note", "text": str(n)} for n in notes_raw]
+    proj_dicts = [_normalize_asset(p, "project") for p in projects_raw]
+    pat_dicts = [_normalize_asset(p, "patent") for p in patents_raw]
+    cs_dicts = [_normalize_asset(c, "case_study") for c in case_studies_raw]
+    note_dicts = [_normalize_asset(n, "note") for n in notes_raw]
 
     candidates = extract_candidate_evidence_items(
         experiences_raw=exp_dicts,
@@ -73,6 +74,14 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
+def _normalize_asset(asset: Any, asset_type: str) -> dict[str, Any]:
+    """Normalize a retrieved wiki asset while retaining its page and source metadata."""
+    if isinstance(asset, dict):
+        return asset
+    parsed = parse_asset_entry_to_dict(str(asset), asset_type)
+    return parsed
+
+
 def _build_tailored_long_draft(
     state: CVPipelineState,
     selected_items: list[EvidenceItem],
@@ -86,6 +95,7 @@ def _build_tailored_long_draft(
                 text=item.text,
                 covered_requirement_ids=[s.requirement_id for s in item.supports],
                 source_refs=[item.source_ref],
+                evidence_ids=[item.id],
             )
         )
 

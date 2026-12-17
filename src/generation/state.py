@@ -16,14 +16,12 @@ from schemas.cv_models import (
     SkillCategory,
     StructuredCVDocument,
 )
+from schemas.evidence_models import SynthesizedBullet, SynthesizedRole, TailoredLongDraft
 from schemas.wiki_models import (
     AnalyzerOutput,
     ATSScorecard,
     AuditOutput,
     RoleEvidenceBundle,
-    SynthesizedBullet,
-    SynthesizedRole,
-    TailoredLongDraft,
 )
 
 
@@ -92,7 +90,7 @@ class RegionalStrategy:
             return cls(body=text)
 
         frontmatter_str = fm_match.group(1)
-        body_text = text[fm_match.end():].strip()
+        body_text = text[fm_match.end() :].strip()
 
         try:
             fm = yaml.safe_load(frontmatter_str) or {}
@@ -112,7 +110,9 @@ class RegionalStrategy:
             region_list = []
 
         focus_raw = fm.get("focus", [])
-        focus_list = [str(f) for f in focus_raw] if isinstance(focus_raw, list) else ([str(focus_raw)] if focus_raw else [])
+        focus_list = (
+            [str(f) for f in focus_raw] if isinstance(focus_raw, list) else ([str(focus_raw)] if focus_raw else [])
+        )
 
         try:
             max_pages = int(fm.get("max_pages", 2))
@@ -155,7 +155,7 @@ class TrackStrategy:
             return cls(body=text)
 
         frontmatter_str = fm_match.group(1)
-        body_text = text[fm_match.end():].strip()
+        body_text = text[fm_match.end() :].strip()
 
         try:
             fm = yaml.safe_load(frontmatter_str) or {}
@@ -174,9 +174,7 @@ class TrackStrategy:
 
         focus_raw = fm.get("focus", [])
         focus_list = (
-            [str(f) for f in focus_raw]
-            if isinstance(focus_raw, list)
-            else ([str(focus_raw)] if focus_raw else [])
+            [str(f) for f in focus_raw] if isinstance(focus_raw, list) else ([str(focus_raw)] if focus_raw else [])
         )
 
         org_culture_raw = str(fm.get("org_culture", "")).strip().lower()
@@ -236,6 +234,7 @@ class EvidenceItem(BaseModel):
 
     id: str
     source_ref: str
+    source_files: list[str] = Field(default_factory=list)
     source_type: Literal["experience", "project", "patent", "case_study", "note"]
     role_or_project: str
     text: str
@@ -339,6 +338,9 @@ class CVPipelineState(TypedDict, total=False):
     requirements: list[dict[str, Any]]
     candidate_evidence: list[dict[str, Any]]
     selection_manifest: dict[str, Any] | None
+    evidence_validation: dict[str, Any]
+    hr_review_critique: str
+    hr_review_status: str
 
 
 __all__ = [

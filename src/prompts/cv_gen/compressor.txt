@@ -14,6 +14,8 @@ COMPRESSION RULES:
 3. PRUNE LOWEST-RELEVANCE BULLETS: If over budget, drop secondary bullets from older or less relevant roles first.
 4. CONDENSE OLDER ROLES: Compress roles in earlier_career_roles into 1-2 high-impact bullets while retaining full role title, organization, location, and dates so ATS parsers index 100% of career tenure.
 5. STRICT TYPED OUTPUT: Return ONLY a valid JSON object conforming to the StructuredCVDocument schema. Do not include markdown code block ticks, preamble, summaries, or explanatory notes.
+6. EVIDENCE PRESERVATION: Preserve each retained bullet's `bullet_evidence_ids`, aligned one-to-one with its role's `bullets`. Use only IDs present in the input. If bullets are combined, retain the union of their evidence IDs. Never invent IDs.
+7. COMPRESSION MANIFEST: Populate `compression_manifest` with exactly one decision for every input role bullet. Use `retained` for unchanged claims, `combined` when multiple input claims produce one output bullet, and `omitted` only when removing a claim. Record exact input text in `original_claims`, the exact output bullet in `resulting_claim` when retained or combined, evidence IDs in `evidence_ids`, and a reason for every omission.
 
 Input Structured CV to compress (JSON):
 {structured_cv_json}

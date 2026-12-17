@@ -8,13 +8,16 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
 from generation.audit_checks import evaluate_audit_result
+from generation.claim_validation import (
+    validate_compression_manifest,
+    validate_cv_bullet_evidence,
+)
 from generation.cv_renderer import (
     parse_and_render_structured_cv,
     render_ats_markdown,
 )
 from generation.formatting import (
     check_typesetting_budget as check_typesetting_budget,
-    handle_interactive_audit as _handle_interactive_audit,
     strip_wikilinks,
 )
 from generation.helpers import (
@@ -43,6 +46,7 @@ from generation.helpers import (
     robust_json_loads,
 )
 from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
+from schemas.cv_models import StructuredCVDocument
 import generation.skills_helper as skills_helper
 from generation.state import AnalyzerOutput, CVPipelineState, RegionalStrategy, TrackStrategy
 from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
@@ -61,13 +65,16 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
     default_strategy = get_strategy_default()
     if not available_tracks:
         available_tracks = [
-            "engineering-management", "staff-principal", "executive", "startup-founding-engineer", "general-engineering"
+            "engineering-management",
+            "staff-principal",
+            "executive",
+            "startup-founding-engineer",
+            "general-engineering",
         ]
 
     analyzer_template = load_prompt("analyzer.txt")
     prompt = (
-        analyzer_template
-        .replace("{AVAILABLE_STRATEGIES}", ", ".join(available_locations))
+        analyzer_template.replace("{AVAILABLE_STRATEGIES}", ", ".join(available_locations))
         .replace("{AVAILABLE_TRACKS}", ", ".join(available_tracks))
         .replace("{DEFAULT_STRATEGY}", default_strategy)
         .replace("{JOB_DESCRIPTION}", jd)
@@ -311,7 +318,9 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
         selected_ev = manifest.get("selected_evidence", [])
         if selected_ev:
             lines = [
-                f"- [{item.get('role_or_project', 'Evidence')}] {item.get('text', '')}"
+                f"- [Evidence ID: {item.get('id', '')}; Source: {item.get('source_ref', '')}; "
+                f"Source files: {', '.join(item.get('source_files', []))}; "
+                f"Role/project: {item.get('role_or_project', 'Evidence')}] {item.get('text', '')}"
                 for item in selected_ev
                 if isinstance(item, dict)
             ]
@@ -347,12 +356,17 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     structured_dict, clean_draft = parse_and_render_structured_cv(
         raw_content, region=region, max_pages=max_pages, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff
     )
-    if structured_dict is not None:
-        return {"structured_cv": structured_dict, "draft_cv": clean_draft}
-    return {"draft_cv": clean_draft}
+    cv_doc = StructuredCVDocument.model_validate(structured_dict)
+    selected_ids = {
+        str(item.get("id"))
+        for item in (manifest or {}).get("selected_evidence", [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    validate_cv_bullet_evidence(cv_doc, selected_ids)
+    return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
 
 
-def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "auditor"]]:
+def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "evidence_validator"]]:
     """Verify that the drafted CV does not violate calibrated typesetting limits."""
     logger.info("--- NODE D: REFINER GUARD ---")
     draft = state.get("draft_cv", "")
@@ -362,7 +376,9 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "audit
     compression_count = state.get("compression_count", 0)
 
     if is_over:
-        goto_node: Literal["compressor", "auditor"] = "compressor" if compression_count < 2 else "auditor"
+        goto_node: Literal["compressor", "evidence_validator"] = (
+            "compressor" if compression_count < 2 else "evidence_validator"
+        )
         if goto_node == "compressor":
             logger.warning(
                 "Refiner guard triggered fast compressor (pass %d/2) due to page budget overflow.",
@@ -385,17 +401,14 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "audit
             "total_words": words,
             "total_bullet_lines": bullets,
         },
-        goto="auditor",
+        goto="evidence_validator",
     )
 
 
 def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     """Compress the drafted CV to strictly fit the typesetting page budget returning typed data."""
     logger.info("--- NODE E: FAST COMPRESSOR ---")
-    try:
-        llm = get_model_for_step("COMPRESSION")
-    except Exception:
-        llm = get_model_for_step("REFINEMENT")
+    llm = get_model_for_step("COMPRESSION")
 
     draft = state.get("draft_cv", "")
     jd = state.get("job_description", "")
@@ -411,8 +424,7 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
 
     compressor_template = load_prompt("compressor.txt")
     prompt = (
-        compressor_template
-        .replace("{max_pages}", str(max_pages))
+        compressor_template.replace("{max_pages}", str(max_pages))
         .replace("{target_words}", str(word_limit))
         .replace("{target_bullet_lines}", str(bullet_limit))
         .replace("{current_metrics}", current_metrics)
@@ -423,12 +435,23 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
 
     region = str(state.get("target_region") or "emea")
     compression_count = state.get("compression_count", 0) + 1
+    before_doc = StructuredCVDocument.model_validate(state.get("structured_cv") or {})
     cv_doc = _resolve_compressed_cv_doc(llm, prompt, state, max_pages)
+    validate_compression_manifest(before_doc, cv_doc)
+    manifest = state.get("selection_manifest") or {}
+    selected_ids = {
+        str(item.get("id"))
+        for item in manifest.get("selected_evidence", [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    validate_cv_bullet_evidence(cv_doc, selected_ids)
 
     ec_policy = getattr(state.get("strategy_metadata"), "earlier_career_policy", None)
     ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
     ec_cutoff = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
-    rendered_md = render_ats_markdown(cv_doc, strategy_region=region, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff)
+    rendered_md = render_ats_markdown(
+        cv_doc, strategy_region=region, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff
+    )
     return {
         "structured_cv": cv_doc.model_dump(),
         "draft_cv": rendered_md,
@@ -436,14 +459,13 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
-def node_auditor(state: CVPipelineState) -> Command[Literal["drafter", "__end__"]]:
-    """Perform a human-like ATS compliance audit, returning a PASS or a checklist of rewrite actions."""
+def node_auditor(state: CVPipelineState) -> dict[str, Any]:
+    """Run the advisory HR/ATS review after deterministic evidence validation."""
     logger.info("--- NODE D: AUDITOR ---")
     llm = get_model_for_step("AUDIT")
 
     jd = state.get("job_description", "")
     draft = state.get("draft_cv", "")
-    current_iterations = state.get("iteration_count", 0)
     strategy = state.get("strategy_info", "")
 
     auditor_template = load_prompt("auditor.txt")
@@ -456,8 +478,7 @@ def node_auditor(state: CVPipelineState) -> Command[Literal["drafter", "__end__"
     skill_bridge_str = json.dumps(skill_bridge, indent=2) if skill_bridge else "None"
 
     prompt = (
-        auditor_template
-        .replace("{job_description}", jd)
+        auditor_template.replace("{job_description}", jd)
         .replace("{draft_cv}", draft)
         .replace("{candidate_skills}", skills_text)
         .replace("{skill_bridging_map}", skill_bridge_str)
@@ -467,23 +488,11 @@ def node_auditor(state: CVPipelineState) -> Command[Literal["drafter", "__end__"
     response = llm.invoke([HumanMessage(content=prompt)])
     feedback = llm_text(response.content).strip()
     max_pages = _resolve_max_pages(state)
-    audit_passed, ats_score, checklist, stored_feedback = evaluate_audit_result(
-        feedback, draft, max_pages=max_pages
-    )
-    if not audit_passed and checklist and state.get("interactive", False):
-        handled, custom_feedback = _handle_interactive_audit(checklist, ats_score)
-        if handled:
-            stored_feedback = custom_feedback
-            audit_passed = stored_feedback.strip().upper() == "PASS"
-
-    is_pass = audit_passed or (current_iterations + 1) >= 3
-    goto_target: Literal["drafter", "__end__"] = "__end__" if is_pass else "drafter"
-    update_payload: dict[str, Any] = {
-        "audit_feedback": stored_feedback,
+    audit_passed, ats_score, checklist, stored_feedback = evaluate_audit_result(feedback, draft, max_pages=max_pages)
+    return {
+        "hr_review_critique": feedback,
+        "hr_review_status": "pass" if audit_passed else "review_required",
         "ats_scorecard": ats_score,
-        "iteration_count": current_iterations + 1,
+        "audit_feedback": stored_feedback,
+        "iteration_count": state.get("iteration_count", 0) + 1,
     }
-    if goto_target == "drafter":
-        update_payload["compression_count"] = 0
-
-    return Command(update=update_payload, goto=goto_target)
