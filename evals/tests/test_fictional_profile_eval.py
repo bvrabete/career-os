@@ -8,12 +8,14 @@ import pytest
 
 from generation.claim_validation import validate_selected_evidence_catalog
 from generation.evidence_mapping import (
+    assign_redundancy_groups,
     compute_requirement_supports,
     extract_candidate_evidence_items,
     parse_experience_entry_to_dict,
 )
 from generation.evidence_nodes import node_evidence_validator
-from generation.state import EvidenceItem, JobRequirement
+from generation.evidence_selection import optimize_evidence_selection
+from generation.state import EvidenceItem, JobRequirement, SelectionConfig
 from ingestion.bootstrapping import is_wiki_initialized
 from schemas.cv_models import CVRoleEntry, StructuredCVDocument
 from utils import validate_path
@@ -41,6 +43,37 @@ def _load_experience_evidence() -> list[EvidenceItem]:
     return result
 
 
+def _baseline_requirements() -> list[JobRequirement]:
+    """Return fixed, offline requirements for the platform-reliability scenario."""
+    return [
+        JobRequirement(
+            id="incident-response",
+            text="Incident response and service recovery",
+            keywords=["incident", "recovery", "on-call", "restore"],
+        ),
+        JobRequirement(
+            id="postgresql-operations",
+            text="PostgreSQL operations and performance",
+            keywords=["PostgreSQL", "query", "capacity"],
+        ),
+        JobRequirement(
+            id="database-query-performance",
+            text="Database query performance",
+            keywords=["queries", "response time", "p95", "milliseconds"],
+        ),
+        JobRequirement(
+            id="deployment-health",
+            text="Deployment health and release reliability",
+            keywords=["deployment", "health", "release"],
+        ),
+        JobRequirement(
+            id="python-automation",
+            text="Python automation",
+            keywords=["Python", "automated", "automation"],
+        ),
+    ]
+
+
 def test_fictional_snapshot_has_a_complete_current_wiki_schema() -> None:
     """The synthetic directory is recognized as an initialized wiki using the canonical schema."""
     schema_path = validate_path(EVAL_ROOT / "schema.md")
@@ -52,7 +85,7 @@ def test_fictional_snapshot_has_a_complete_current_wiki_schema() -> None:
 def test_fictional_wiki_experience_claims_retain_existing_raw_sources() -> None:
     """Experience parsing keeps each record's source file and stable wiki achievement reference."""
     evidence = _load_experience_evidence()
-    assert len(evidence) == 7
+    assert len(evidence) == 8
     assert all(item.source_files == ["raw/rowan-career-history.md"] for item in evidence)
     assert {item.source_ref.split("#", maxsplit=1)[0] for item in evidence} == {
         "wiki/experiences/aster-loomworks-platform-reliability-engineer",
@@ -87,41 +120,49 @@ def test_fictional_retrieval_support_mapping_recalls_labeled_evidence() -> None:
     """The deterministic support mapper should find all manually labeled relevant fixture claims."""
     dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
     baseline = next(case for case in dataset["cases"] if case["id"] == "platform-reliability-clean")
-    requirements = [
-        JobRequirement(
-            id="incident-response",
-            text="Incident response and service recovery",
-            keywords=["incident", "recovery", "on-call", "restore"],
-        ),
-        JobRequirement(
-            id="postgresql-operations",
-            text="PostgreSQL operations and performance",
-            keywords=["PostgreSQL", "query", "capacity"],
-        ),
-        JobRequirement(
-            id="deployment-health",
-            text="Deployment health and release reliability",
-            keywords=["deployment", "health", "release"],
-        ),
-        JobRequirement(
-            id="python-automation",
-            text="Python automation",
-            keywords=["Python", "automated", "automation"],
-        ),
-    ]
+    requirements = _baseline_requirements()
     evidence = _load_experience_evidence()
     compute_requirement_supports(requirements, evidence)
 
-    labels = {item["source_ref"]: item["relevance"] for item in baseline["relevant_evidence"]}
+    labels = {item["source_ref"]: item["relevance"] for item in baseline["evidence_relevance"]}
     relevant_refs = {
         source_ref for source_ref, relevance in labels.items() if relevance in {"direct", "supporting"}
     }
     supported_refs = {item.source_ref for item in evidence if item.supports}
     expected_refs = {item["source_ref"] for item in baseline["expected_evidence"]}
+    irrelevant_refs = {ref for ref, relevance in labels.items() if relevance == "irrelevant"}
 
     assert set(labels) == {item.source_ref for item in evidence}
     assert relevant_refs <= supported_refs
     assert expected_refs <= supported_refs
+    assert irrelevant_refs.isdisjoint(supported_refs)
+
+
+def test_fictional_evidence_selection_excludes_labeled_distractor() -> None:
+    """Offline selection should retain relevant claims and exclude unsupported distractor evidence."""
+    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    baseline = next(case for case in dataset["cases"] if case["id"] == "platform-reliability-clean")
+    evidence = _load_experience_evidence()
+    requirements = _baseline_requirements()
+    compute_requirement_supports(requirements, evidence)
+    assign_redundancy_groups(evidence)
+
+    manifest = optimize_evidence_selection(
+        requirements,
+        evidence,
+        SelectionConfig(content_budget_words=1200),
+    )
+    relevance = {item["source_ref"]: item["relevance"] for item in baseline["evidence_relevance"]}
+    selected_refs = {item.source_ref for item in manifest.selected_evidence}
+    excluded_refs = {item.source_ref for item in manifest.excluded_evidence}
+    relevant_refs = {ref for ref, label in relevance.items() if label in {"direct", "supporting"}}
+    distractor_refs = {ref for ref, label in relevance.items() if label == "irrelevant"}
+    expected_refs = {item["source_ref"] for item in baseline["expected_evidence"]}
+
+    assert distractor_refs.isdisjoint(selected_refs)
+    assert distractor_refs <= excluded_refs
+    assert selected_refs <= relevant_refs
+    assert expected_refs <= selected_refs
 
 
 def test_fictional_supported_bullets_pass_current_provenance_gate() -> None:
