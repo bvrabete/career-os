@@ -407,7 +407,7 @@ The separate synthetic pipeline evaluation fixture lives in `evals/fixtures/fict
 uv run pytest evals/tests/test_fictional_profile_eval.py
 ```
 
-The current checks cover source parsing, exact achievement retention, stable evidence references, support mapping and deterministic selection against manually labeled relevant claims plus one distractor, and role-bullet provenance. They do not measure model-based retrieval quality or establish prompt-injection resistance. The fixture also records adversarial scenarios for later drafting, compression, and broader factuality evaluations.
+The current checks cover source parsing, exact achievement retention, stable evidence references, support mapping and deterministic selection against manually labeled relevant claims plus one distractor, role-bullet provenance, and compression-manifest accounting for retained, combined, and omitted claims. They verify evidence-reference integrity, not semantic entailment; they do not measure model-based retrieval quality or establish prompt-injection resistance. The fixture also records adversarial scenarios for future model-backed drafting and broader factuality evaluations.
 
 ### GitHub Actions CI Pipeline
 
