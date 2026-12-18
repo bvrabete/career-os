@@ -6,7 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from generation.claim_validation import validate_selected_evidence_catalog
+from generation.claim_validation import (
+    validate_compression_manifest,
+    validate_cv_bullet_evidence,
+    validate_selected_evidence_catalog,
+)
 from generation.evidence_mapping import (
     assign_redundancy_groups,
     compute_requirement_supports,
@@ -17,7 +21,7 @@ from generation.evidence_nodes import node_evidence_validator
 from generation.evidence_selection import optimize_evidence_selection
 from generation.state import EvidenceItem, JobRequirement, SelectionConfig
 from ingestion.bootstrapping import is_wiki_initialized
-from schemas.cv_models import CVRoleEntry, StructuredCVDocument
+from schemas.cv_models import CompressionDecision, CVRoleEntry, StructuredCVDocument
 from utils import validate_path
 
 REPO_ROOT = validate_path(Path(__file__).resolve().parents[2])
@@ -211,3 +215,94 @@ def test_fictional_unsupported_claim_with_unknown_evidence_id_is_rejected() -> N
                 "structured_cv": cv.model_dump(),
             }
         )
+
+
+def test_fictional_draft_compression_accounts_for_claims_and_evidence() -> None:
+    """Retained, combined, and omitted fixture claims keep a complete evidence audit trail."""
+    evidence = _load_experience_evidence()
+    selected = [item.model_dump() for item in evidence]
+    allowed_ids = validate_selected_evidence_catalog(selected)
+    source_claims = evidence[:3]
+    distractor = next(item for item in evidence if "charity book drive" in item.text)
+    before = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Platform Reliability Engineer",
+                organization="Aster Loomworks",
+                bullets=[item.text for item in source_claims] + [distractor.text],
+                bullet_evidence_ids=[[item.id] for item in source_claims] + [[distractor.id]],
+            )
+        ]
+    )
+    combined_claim = f"{source_claims[0].text} {source_claims[1].text}"
+    after = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Platform Reliability Engineer",
+                organization="Aster Loomworks",
+                bullets=[combined_claim, source_claims[2].text],
+                bullet_evidence_ids=[
+                    [source_claims[0].id, source_claims[1].id],
+                    [source_claims[2].id],
+                ],
+            )
+        ],
+        compression_manifest=[
+            CompressionDecision(
+                action="combined",
+                original_claims=[source_claims[0].text, source_claims[1].text],
+                resulting_claim=combined_claim,
+                evidence_ids=[source_claims[0].id, source_claims[1].id],
+            ),
+            CompressionDecision(
+                action="retained",
+                original_claims=[source_claims[2].text],
+                resulting_claim=source_claims[2].text,
+                evidence_ids=[source_claims[2].id],
+            ),
+            CompressionDecision(
+                action="omitted",
+                original_claims=[distractor.text],
+                evidence_ids=[distractor.id],
+                reason="Unrelated to the target role.",
+            ),
+        ],
+    )
+
+    validate_compression_manifest(before, after)
+    validate_cv_bullet_evidence(after, allowed_ids)
+
+
+def test_fictional_compression_rejects_dropped_source_reference() -> None:
+    """A draft cannot combine fixture claims while dropping one contributing evidence ID."""
+    evidence = _load_experience_evidence()[:2]
+    combined_claim = f"{evidence[0].text} {evidence[1].text}"
+    before = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Platform Reliability Engineer",
+                bullets=[item.text for item in evidence],
+                bullet_evidence_ids=[[item.id] for item in evidence],
+            )
+        ]
+    )
+    after = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Platform Reliability Engineer",
+                bullets=[combined_claim],
+                bullet_evidence_ids=[[evidence[0].id]],
+            )
+        ],
+        compression_manifest=[
+            CompressionDecision(
+                action="combined",
+                original_claims=[item.text for item in evidence],
+                resulting_claim=combined_claim,
+                evidence_ids=[item.id for item in evidence],
+            )
+        ],
+    )
+
+    with pytest.raises(ValueError, match="resulting claim"):
+        validate_compression_manifest(before, after)
