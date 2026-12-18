@@ -14,5 +14,6 @@ All statements below are invented for software testing.
 - Reworked three PostgreSQL queries, reducing p95 response time from 820 milliseconds to 510 milliseconds.
 - Wrote Python import validation that rejected malformed customer records before database writes.
 - Documented restore procedures and completed two recovery exercises with the operations team.
+- Organized the annual office charity book drive, collecting donations for local libraries.
 
 The source does not report Kubernetes experience or a Kubernetes certification.

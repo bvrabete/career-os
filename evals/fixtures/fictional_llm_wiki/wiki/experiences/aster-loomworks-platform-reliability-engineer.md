@@ -26,3 +26,4 @@ updated: "2026-01-15"
 - Automated weekly PostgreSQL capacity reports with Python, reducing preparation time from 4 hours to 35 minutes.
 - Coordinated a six-person on-call rotation across two service teams.
 - Added deployment health checks that reduced failed production releases from 11 per quarter to 6 per quarter.
+- Organized the annual office charity book drive, collecting donations for local libraries.

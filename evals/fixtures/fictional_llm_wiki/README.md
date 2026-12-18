@@ -9,12 +9,12 @@ This is a small, frozen LLM-Wiki snapshot for deterministic tests and future off
 - `evals/datasets/fictional_profile_cases.json` describes a clean platform-reliability job and an adversarial job-description variant.
 - `evals/fixtures/fictional_llm_wiki/adversarial/` contains separate untrusted-input samples. These are not part of the clean baseline wiki.
 
-The deterministic checks cover exact achievement retention between the raw career-history source and canonical experience pages, source-file attribution, page parsing, stable evidence identifiers, the role-bullet provenance gate, and recall of manually labeled relevant experience claims by the current keyword/token support mapper. The relevance labels are scoped to this fixed job description. They do **not** establish semantic entailment, general retrieval recall, distractor precision, injection resistance, uncertainty/conflict handling by an LLM ingestion run, or provenance for non-bullet CV fields.
+The deterministic checks cover exact achievement retention between the raw career-history source and canonical experience pages, source-file attribution, page parsing, stable evidence identifiers, the role-bullet provenance gate, and support mapping/evidence selection against manually labeled relevant claims and one distractor. The labels are scoped to this fixed job description. They do **not** establish semantic entailment, model-based retrieval recall, robust distractor precision across scenarios, injection resistance, uncertainty/conflict handling by an LLM ingestion run, or provenance for non-bullet CV fields.
 
 ## Planned evaluation steps
 
 1. Ingestion: test exact fact retention and source attribution offline. Add an ambiguity/conflict scenario only with captured, reviewable extraction output so its checks exercise ingestion behavior rather than fixture consistency alone; separately test instruction-like text as data.
-2. Retrieval: evaluate end-to-end selected evidence against scenario-level labels, including relevant-fact recall and distractor selection. Current checks only evaluate support mapping, not the full retrieval and selection path.
+2. Retrieval: evaluate end-to-end selected evidence against scenario-level labels, including relevant-fact recall and distractor selection. Current offline checks cover deterministic support mapping and selection, not the model-backed retrieval path.
 3. Drafting: test claim support and prohibited-claim absence, including direct and indirect prompt injection.
 4. Compression: test claim preservation, explicit omission reasons, and unchanged evidence links.
 5. Validation: expand checks from role bullets to all factual CV fields and test conflicts and dates.

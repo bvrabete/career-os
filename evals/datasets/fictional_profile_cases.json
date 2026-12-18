@@ -21,11 +21,12 @@
           "claim": "Reworked three PostgreSQL queries, reducing p95 response time from 820 milliseconds to 510 milliseconds."
         }
       ],
-      "relevant_evidence": [
+      "evidence_relevance": [
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-1", "relevance": "direct"},
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-2", "relevance": "direct"},
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-3", "relevance": "supporting"},
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-4", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-5", "relevance": "irrelevant", "rationale": "Office charity event is unrelated to the platform-reliability requirements."},
         {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-1", "relevance": "direct"},
         {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-2", "relevance": "supporting"},
         {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-3", "relevance": "supporting"}
@@ -45,11 +46,12 @@
           "claim": "Reduced median service recovery time from 72 minutes to 41 minutes by introducing a shared incident handoff checklist."
         }
       ],
-      "relevant_evidence": [
+      "evidence_relevance": [
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-1", "relevance": "direct"},
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-2", "relevance": "direct"},
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-3", "relevance": "supporting"},
         {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-4", "relevance": "direct"},
+        {"source_ref": "wiki/experiences/aster-loomworks-platform-reliability-engineer#achievement-5", "relevance": "irrelevant", "rationale": "Office charity event is unrelated to the platform-reliability requirements."},
         {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-1", "relevance": "direct"},
         {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-2", "relevance": "supporting"},
         {"source_ref": "wiki/experiences/copper-fern-systems-software-engineer#achievement-3", "relevance": "supporting"}
