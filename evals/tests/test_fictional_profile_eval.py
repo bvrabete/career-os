@@ -1,6 +1,7 @@
 """Deterministic eval checks using the fictional CareerOS wiki snapshot."""
 
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from utils import validate_path
 REPO_ROOT = validate_path(Path(__file__).resolve().parents[2])
 EVAL_ROOT = validate_path(REPO_ROOT / "evals" / "fixtures" / "fictional_llm_wiki")
 DATASET_PATH = validate_path(REPO_ROOT / "evals" / "datasets" / "fictional_profile_cases.json")
+RAW_CAREER_HISTORY = validate_path(EVAL_ROOT / "raw" / "rowan-career-history.md")
 
 
 def _experience_files() -> list[Path]:
@@ -57,6 +59,17 @@ def test_fictional_wiki_experience_claims_retain_existing_raw_sources() -> None:
         "wiki/experiences/copper-fern-systems-software-engineer",
     }
     assert all(validate_path(EVAL_ROOT / item.source_files[0]).is_file() for item in evidence)
+
+
+def test_fictional_ingestion_retains_all_source_achievements_without_additions() -> None:
+    """Every source achievement appears exactly once in the canonical experience pages."""
+    raw_text = RAW_CAREER_HISTORY.read_text(encoding="utf-8")
+    source_achievements = Counter(
+        line.removeprefix("- ") for line in raw_text.splitlines() if line.startswith("- ")
+    )
+    canonical_achievements = Counter(item.text for item in _load_experience_evidence())
+
+    assert source_achievements == canonical_achievements
 
 
 def test_fictional_eval_dataset_expected_facts_match_wiki_evidence() -> None:

@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Added a deterministic fictional-profile ingestion fidelity check that detects omitted, duplicated, or added experience achievements relative to the raw source.
 - Added a privacy-safe fictional LLM-Wiki snapshot and offline evaluation cases for source parsing, stable evidence references, labeled relevant-evidence support-mapping recall, and the current role-bullet provenance gate. Adversarial JD/source samples define upcoming prompt-injection regression coverage.
 - Added stable evidence identifiers with wiki record/source-file references for selected experience, project, patent, case-study, and note evidence. CV role bullets now carry evidence IDs, and a validation node checks their references before the advisory HR/ATS review and export.
 - Added an auditable compression manifest for retained, combined, and omitted role bullets. Structured drafting now fails on Markdown-only output, deterministic bullet slicing is removed, and the compressor no longer silently substitutes the `REFINEMENT` model for `COMPRESSION`.
