@@ -348,7 +348,8 @@ Outro"""
         # Test exception path inside _parse_education_candidate
         mock_path = MagicMock(spec=Path)
         mock_path.read_text.side_effect = Exception("Read failed")
-        assert _parse_education_candidate(mock_path) is None
+        with pytest.raises(Exception, match="Read failed"):
+            _parse_education_candidate(mock_path)
 
     # 7. Few Shots Retrieval and Truncation
     def test_retrieve_few_shots_scenarios(self):

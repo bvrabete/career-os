@@ -46,13 +46,14 @@ def score_by_keywords(text: str, keywords: list[str]) -> int:
 
 def _parse_yaml_frontmatter_from_text(content: str) -> dict[str, Any]:
     """Extract and parse YAML frontmatter mapping from raw or wrapped markdown content."""
-    for fm_match in re.finditer(r'(?:^|\n)---\n(.*?)\n---', content, re.DOTALL):
+    for fm_match in re.finditer(r'(?:^|\n)---\n(.*?)\n---(?:\n|$)', content, re.DOTALL):
         try:
             parsed = yaml.safe_load(fm_match.group(1))
             if isinstance(parsed, dict):
                 return parsed
-        except Exception:
-            continue
+            raise ValueError("YAML frontmatter must be a mapping.")
+        except yaml.YAMLError as exc:
+            raise ValueError("Invalid YAML frontmatter.") from exc
     return {}
 
 
@@ -65,19 +66,16 @@ def get_subject_info(wiki_dir: Path) -> str:
     entities_dir = wiki_dir / "wiki" / "entities"
     if entities_dir.exists():
         for ent in entities_dir.glob("*.md"):
-            try:
-                c = ent.read_text(encoding="utf-8")
-                if c.startswith("---"):
-                    fm = _parse_yaml_frontmatter_from_text(c)
-                    if fm:
-                        category = str(fm.get("category", "")).lower()
-                        tags = [str(t).lower() for t in fm.get("tags", []) if t]
-                        if category == "person" or "person" in tags:
-                            return c
-                if any(x in c for x in ['tags: ["person"', 'tags: ["person",', '- "person"', '- person']):
-                    return c
-            except Exception:
-                pass
+            c = ent.read_text(encoding="utf-8")
+            if c.startswith("---"):
+                fm = _parse_yaml_frontmatter_from_text(c)
+                if fm:
+                    category = str(fm.get("category", "")).lower()
+                    tags = [str(t).lower() for t in fm.get("tags", []) if t]
+                    if category == "person" or "person" in tags:
+                        return c
+            if any(x in c for x in ['tags: ["person"', 'tags: ["person",', '- "person"', '- person']):
+                return c
     return ""
 
 
@@ -100,37 +98,34 @@ def generate_skill_bridging_map(llm: Any, skills: list[str], keywords: list[str]
 
 def _parse_education_candidate(f: Path) -> dict[str, Any] | None:
     """Parse a single education candidate file."""
-    try:
-        edu_text = f.read_text(encoding="utf-8")
-        inst = ""
-        start_year = ""
-        status = ""
-        fm = _parse_yaml_frontmatter_from_text(edu_text)
-        if fm:
-            inst_raw = str(fm.get("institution", ""))
-            inst_match = BRACKET_LINK_PATTERN.search(inst_raw)
-            inst = inst_match.group(1) if inst_match else inst_raw.strip().lower()
+    edu_text = f.read_text(encoding="utf-8")
+    inst = ""
+    start_year = ""
+    status = ""
+    fm = _parse_yaml_frontmatter_from_text(edu_text)
+    if fm:
+        inst_raw = str(fm.get("institution", ""))
+        inst_match = BRACKET_LINK_PATTERN.search(inst_raw)
+        inst = inst_match.group(1) if inst_match else inst_raw.strip().lower()
 
-            dates = fm.get("dates", {})
-            if isinstance(dates, dict):
-                start_date_val = str(dates.get("start", ""))
-                if start_date_val:
-                    start_year = start_date_val[:4]
-            status = str(fm.get("status", ""))
+        dates = fm.get("dates", {})
+        if isinstance(dates, dict):
+            start_date_val = str(dates.get("start", ""))
+            if start_date_val:
+                start_year = start_date_val[:4]
+        status = str(fm.get("status", ""))
 
-        if not inst:
-            inst = f.name.replace(".md", "").split("-")[0]
+    if not inst:
+        inst = f.name.replace(".md", "").split("-")[0]
 
-        return {
-            "path": f,
-            "content": edu_text,
-            "inst": inst,
-            "start_year": start_year,
-            "status": status,
-            "size": len(edu_text)
-        }
-    except Exception:
-        return None
+    return {
+        "path": f,
+        "content": edu_text,
+        "inst": inst,
+        "start_year": start_year,
+        "status": status,
+        "size": len(edu_text)
+    }
 
 
 def retrieve_and_deduplicate_education(wiki_dir: Path) -> list[str]:
@@ -344,20 +339,17 @@ def retrieve_languages(wiki_dir: Path) -> list[str]:
 
     languages_content = []
     for f in sorted(languages_dir.glob("*.md")):
-        try:
-            content = f.read_text(encoding="utf-8")
-            fm = _parse_yaml_frontmatter_from_text(content)
-            title = fm.get("title", f.stem.replace("lang-", "").capitalize())
-            proficiency = fm.get("proficiency", "")
-            cefr = fm.get("cefr", "")
+        content = f.read_text(encoding="utf-8")
+        fm = _parse_yaml_frontmatter_from_text(content)
+        title = fm.get("title", f.stem.replace("lang-", "").capitalize())
+        proficiency = fm.get("proficiency", "")
+        cefr = fm.get("cefr", "")
 
-            detail = f" ({cefr})" if cefr else ""
-            if proficiency:
-                languages_content.append(f"- **{title}**: {proficiency}{detail}")
-            else:
-                languages_content.append(f"- **{title}**")
-        except Exception as e:
-            logger.error("Error parsing language file %s: %s", f.name, e)
+        detail = f" ({cefr})" if cefr else ""
+        if proficiency:
+            languages_content.append(f"- **{title}**: {proficiency}{detail}")
+        else:
+            languages_content.append(f"- **{title}**")
 
     return languages_content
 
@@ -370,10 +362,7 @@ def retrieve_voice_guide(wiki_dir: Path) -> str:
     ]
     for path in candidates:
         if path.exists():
-            try:
-                return path.read_text(encoding="utf-8").strip()
-            except Exception as e:
-                logger.warning("Failed to read voice guide at %s: %s", path, e)
+            return path.read_text(encoding="utf-8").strip()
     return ""
 
 
@@ -384,19 +373,16 @@ def retrieve_company_entity(wiki_dir: Path, org_slug: str) -> str:
     entity_path = wiki_dir / "wiki" / "entities" / f"{org_slug}.md"
     if not entity_path.exists():
         return ""
-    try:
-        content = entity_path.read_text(encoding="utf-8")
-        fm = _parse_yaml_frontmatter_from_text(content)
-        summary = str(fm.get("summary") or fm.get("description") or "").strip()
-        if summary:
-            return summary
-        body = re.sub(r"^---\n.*?\n---", "", content, flags=re.DOTALL).strip()
-        for line in body.splitlines():
-            clean = line.strip()
-            if clean and not clean.startswith("#"):
-                return strip_wikilinks(clean)[:240]
-    except Exception as e:
-        logger.debug("Failed to read company entity %s: %s", org_slug, e)
+    content = entity_path.read_text(encoding="utf-8")
+    fm = _parse_yaml_frontmatter_from_text(content)
+    summary = str(fm.get("summary") or fm.get("description") or "").strip()
+    if summary:
+        return summary
+    body = re.sub(r"^---\n.*?\n---", "", content, flags=re.DOTALL).strip()
+    for line in body.splitlines():
+        clean = line.strip()
+        if clean and not clean.startswith("#"):
+            return strip_wikilinks(clean)[:240]
     return ""
 
 
@@ -411,12 +397,9 @@ def _read_linked_markdown_bodies(directory: Path, slugs: list[str]) -> list[str]
             continue
         file_path = directory / f"{clean_slug}.md"
         if file_path.exists():
-            try:
-                raw = file_path.read_text(encoding="utf-8")
-                body = re.sub(r"^---\n.*?\n---", "", raw, flags=re.DOTALL).strip()
-                results.append(strip_wikilinks(body or raw))
-            except Exception:
-                pass
+            raw = file_path.read_text(encoding="utf-8")
+            body = re.sub(r"^---\n.*?\n---", "", raw, flags=re.DOTALL).strip()
+            results.append(strip_wikilinks(body or raw))
     return results
 
 

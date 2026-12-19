@@ -411,6 +411,8 @@ uv run pytest evals/tests/test_fictional_profile_eval.py
 
 The current checks cover source parsing, exact achievement retention, stable evidence references, support mapping and deterministic selection against manually labeled relevant claims plus one distractor, role-bullet provenance, and compression-manifest accounting for retained, combined, and omitted claims. They verify evidence-reference integrity, not semantic entailment; they do not measure model-based retrieval quality or establish prompt-injection resistance. The fixture also records adversarial scenarios for future model-backed drafting and broader factuality evaluations.
 
+Compression validation currently rejects duplicate role bullet text because the manifest identifies claims by text and cannot unambiguously distinguish identical claims. This is a conservative integrity check until the manifest carries distinct claim identities.
+
 An optional API-backed semantic collection run is available separately. It uses the generation and judge configurations under `evals/configs/`, with OpenAI generation and Gemini 4 Neon (`medium`) judging. Some configured model names are aliases; immutable deployment pinning has not yet been verified for all steps. It runs only the clean and adversarial-JD scenarios, writes a reviewable report under the ignored `evals/results/` directory, and requires explicit opt-in:
 
 ```bash

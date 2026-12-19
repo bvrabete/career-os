@@ -121,18 +121,17 @@ def _extract_compressed_summary(raw_response: str) -> str:
     """Validate and extract clean summary text via CompressedSummaryOutput Pydantic schema."""
     cleaned = raw_response.strip()
     if "{" in cleaned and "}" in cleaned:
-        try:
-            data = robust_json_loads(cleaned)
-            if isinstance(data, dict) and isinstance(data.get("summary"), list):
-                joined = " ".join(str(x).lstrip("-*• \t").strip() for x in data["summary"] if str(x).strip())
-                if joined:
-                    cleaned = joined
-            else:
-                parsed = CompressedSummaryOutput.model_validate(data)
-                if parsed.summary.strip():
-                    cleaned = parsed.summary.strip()
-        except Exception:
-            pass
+        data = robust_json_loads(cleaned)
+        if isinstance(data, dict) and isinstance(data.get("summary"), list):
+            joined = " ".join(str(x).lstrip("-*• \t").strip() for x in data["summary"] if str(x).strip())
+            if not joined:
+                raise ValueError("Compressed summary list is empty.")
+            cleaned = joined
+        else:
+            parsed = CompressedSummaryOutput.model_validate(data)
+            if not parsed.summary.strip():
+                raise ValueError("Compressed summary is empty.")
+            cleaned = parsed.summary.strip()
     cleaned = re.sub(r"^---\n.*?\n---\s*", "", cleaned, flags=re.DOTALL).strip()
     cleaned = re.sub(r"^(?:\*\*|\[)?[^*\n]{2,80}\*\*:\s*", "", cleaned).strip()
     return strip_wikilinks(cleaned)

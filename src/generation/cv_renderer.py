@@ -4,7 +4,7 @@ import datetime
 import re
 from typing import Any
 
-from generation.formatting import robust_json_loads
+from generation.formatting import robust_json_loads, strip_wikilinks
 from schemas.cv_models import (
     ContactHeader,
     CVRoleEntry,
@@ -402,6 +402,17 @@ def validate_no_cv_placeholders(text: str) -> None:
             )
 
 
+def _strip_wikilinks_from_values(value: Any) -> Any:
+    """Clean string values after parsing, preserving JSON arrays and object keys."""
+    if isinstance(value, str):
+        return strip_wikilinks(value)
+    if isinstance(value, list):
+        return [_strip_wikilinks_from_values(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _strip_wikilinks_from_values(item) for key, item in value.items()}
+    return value
+
+
 def parse_and_render_structured_cv(
     raw_content: str,
     region: str = "emea",
@@ -415,7 +426,7 @@ def parse_and_render_structured_cv(
     data = robust_json_loads(raw_content)
     if not isinstance(data, dict):
         raise ValueError("Drafter output must be a JSON object matching StructuredCVDocument.")
-    cv_doc = StructuredCVDocument.model_validate(data)
+    cv_doc = StructuredCVDocument.model_validate(_strip_wikilinks_from_values(data))
     rendered_md = render_ats_markdown(
         cv_doc,
         strategy_region=region,

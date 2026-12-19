@@ -293,20 +293,14 @@ def calculate_experience_weight(
     score_factor = max(0.0, min(1.0, score / 100.0))
 
     end_date_str = _extract_end_date_normalized(fm)
-    try:
-        end_date = datetime.datetime.strptime(end_date_str, "%Y-%m-%d").date()
-    except Exception:
-        end_date = datetime.date.today()
+    end_date = datetime.datetime.strptime(end_date_str, "%Y-%m-%d").date()
 
     current_year = datetime.date.today().year
     years_since_end = max(0, current_year - end_date.year)
     recency_factor = max(0.0, 1.0 - (years_since_end / recency_horizon))
 
     start_date_str = _extract_start_date_normalized(fm)
-    try:
-        start_date = datetime.datetime.strptime(start_date_str, "%Y-%m-%d").date()
-    except Exception:
-        start_date = datetime.date.today()
+    start_date = datetime.datetime.strptime(start_date_str, "%Y-%m-%d").date()
 
     duration_days = (end_date - start_date).days
     duration_years = max(0.0, duration_days / 365.25)
@@ -351,10 +345,7 @@ def _compress_and_wrap_single_experience(
     logger.info(f"Experience '{name}' calculated weight: {weight:.3f} (Score: {score})")
 
     end_date_str = _extract_end_date_normalized(fm)
-    try:
-        end_date = datetime.datetime.strptime(end_date_str, "%Y-%m-%d").date()
-    except Exception:
-        end_date = datetime.date.today()
+    end_date = datetime.datetime.strptime(end_date_str, "%Y-%m-%d").date()
     current_year = datetime.date.today().year
     years_since_end = max(0, current_year - end_date.year)
 
