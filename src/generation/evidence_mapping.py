@@ -64,6 +64,7 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
         "organization": org_clean,
         "location": str(fm.get("location") or "").strip(),
         "dates_display": dates_display,
+        "employment_type": str(fm.get("employment_type") or "Permanent").strip(),
         "score": min(1.0, max(0.1, score)),
         "achievements": bullets or [strip_wikilinks(entry_str.strip())],
     }
@@ -122,46 +123,19 @@ def extract_requirements_from_jd(jd: str, target_persona: str = "") -> list[JobR
         reqs_raw = parsed_reqs.requirements
 
         requirements: list[JobRequirement] = []
-        for idx, r in enumerate(reqs_raw, start=1):
-            if not isinstance(r, dict):
-                continue
-            req_id = str(r.get("id") or f"req-{idx}")
-            text = str(r.get("text") or "").strip()
+        for index, r in enumerate(reqs_raw, start=1):
+            text = r.text.strip()
             if not text:
                 continue
-            category = str(r.get("category", "core_technical"))
-            if category not in [
-                "core_technical",
-                "system_architecture",
-                "leadership_management",
-                "domain_specialization",
-                "delivery_methodology",
-                "business_impact",
-                "cultural_soft_skill",
-            ]:
-                category = "core_technical"
-
-            priority = str(r.get("priority", "important")).lower()
-            if priority not in ["essential", "important", "supporting"]:
-                priority = "important"
-
-            try:
-                weight = float(r.get("weight", 1.0))
-            except (ValueError, TypeError):
-                weight = 1.0
-
-            keywords = [str(k) for k in r.get("keywords", []) if k]
-            source_text = str(r.get("source_text", ""))
-
             requirements.append(
                 JobRequirement(
-                    id=req_id,
+                    id=r.id or f"req-{index}",
                     text=text,
-                    category=category,  # type: ignore[arg-type]
-                    priority=priority,  # type: ignore[arg-type]
-                    weight=max(0.1, min(2.0, weight)),
-                    keywords=keywords,
-                    source_text=source_text,
+                    category=r.category,
+                    priority=r.priority,
+                    weight=r.weight,
+                    keywords=r.keywords,
+                    source_text=r.source_text,
                 )
             )
         if requirements:

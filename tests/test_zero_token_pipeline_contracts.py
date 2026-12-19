@@ -12,6 +12,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+import generation.formatting as formatting
 from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.formatting import invoke_structured_llm
 from generation.grouping import _is_old_role
@@ -79,6 +80,29 @@ class TestZeroTokenPipelineContracts:
         res = invoke_structured_llm(llm, AnalyzerOutput, [])
         assert isinstance(res, AnalyzerOutput)
         assert res.target_organization_slug == "acme-cloud"
+
+    def test_openai_structured_output_uses_json_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The configured OpenAI JSON-object mode must not use non-strict tool auto-parsing."""
+        class StructuredRunnable:
+            def invoke(self, messages: list[BaseMessage]) -> AnalyzerOutput:
+                _ = messages
+                return AnalyzerOutput(target_role="Platform Engineer")
+
+        class OpenAIModel:
+            method: str | None = None
+
+            def with_structured_output(self, schema: type[Any], method: str) -> StructuredRunnable:
+                _ = schema
+                self.method = method
+                return StructuredRunnable()
+
+        monkeypatch.setattr(formatting, "ChatOpenAI", OpenAIModel)
+        llm = OpenAIModel()
+
+        result = invoke_structured_llm(llm, AnalyzerOutput, [])
+
+        assert result.target_role == "Platform Engineer"
+        assert llm.method == "json_mode"
 
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
@@ -230,8 +254,11 @@ class TestZeroTokenPipelineContracts:
         assert len(prose_bundles) == 1
         assert prose_bundles[0]["slug"] == "berg-computers-senior-software-engineer"
 
+    @patch("generation.drafter.get_model_for_step")
     @patch("generation.nodes.get_model_for_step")
-    def test_hr_review_is_advisory_and_drafter_requires_structured_output(self, mock_get_model: Any) -> None:
+    def test_hr_review_is_advisory_and_drafter_requires_structured_output(
+        self, mock_drafter_model: Any, mock_node_model: Any
+    ) -> None:
         """The drafter emits a typed document and a failed HR review does not loop into drafting."""
         from schemas.cv_models import StructuredCVDocument
 
@@ -239,11 +266,11 @@ class TestZeroTokenPipelineContracts:
         auditor_llm = DeterministicStructuredChatModel(
             responses=['{"pass": false, "ats_score": {"total_score": 70}, "rewrite_checklist": ["Add metrics"]}']
         )
-        mock_get_model.return_value = drafter_llm
+        mock_node_model.return_value = drafter_llm
         draft_res = node_drafter({"job_description": "JD", "selected_entries": []})
         assert "[[" not in draft_res["draft_cv"]
 
-        mock_get_model.return_value = auditor_llm
+        mock_drafter_model.return_value = auditor_llm
         audit_cmd = node_auditor(
             {
                 "job_description": "JD",

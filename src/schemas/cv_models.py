@@ -79,12 +79,34 @@ class SkillBridgingOutput(BaseModel):
         return {"mappings": {}}
 
 
+class RequirementMapping(BaseModel):
+    """One typed job requirement extracted from a job description."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    id: str = ""
+    text: str = ""
+    category: Literal[
+        "core_technical",
+        "system_architecture",
+        "leadership_management",
+        "domain_specialization",
+        "delivery_methodology",
+        "business_impact",
+        "cultural_soft_skill",
+    ] = "core_technical"
+    priority: Literal["essential", "important", "supporting"] = "important"
+    weight: float = Field(default=1.0, ge=0.1, le=2.0)
+    keywords: list[str] = Field(default_factory=list)
+    source_text: str = ""
+
+
 class RequirementMapperOutput(BaseModel):
     """Structured LLM output for JD requirement extraction."""
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
-    requirements: list[dict[str, Any]] = Field(default_factory=list)
+    requirements: list[RequirementMapping] = Field(default_factory=list)
 
 
 class ContactHeader(BaseModel):

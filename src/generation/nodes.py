@@ -13,12 +13,10 @@ from generation.claim_validation import (
     validate_cv_bullet_evidence,
 )
 from generation.cv_renderer import (
-    parse_and_render_structured_cv,
     render_ats_markdown,
 )
 from generation.formatting import (
     check_typesetting_budget as check_typesetting_budget,
-    strip_wikilinks,
 )
 from generation.helpers import (
     _resolve_compressed_cv_doc,
@@ -28,10 +26,8 @@ from generation.helpers import (
     discover_available_strategies,
     generate_skill_bridging_map,
     get_subject_info,
-    invoke_drafter_llm_with_fallback,
     llm_text,
     load_prompt,
-    format_experience_headers,
     resolve_regional_strategy,
     resolve_track_strategy,
     retrieve_and_deduplicate_education,
@@ -45,6 +41,8 @@ from generation.helpers import (
     retrieve_voice_guide,
     robust_json_loads,
 )
+from generation.drafter import node_drafter
+from generation.node_helpers import resolve_max_pages as _resolve_max_pages
 from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
 from schemas.cv_models import StructuredCVDocument
 import generation.skills_helper as skills_helper
@@ -52,6 +50,8 @@ from generation.state import AnalyzerOutput, CVPipelineState, RegionalStrategy, 
 from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
 
 logger = logging.getLogger(__name__)
+
+__all__ = ["node_analyzer", "node_retriever", "node_drafter", "node_refiner", "node_compressor", "node_auditor"]
 
 
 def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
@@ -263,107 +263,6 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         "target_track": track,
         "pdf_template": pdf_template,
     }
-
-
-def _resolve_max_pages(state: CVPipelineState) -> int:
-    """Resolve the target maximum page count from state metadata or strategy description."""
-    strategy_meta = state.get("strategy_metadata")
-    if strategy_meta and hasattr(strategy_meta, "max_pages"):
-        return int(strategy_meta.max_pages)
-
-    strategy_text = state.get("strategy_info", "").lower()
-    if "3 pages" in strategy_text or "3-page" in strategy_text:
-        return 3
-    if "1 page" in strategy_text or "1-page" in strategy_text:
-        return 1
-    return 2
-
-
-def node_drafter(state: CVPipelineState) -> dict[str, Any]:
-    """Draft the resume/CV using SystemMessage constraints and externalized drafter prompts."""
-    logger.info("--- NODE C: DRAFTER ---")
-    llm = get_model_for_step("DRAFTING")
-
-    jd = state.get("job_description", "")
-    entries = state.get("selected_entries", [])
-    education = state.get("education_entries", [])
-    skills = state.get("skills_entries", [])
-    strategy = state.get("strategy_info", "")
-    feedback = state.get("audit_feedback", "")
-    refiner_feedback = state.get("refiner_feedback", "")
-
-    projects = state.get("projects_entries", [])
-    patents = state.get("patents_entries", [])
-    notes = state.get("notes_entries", [])
-    case_studies = state.get("case_studies_entries", [])
-    few_shots = state.get("few_shot_examples", [])
-    skill_bridge = state.get("skill_bridging_map", {})
-    languages = state.get("languages_entries", [])
-
-    skills_text = "\n".join(skills)
-    if languages:
-        skills_text += "\n\nSPOKEN LANGUAGES:\n" + "\n".join(languages)
-
-    feedback_instruction = ""
-    if feedback:
-        feedback_instruction += f"\nCRITICAL AUDIT FEEDBACK TO INCORPORATE: {feedback}"
-    if refiner_feedback:
-        feedback_instruction += f"\nCRITICAL DENSITY/LENGTH FEEDBACK: {refiner_feedback}"
-
-    chronological_entries_text = format_experience_headers(entries)
-
-    manifest = state.get("selection_manifest")
-    selection_manifest_text = "None"
-    if manifest and isinstance(manifest, dict):
-        selected_ev = manifest.get("selected_evidence", [])
-        if selected_ev:
-            lines = [
-                f"- [Evidence ID: {item.get('id', '')}; Source: {item.get('source_ref', '')}; "
-                f"Source files: {', '.join(item.get('source_files', []))}; "
-                f"Role/project: {item.get('role_or_project', 'Evidence')}] {item.get('text', '')}"
-                for item in selected_ev
-                if isinstance(item, dict)
-            ]
-            selection_manifest_text = "\n".join(lines)
-
-    system_prompt = load_prompt("drafter_system.txt")
-    user_template = load_prompt("drafter_user.txt")
-
-    prompt = user_template.format(
-        job_description=jd,
-        feedback_instruction=feedback_instruction,
-        strategy_info=strategy,
-        selection_manifest_text=selection_manifest_text,
-        skill_bridge_text=json.dumps(skill_bridge, indent=2) if skill_bridge else "None",
-        few_shots_text="\n\n".join(few_shots),
-        chronological_entries_text=chronological_entries_text,
-        projects_text="\n\n".join(projects),
-        patents_text="\n\n".join(patents),
-        notes_text="\n\n".join(notes),
-        case_studies_text="\n\n".join(case_studies),
-        education_text="\n\n".join(education),
-        skills_text=skills_text,
-    )
-
-    response = invoke_drafter_llm_with_fallback(llm, system_prompt, prompt)
-    raw_content = strip_wikilinks(llm_text(response.content))
-    region = str(state.get("target_region") or "emea")
-    max_pages = _resolve_max_pages(state)
-    strat_meta = state.get("strategy_metadata")
-    ec_policy = getattr(strat_meta, "earlier_career_policy", None)
-    ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
-    ec_cutoff = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
-    structured_dict, clean_draft = parse_and_render_structured_cv(
-        raw_content, region=region, max_pages=max_pages, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff
-    )
-    cv_doc = StructuredCVDocument.model_validate(structured_dict)
-    selected_ids = {
-        str(item.get("id"))
-        for item in (manifest or {}).get("selected_evidence", [])
-        if isinstance(item, dict) and item.get("id")
-    }
-    validate_cv_bullet_evidence(cv_doc, selected_ids)
-    return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
 
 
 def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "evidence_validator"]]:

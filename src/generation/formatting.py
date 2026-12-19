@@ -221,7 +221,7 @@ def invoke_structured_llm(llm: Any, schema: type[Any], messages: list[Any]) -> A
     if (not is_mock or has_explicit_mock_structured) and hasattr(llm, "with_structured_output"):
         try:
             structured_llm = (
-                llm.with_structured_output(schema, method="function_calling")
+                llm.with_structured_output(schema, method="json_mode")
                 if isinstance(llm, ChatOpenAI)
                 else llm.with_structured_output(schema)
             )
