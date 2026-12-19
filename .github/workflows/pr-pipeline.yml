@@ -86,8 +86,8 @@ jobs:
       - name: Install Dependencies
         run: uv sync --frozen --all-groups
 
-      - name: Create dummy config file
-        run: touch config.yaml
+      - name: Create CI config file from template
+        run: cp config.openai.yaml config.yaml
 
       - name: Run Unit Tests with Coverage
         run: uv run --frozen pytest --cov=src --cov-report=xml:coverage.xml
