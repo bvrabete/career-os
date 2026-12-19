@@ -25,6 +25,7 @@ from schemas.cv_models import (
     BulletRequirementMatch,
     BulletSupportLink,
     CompressionDecision,
+    CompressionPlanOutput,
     ContactHeader,
     CVRoleEntry,
     DraftNarrativeOutput,
@@ -319,9 +320,13 @@ def test_compiled_graph_overflow_routes_through_compressor(
         ).model_dump_json()
 
     def _compressor(messages: list[BaseMessage], schema: Any | None) -> str:
-        _ = schema
         prompt_text = str(messages[-1].content)
         ids = sorted(set(re.findall(r"ev_[0-9a-f]+", prompt_text)))
+        if schema is CompressionPlanOutput:
+            return CompressionPlanOutput(
+                professional_summary="Staff Software Engineer focused on PostgreSQL.",
+                rewrites=[BulletPhrasing(evidence_id=ids[0], text=short_bullet)],
+            ).model_dump_json()
         return StructuredCVDocument(
             contact_header=ContactHeader(full_name="Alex Candidate"),
             executive_summary="Staff Software Engineer focused on PostgreSQL.",
@@ -371,11 +376,11 @@ def test_compiled_graph_overflow_routes_through_compressor(
     _patch_graph_dependencies(monkeypatch, wiki_dir, step_models)
 
     graph = graph_module.build_graph()
-    # Compressor altered organization metadata, so evidence_validator must block export.
-    with pytest.raises(ValueError, match="canonical source records"):
-        graph.invoke({"job_description": "PostgreSQL Staff Engineer"})
-    assert step_models["COMPRESSION"].calls == ["StructuredCVDocument"]
-    assert step_models["AUDIT"].calls == []
+    result = graph.invoke({"job_description": "PostgreSQL Staff Engineer"})
+    assert result["evidence_validation"]["status"] == "role_bullet_provenance_passed"
+    assert result["structured_cv"]["experience_roles"][0]["organization"] == "Acme Corp"
+    assert step_models["COMPRESSION"].calls == ["CompressionPlanOutput"]
+    assert len(step_models["AUDIT"].calls) == 1
 
 
 def test_compiled_graph_stops_on_drafter_failure_with_no_downstream_calls(

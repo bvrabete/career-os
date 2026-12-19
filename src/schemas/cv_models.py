@@ -261,11 +261,28 @@ class LanguageItem(BaseModel):
 class CompressionDecision(BaseModel):
     """Auditable disposition for one or more achievement claims during compression."""
 
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
     action: Literal["retained", "combined", "omitted"]
     original_claims: list[str] = Field(default_factory=list)
     resulting_claim: str = ""
     evidence_ids: list[str] = Field(default_factory=list)
     reason: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        normalized = dict(data)
+        if "action" not in normalized and "decision" in normalized:
+            normalized["action"] = normalized["decision"]
+        if "original_claims" not in normalized:
+            if "original_claim" in normalized:
+                normalized["original_claims"] = [normalized["original_claim"]]
+            elif "claim" in normalized:
+                normalized["original_claims"] = [normalized["claim"]]
+        return normalized
 
 
 class BulletPhrasing(BaseModel):
@@ -294,6 +311,36 @@ class DraftNarrativeOutput(BaseModel):
     @field_validator("bullet_phrasings", mode="before")
     @classmethod
     def _coerce_bullet_phrasings(cls, val: Any) -> Any:
+        if isinstance(val, dict):
+            return [
+                {"evidence_id": str(ev_id), "text": str(text)}
+                for ev_id, text in val.items()
+                if ev_id and text
+            ]
+        return val
+
+
+class OmittedClaim(BaseModel):
+    """One achievement omitted during compression, keyed by its evidence ID."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    evidence_id: str
+    reason: str = "Lower relevance to target role."
+
+
+class CompressionPlanOutput(BaseModel):
+    """Compact compression plan keyed by evidence_id; Python builds the exact StructuredCVDocument and manifest."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    professional_summary: str = ""
+    omissions: list[OmittedClaim] = Field(default_factory=list)
+    rewrites: list[BulletPhrasing] = Field(default_factory=list)
+
+    @field_validator("rewrites", mode="before")
+    @classmethod
+    def _coerce_rewrites(cls, val: Any) -> Any:
         if isinstance(val, dict):
             return [
                 {"evidence_id": str(ev_id), "text": str(text)}

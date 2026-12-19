@@ -66,10 +66,9 @@ class TestTypesettingAndCompressor:
 
     @patch("generation.nodes.get_model_for_step")
     def test_node_compressor(self, mock_get_model):
-        from schemas.cv_models import CVRoleEntry, ContactHeader, StructuredCVDocument
+        from schemas.cv_models import CompressionPlanOutput, CVRoleEntry, ContactHeader, StructuredCVDocument
 
         mock_llm = MagicMock()
-        mock_response = MagicMock()
         doc = StructuredCVDocument(
             contact=ContactHeader(full_name="Candidate Name"),
             professional_summary="Compressed summary",
@@ -81,18 +80,9 @@ class TestTypesettingAndCompressor:
                     bullet_evidence_ids=[["ev_impact_1"]],
                 )
             ],
-            compression_manifest=[
-                {
-                    "action": "retained",
-                    "original_claims": ["Impact 1"],
-                    "resulting_claim": "Impact 1",
-                    "evidence_ids": ["ev_impact_1"],
-                    "reason": "Retained as relevant evidence.",
-                }
-            ],
         )
-        mock_response.content = doc.model_dump_json()
-        mock_llm.with_structured_output.return_value.invoke.return_value = doc
+        plan = CompressionPlanOutput(professional_summary="Compressed summary")
+        mock_llm.with_structured_output.return_value.invoke.return_value = plan
         mock_get_model.return_value = mock_llm
 
         state = CVPipelineState(
@@ -155,23 +145,22 @@ class TestTypesettingAndCompressor:
 
     @patch("generation.nodes.get_model_for_step")
     def test_node_compressor_returns_typed_structured_cv(self, mock_get_model):
-        from schemas.cv_models import ContactHeader, StructuredCVDocument
+        from schemas.cv_models import CompressionPlanOutput, ContactHeader, StructuredCVDocument
 
         mock_llm = MagicMock()
         doc = StructuredCVDocument(
             contact=ContactHeader(full_name="Jane Doe", email="jane@example.com"),
-            professional_summary="Concise compressed executive summary.",
+            professional_summary="Long summary...",
         )
-        mock_response = MagicMock()
-        mock_response.content = doc.model_dump_json()
-        mock_llm.invoke.return_value = mock_response
+        plan = CompressionPlanOutput(professional_summary="Concise compressed executive summary.")
         mock_structured_llm = MagicMock()
-        mock_structured_llm.invoke.return_value = doc
+        mock_structured_llm.invoke.return_value = plan
         mock_llm.with_structured_output.return_value = mock_structured_llm
         mock_get_model.return_value = mock_llm
 
         state = CVPipelineState(
             draft_cv="# Jane Doe\n\n## Professional Summary\nLong summary...",
+            structured_cv=doc.model_dump(),
             job_description="Platform Engineer",
             target_region="emea",
             compression_count=0,

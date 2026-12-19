@@ -16,7 +16,7 @@ from generation.state import (
     SelectionManifest,
     TailoredLongDraft,
 )
-from schemas.cv_models import CompressionDecision, CVRoleEntry, StructuredCVDocument
+from schemas.cv_models import CompressionPlanOutput, CVRoleEntry, StructuredCVDocument
 
 
 def test_evidence_selector_marks_sole_support_and_selected_non_role_entities() -> None:
@@ -169,25 +169,9 @@ def test_compressor_prompt_includes_sole_support_protection(monkeypatch: pytest.
             _ = schema, kwargs
             return self
 
-        def invoke(self, messages: list[Any]) -> StructuredCVDocument:
+        def invoke(self, messages: list[Any]) -> CompressionPlanOutput:
             captured_prompts.append(str(messages[-1].content))
-            return StructuredCVDocument(
-                experience_roles=before_doc.experience_roles,
-                compression_manifest=[
-                    CompressionDecision(
-                        action="retained",
-                        original_claims=["Built Python CLI."],
-                        resulting_claim="Built Python CLI.",
-                        evidence_ids=["ev_py1"],
-                    ),
-                    CompressionDecision(
-                        action="retained",
-                        original_claims=["Operated Kubernetes clusters."],
-                        resulting_claim="Operated Kubernetes clusters.",
-                        evidence_ids=["ev_k8s"],
-                    ),
-                ],
-            )
+            return CompressionPlanOutput(professional_summary="Concise summary.")
 
     monkeypatch.setattr(nodes_module, "get_model_for_step", lambda *_, **__: _FakeCompressorLLM())
 
