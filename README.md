@@ -68,16 +68,16 @@ graph TD
 
     subgraph GENERATION ["Core: CV Generation (cv-gen)"]
         direction TB
-        JD["Job Description"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
-        Analyzer --> Retriever["RETRIEVAL<br>(Rank experiences, resolve timeline overlaps,<br>retrieve few-shots, build skill-bridge map)"]
-        Retriever --> RequirementMapper["REQUIREMENT MAPPING<br>(Normalize JD criteria and candidate evidence)"]
-        RequirementMapper --> EvidenceSelector["EVIDENCE SELECTION<br>(Rank source-backed claims and coverage)"]
-        EvidenceSelector --> Drafter["DRAFTING<br>(Synthesize StructuredCVDocument JSON with evidence IDs)"]
-        Drafter --> Refiner["REFINER & COMPRESSOR<br>(Enforce page budget on structured CV)"]
-        Refiner --> EvidenceCheck["EVIDENCE VALIDATION<br>(Selected role-bullet source references)"]
+        JD["Job Description<br>(raw .txt or frontmattered .md)"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
+        Analyzer --> Retriever["RETRIEVAL<br>(Load raw canonical experiences,<br>resolve timeline overlaps, skill-bridge map)"]
+        Retriever --> RequirementMapper["REQUIREMENT MAPPING<br>(Parallel per-role semantic mapping<br>to JD requirements)"]
+        RequirementMapper --> EvidenceSelector["EVIDENCE SELECTION<br>(EarlierCareerPolicy + coverage knapsack,<br>sole-evidence protection)"]
+        EvidenceSelector --> Drafter["DRAFTING<br>(Locked-role DraftNarrativeOutput +<br>typed TailoredLongDraft)"]
+        Drafter --> Refiner["REFINER & COMPRESSOR<br>(Bottom-up trim with sole-evidence protection;<br>surfaces overflow warning)"]
+        Refiner --> EvidenceCheck["EVIDENCE VALIDATION<br>(Role metadata, bullet IDs,<br>numeric entailment, non-role lock-in)"]
         EvidenceCheck --> Auditor["HR / ATS REVIEW<br>(Advisory critique)"]
         
-        FinalCV["Deterministic ATS Formatter<br>(Markdown + context.json)"]
+        FinalCV["Deterministic ATS Formatter<br>(Markdown + _jd.md + context.json)"]
         Auditor --> FinalCV
         
         PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
@@ -210,7 +210,7 @@ If you want to write a clean Markdown CV to a specific file outside of your LLM-
 uv run cv-gen --jd job-descriptions/target_jd.txt --out outputs/My_Tailored_CV.md --wiki-dir /path/to/my-external-wiki --generate-pdf --generate-docx --template executive
 ```
 
-*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking. Context, selection manifest, and the complete advisory HR/ATS critique are saved beside the output as JSON/Markdown artifacts. The critique file uses the `<cv-name>_hr_review.md` suffix.)*
+*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking. Context, selection manifest, normalized frontmattered JD (`<cv-name>_jd.md`), and the complete advisory HR/ATS critique (`<cv-name>_hr_review.md`) are saved beside the output as JSON/Markdown artifacts.)*
 
 ### 5. Advanced CLI Strategy, PDF & Word Compilation
 

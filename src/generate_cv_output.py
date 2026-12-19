@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from generation.jd_normalizer import build_normalized_jd_markdown
 from kb_config import get_output_dir
 from pdf_generator import generate_pdf
 from docx_generator import generate_docx
@@ -50,6 +51,7 @@ def save_outputs(
     _save_context(out_path, final_state)
     _save_selection_manifest(out_path, final_state)
     _save_hr_critique(out_path, final_state)
+    _save_normalized_jd(out_path, final_state, source_file=str(args.jd))
     return out_path
 
 
@@ -88,6 +90,16 @@ def _save_hr_critique(out_path: Path, final_state: dict[str, Any]) -> None:
     critique_path = validate_path(out_path.with_name(f"{out_path.stem}_hr_review.md"))
     critique_path.write_text(_render_hr_review_markdown(critique), encoding="utf-8")
     logger.info("HR/ATS review critique saved to %s", critique_path)
+
+
+def _save_normalized_jd(out_path: Path, final_state: dict[str, Any], source_file: str = "") -> None:
+    """Write the normalized frontmattered job description beside the CV."""
+    raw_jd = str(final_state.get("job_description_raw") or final_state.get("job_description") or "").strip()
+    if not raw_jd:
+        return
+    jd_path = validate_path(out_path.with_name(f"{out_path.stem}_jd.md"))
+    jd_path.write_text(build_normalized_jd_markdown(raw_jd, final_state, source_file=source_file), encoding="utf-8")
+    logger.info("Normalized Job Description saved to %s", jd_path)
 
 
 def _render_hr_review_markdown(critique: str) -> str:
