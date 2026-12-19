@@ -94,10 +94,23 @@ def _canonicalize_role(
 _ClaimKey = tuple[str, frozenset[str]]
 
 
+def _normalize_metric_token(token: str) -> str:
+    """Normalize currency/comma/suffix formatting so equivalent numbers (e.g. 2,000,000 and 2M) match."""
+    cleaned = token.replace(",", "").lstrip("$").lower()
+    multipliers = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
+    if cleaned and cleaned[-1] in multipliers and not cleaned.endswith("%"):
+        try:
+            scaled = float(cleaned[:-1]) * multipliers[cleaned[-1]]
+            return str(int(scaled)) if scaled.is_integer() else str(scaled)
+        except ValueError:
+            pass
+    return cleaned
+
+
 def _extract_metric_tokens(text: str) -> set[str]:
     """Extract normalized numeric/percentage/currency tokens from claim text."""
     raw_tokens = re.findall(r"(?<!\w)\$?\d+(?:[.,]\d+)*%?[kKmMbB]?(?!\w)", text)
-    return {token.replace(",", "").lower() for token in raw_tokens}
+    return {_normalize_metric_token(token) for token in raw_tokens}
 
 
 def validate_bullet_factual_entailment(

@@ -99,11 +99,22 @@ def _render_key_skills(categories: list[SkillCategory]) -> list[str]:
     return lines if len(lines) > 1 else []
 
 
+def _format_iso_date_token(match: re.Match[str]) -> str:
+    """Convert YYYY-MM or YYYY-MM-DD into Workday-safe 'MMM YYYY'."""
+    year = int(match.group(1))
+    month = int(match.group(2))
+    try:
+        return datetime.date(year, month, 1).strftime("%b %Y")
+    except ValueError:
+        return match.group(0)
+
+
 def _normalize_ats_date_range(dates: str) -> str:
     """Normalize a role date range to strict Workday-safe ASCII 'MMM YYYY - MMM YYYY' or 'YYYY - YYYY'."""
     cleaned = sanitize_ats_ascii(dates).strip().strip("*")
     if not cleaned:
         return ""
+    cleaned = re.sub(r"\b((?:19|20)\d{2})-(\d{2})(?:-\d{2})?\b", _format_iso_date_token, cleaned)
     cleaned = re.sub(r"\s*[-]+\s*", " - ", cleaned)
     cleaned = re.sub(r"\s+\bto\b\s+", " - ", cleaned, flags=re.IGNORECASE)
     return re.sub(r"\s{2,}", " ", cleaned).strip()
@@ -125,7 +136,7 @@ def _render_single_role(role: CVRoleEntry) -> list[str]:
         meta_parts.append(norm_dates)
 
     emp_type = role.employment_type.strip()
-    if emp_type and emp_type.lower() not in {"permanent", "full-time", "full time", ""}:
+    if emp_type and emp_type.lower() not in {"permanent", "full-time", "full time", "full_time", ""}:
         clean_emp = sanitize_ats_ascii(emp_type.strip("()* "))
         if clean_emp:
             meta_parts.append(clean_emp)
@@ -313,9 +324,7 @@ def _reconcile_earlier_career_roles(
     earlier_roles: list[CVRoleEntry],
     cutoff_years: int = 15,
 ) -> tuple[list[CVRoleEntry], list[CVRoleEntry]]:
-    """Deterministically promote any role in earlier_roles ending within cutoff_years back to experience_roles."""
-    if not earlier_roles:
-        return roles, earlier_roles
+    """Promote recent roles from earlier_roles and always sort experience_roles reverse-chronologically."""
     current_year = datetime.date.today().year
     promoted: list[CVRoleEntry] = []
     true_earlier: list[CVRoleEntry] = []
@@ -325,8 +334,6 @@ def _reconcile_earlier_career_roles(
             promoted.append(role)
         else:
             true_earlier.append(role)
-    if not promoted:
-        return roles, true_earlier
     merged = list(roles) + promoted
     merged.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
     return merged, true_earlier

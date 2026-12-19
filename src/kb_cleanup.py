@@ -18,6 +18,7 @@ import yaml
 
 from kb_config import get_model_for_step, get_wiki_dir, set_wiki_dir
 from kb_schema_sync import sync_wiki_schema
+from schemas.wiki_models import _normalize_employment_type
 from tools.catalog import save_catalog
 from tools.sync_case_studies import sync_case_studies
 from utils import extract_wikilink_slug, format_wikilink, format_wikilink_list, slugify_path_segment, validate_path
@@ -212,6 +213,12 @@ def _normalize_single_file_frontmatter(md_file: Path, dry_run: bool) -> tuple[bo
             if fm[list_key] != formatted_list:
                 fm[list_key] = formatted_list
                 modified = True
+
+    if fm.get("employment_type"):
+        canonical_emp = _normalize_employment_type(fm["employment_type"])
+        if fm["employment_type"] != canonical_emp:
+            fm["employment_type"] = canonical_emp
+            modified = True
 
     if modified and not dry_run:
         new_fm = yaml.dump(fm, default_flow_style=False, sort_keys=False, allow_unicode=True).strip()
