@@ -15,7 +15,7 @@ import generation.nodes as nodes
 import generation.selection_nodes as selection_nodes
 import kb_config
 from generation.graph import build_graph
-from schemas.cv_models import CVRoleEntry, StructuredCVDocument
+from schemas.cv_models import CVRoleEntry, DraftNarrativeOutput, StructuredCVDocument
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +33,19 @@ class FakeModel:
             self.seen.setdefault(schema.__name__, []).append(str(messages[-1].content))
             if schema.__name__ in self.seen.get("fail_schemas", []):
                 raise ConnectionError("fake provider unavailable")
+            if schema.__name__ == "DraftNarrativeOutput":
+                self.seen.setdefault("DRAFTING", []).append(str(messages[-1].content))
+                match = re.search(
+                    r"Evidence ID: ([^;]+); Source: (wiki/experiences/[^;]+);[^\]]+\] ([^\n]+)",
+                    str(messages[-1].content),
+                )
+                if match is None:
+                    raise AssertionError("Drafter did not receive selected experience evidence")
+                evidence_id, _, claim = match.groups()
+                return DraftNarrativeOutput(
+                    professional_summary="Experience in [[incident response]].",
+                    bullet_phrasings=[{"evidence_id": evidence_id, "text": claim}],
+                )
             if schema.__name__ == "RoleEvidenceMappingOutput":
                 ev_ids = sorted(set(re.findall(r"ev_[0-9a-f]+", str(messages[-1].content))))
                 return schema.model_validate({
