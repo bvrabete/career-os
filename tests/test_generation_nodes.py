@@ -410,7 +410,7 @@ class TestGenerationNodes:
         result = node_evidence_validator(state)
         assert result["evidence_validation"] == {
             "status": "role_bullet_provenance_passed",
-            "scope": "experience and earlier-career achievement bullets only",
+            "scope": "experience and earlier-career bullet IDs, numeric entailment, and selected non-role projects/patents",
             "selected_evidence_count": 1,
             "role_bullet_count": 1,
             "checked_reference_count": 1,
