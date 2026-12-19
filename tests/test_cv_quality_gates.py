@@ -7,12 +7,16 @@ import pytest
 
 from generation.audit_checks import evaluate_audit_result, run_deterministic_audit_checks
 from generation.cv_renderer import (
-    compress_structured_cv_deterministically,
     parse_and_render_structured_cv,
     render_ats_markdown,
     validate_no_cv_placeholders,
 )
-from generation.evidence_mapping import parse_experience_entry_to_dict
+from generation.claim_validation import (
+    canonicalize_role_metadata,
+    validate_compression_manifest,
+    validate_cv_bullet_evidence,
+)
+from generation.evidence_mapping import extract_candidate_evidence_items, parse_experience_entry_to_dict
 from generation.formatting import _extract_compressed_summary
 from generation.grouping import _is_anchor_tenure, _is_old_role
 from generation.retrieval import retrieve_and_score_projects
@@ -62,18 +66,8 @@ def test_placeholder_gate_rejects_template_and_chatbot_leaks(bad_text: str) -> N
         parse_and_render_structured_cv(bad_text)
 
 
-@pytest.mark.parametrize(
-    ("max_pages", "expected_role1", "expected_role2", "expected_earlier"),
-    [
-        (1, 4, 3, 1),
-        (2, 5, 4, 1),
-        (3, 6, 4, 2),
-    ],
-)
-def test_deterministic_per_role_bullet_caps(
-    max_pages: int, expected_role1: int, expected_role2: int, expected_earlier: int
-) -> None:
-    """Verify deterministic bullet caps prevent 14-15 bullet single-role dumps across all page budgets."""
+def test_structured_parser_preserves_all_role_bullets() -> None:
+    """The parser must not silently discard evidence to meet a role bullet cap."""
     cv = StructuredCVDocument(
         contact=ContactHeader(full_name="Jane Doe", email="jane@example.org"),
         professional_summary="Summary.",
@@ -100,10 +94,168 @@ def test_deterministic_per_role_bullet_caps(
             ),
         ],
     )
-    compressed = compress_structured_cv_deterministically(cv, max_pages=max_pages)
-    assert len(compressed.experience_roles[0].bullets) == expected_role1
-    assert len(compressed.experience_roles[1].bullets) == expected_role2
-    assert len(compressed.earlier_career_roles[0].bullets) == expected_earlier
+    structured, _ = parse_and_render_structured_cv(cv.model_dump_json(), max_pages=1)
+    assert len(structured["experience_roles"][0]["bullets"]) == 15
+    assert len(structured["experience_roles"][1]["bullets"]) == 10
+    assert len(structured["earlier_career_roles"][0]["bullets"]) == 5
+
+
+def test_structured_parser_rejects_markdown_fallback() -> None:
+    """Markdown-only output cannot continue through the structured generation pipeline."""
+    with pytest.raises(ValueError):
+        parse_and_render_structured_cv("# Candidate\n\n## Work Experience\n")
+
+
+def test_evidence_ids_are_stable_and_retain_source_metadata() -> None:
+    """Evidence identifiers remain stable for the same source claim and include page-level provenance."""
+    experience = {
+        "title": "Principal Engineer",
+        "source_ref": "acme-principal",
+        "source_files": ["performance-review.pdf"],
+        "achievements": ["Reduced API latency by 45% across 12 services."],
+    }
+    first = extract_candidate_evidence_items(experiences_raw=[experience])[0]
+    second = extract_candidate_evidence_items(experiences_raw=[experience])[0]
+    assert first.id == second.id
+    assert first.source_ref == "wiki/experiences/acme-principal#achievement-1"
+    assert first.source_files == ["performance-review.pdf"]
+
+
+def test_cv_bullet_evidence_requires_aligned_known_ids() -> None:
+    """Every role bullet must map one-to-one to selected evidence identifiers."""
+    cv = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Engineer",
+                bullets=["Reduced latency."],
+                bullet_evidence_ids=[["ev_abc"]],
+            )
+        ]
+    )
+    validate_cv_bullet_evidence(cv, {"ev_abc"})
+    with pytest.raises(ValueError, match="unavailable evidence IDs"):
+        validate_cv_bullet_evidence(cv, set())
+
+
+def test_role_metadata_is_restored_from_cited_canonical_experience() -> None:
+    """Generated role titles and employer fields are replaced from cited source metadata."""
+    cv = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Software Engineer",
+                organization="Invented Employer",
+                location="Unknown",
+                dates_display="Unknown",
+                bullets=["Improved service reliability."],
+                bullet_evidence_ids=[["ev_recovery"]],
+            )
+        ]
+    )
+    selected_evidence = [
+        {
+            "id": "ev_recovery",
+            "source_ref": "wiki/experiences/platform-reliability-engineer#achievement-1",
+            "source_type": "experience",
+        }
+    ]
+    role_catalog = {
+        "platform-reliability-engineer": {
+            "title": "Platform Reliability Engineer",
+            "organization": "Aster Loomworks",
+            "location": "Dublin, Ireland",
+            "dates_display": "2020-01 - Present",
+            "employment_type": "Permanent",
+        }
+    }
+
+    corrected = canonicalize_role_metadata(cv, selected_evidence, role_catalog)
+
+    role = corrected.experience_roles[0]
+    assert role.title == "Platform Reliability Engineer"
+    assert role.organization == "Aster Loomworks"
+    assert role.location == "Dublin, Ireland"
+    assert role.dates_display == "2020-01 - Present"
+
+
+def test_role_metadata_rejects_mixed_source_roles() -> None:
+    """A model cannot merge evidence from distinct canonical roles into one output role."""
+    cv = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Engineer",
+                bullets=["Built one system.", "Built another system."],
+                bullet_evidence_ids=[["ev_a"], ["ev_b"]],
+            )
+        ]
+    )
+    selected_evidence = [
+        {"id": "ev_a", "source_ref": "wiki/experiences/role-a#achievement-1"},
+        {"id": "ev_b", "source_ref": "wiki/experiences/role-b#achievement-1"},
+    ]
+
+    with pytest.raises(ValueError, match="multiple source roles"):
+        canonicalize_role_metadata(cv, selected_evidence, {})
+
+
+def test_compression_rejects_ambiguous_duplicate_claims() -> None:
+    """Identical claims from distinct sources must not have their evidence silently merged."""
+    roles = [
+        CVRoleEntry(title="Engineer", organization=org, bullets=["Improved reliability."],
+                    bullet_evidence_ids=[[evidence]])
+        for org, evidence in [("First", "ev_a"), ("Second", "ev_b")]
+    ]
+    before = StructuredCVDocument(experience_roles=roles)
+    after = StructuredCVDocument(experience_roles=roles, compression_manifest=[
+        {"action": "retained", "original_claims": ["Improved reliability."],
+         "resulting_claim": "Improved reliability.", "evidence_ids": ["ev_a", "ev_b"]},
+        {"action": "retained", "original_claims": ["Improved reliability."],
+         "resulting_claim": "Improved reliability.", "evidence_ids": ["ev_a", "ev_b"]},
+    ])
+    with pytest.raises(ValueError, match="ambiguous duplicate"):
+        validate_compression_manifest(before, after)
+
+
+def test_compression_manifest_accounts_for_removed_claims() -> None:
+    """Compression omissions remain reviewable and require an explicit reason."""
+    before = StructuredCVDocument(
+        experience_roles=[CVRoleEntry(title="Engineer", bullets=["Built a billing platform."])]
+    )
+    after = StructuredCVDocument(
+        compression_manifest=[
+            {
+                "action": "omitted",
+                "original_claims": ["Built a billing platform."],
+                "reason": "Lower relevance to the target role.",
+            }
+        ]
+    )
+    validate_compression_manifest(before, after)
+
+
+def test_compression_manifest_rejects_lost_evidence_references() -> None:
+    """Retained claims cannot lose the evidence IDs they had before compression."""
+    before = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Engineer",
+                bullets=["Built a billing platform."],
+                bullet_evidence_ids=[["ev_billing"]],
+            )
+        ]
+    )
+    after = StructuredCVDocument(
+        experience_roles=[CVRoleEntry(title="Engineer", bullets=["Built a billing platform."])],
+        compression_manifest=[
+            {
+                "action": "retained",
+                "original_claims": ["Built a billing platform."],
+                "resulting_claim": "Built a billing platform.",
+                "evidence_ids": ["ev_billing"],
+            }
+        ],
+    )
+    with pytest.raises(ValueError, match="resulting claim"):
+        validate_compression_manifest(before, after)
 
 
 def test_parse_experience_entry_strips_case_study_links_and_keeps_metadata() -> None:
@@ -154,8 +306,7 @@ def test_retrieve_and_score_projects_respects_cv_exclude_frontmatter(tmp_path: P
         encoding="utf-8",
     )
     (projects_dir / "visible-project.md").write_text(
-        "---\ntitle: Distributed Cache\nproject_nature: open_source\n---\n"
-        "High-throughput Python distributed cache.\n",
+        "---\ntitle: Distributed Cache\nproject_nature: open_source\n---\nHigh-throughput Python distributed cache.\n",
         encoding="utf-8",
     )
 
@@ -250,7 +401,10 @@ def test_strategy_driven_earlier_career_render_modes() -> None:
 
     md_bullets = render_ats_markdown(cv, earlier_career_mode="compact_bullets")
     assert "## Earlier Career" in md_bullets
-    assert "- **Software Engineer** | **Legacy Corp** | Berlin, Germany | 2002 - 2006: Built real-time imaging pipeline." in md_bullets
+    assert (
+        "- **Software Engineer** | **Legacy Corp** | Berlin, Germany | 2002 - 2006: Built real-time imaging pipeline."
+        in md_bullets
+    )
     assert "Visual SourceSafe" not in md_bullets
 
     md_h3 = render_ats_markdown(cv, earlier_career_mode="compact_h3")

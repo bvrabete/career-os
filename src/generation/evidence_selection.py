@@ -28,8 +28,7 @@ def optimize_evidence_selection(
         )
 
     selected: list[EvidenceItem] = []
-    excluded: list[EvidenceItem] = []
-    remaining_candidates = list(candidates)
+    remaining_candidates, excluded = _partition_supported_candidates(candidates)
     requirement_coverage_counts: dict[str, int] = {req.id: 0 for req in requirements}
     group_counts: dict[str, int] = {}
     current_words = 0
@@ -58,6 +57,7 @@ def optimize_evidence_selection(
 
         # Accept best_item
         best_item.selection_status = "selected"
+        best_item.priority_score = round(best_utility, 4)
         best_item.selection_reason = f"Selected for marginal coverage utility {best_utility:.3f}"
         selected.append(best_item)
         remaining_candidates.pop(best_idx)
@@ -65,10 +65,25 @@ def optimize_evidence_selection(
         current_words += best_item.estimated_words
         _update_coverage_state(best_item, requirement_coverage_counts, group_counts)
 
+    essential_sole_reqs = {
+        req.id
+        for req in requirements
+        if req.priority == "essential" and requirement_coverage_counts.get(req.id, 0) == 1
+    }
+    sole_support_ids: list[str] = []
+    for item in selected:
+        if any(s.requirement_id in essential_sole_reqs for s in item.supports):
+            item.is_sole_requirement_support = True
+            sole_support_ids.append(item.id)
+
     # Process remaining unselected candidates
     for item in remaining_candidates:
         item.selection_status = "excluded"
-        item.exclusion_reason = "Lower marginal coverage utility or budget limit"
+        item.exclusion_reason = (
+            "No matching job-requirement support"
+            if not item.supports
+            else "Lower marginal coverage utility or budget limit"
+        )
         excluded.append(item)
 
     uncovered = [req for req in requirements if requirement_coverage_counts.get(req.id, 0) == 0]
@@ -82,9 +97,26 @@ def optimize_evidence_selection(
         selected_evidence=selected,
         uncovered_requirements=uncovered,
         excluded_evidence=excluded,
+        sole_support_evidence_ids=sole_support_ids,
         coverage_summary=coverage_summary,
         selection_config=config,
     )
+
+
+def _partition_supported_candidates(
+    candidates: list[EvidenceItem],
+) -> tuple[list[EvidenceItem], list[EvidenceItem]]:
+    """Exclude evidence with no mapped job-requirement support before optimization."""
+    supported: list[EvidenceItem] = []
+    excluded: list[EvidenceItem] = []
+    for item in candidates:
+        if item.supports:
+            supported.append(item)
+            continue
+        item.selection_status = "excluded"
+        item.exclusion_reason = "No matching job-requirement support"
+        excluded.append(item)
+    return supported, excluded
 
 
 def _find_best_candidate(
@@ -126,6 +158,9 @@ def calculate_marginal_utility(
     config: SelectionConfig,
 ) -> float:
     """Calculate marginal utility U(e | S) = alpha*DeltaCoverage + beta*Quality + gamma*RoleScore - RedundancyPenalty."""
+    if not item.supports:
+        return 0.0
+
     req_map = {req.id: req for req in requirements}
     marginal_coverage = 0.0
 

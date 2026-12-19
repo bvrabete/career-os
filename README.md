@@ -5,7 +5,7 @@ CareerOS is an AI-powered engine designed to generate high-fidelity, ATS-optimiz
 ## The Core Value Proposition
 
 1. **Agentic Synthesis**: A multi-node pipeline that simulates a master executive writer and a brutally honest recruiter to tailor your experience to any job description.
-2. **Semantic Truth**: Every generated line is grounded in a canonical Knowledge Graph, ensuring 100% factual accuracy with zero hallucination.
+2. **Source-Grounded Drafting**: CV generation draws candidate facts from the canonical wiki, validates evidence references for role achievement bullets, and restores each drafted role's title and employment metadata from its cited source record. The check is field-scoped; confidence in other factual fields depends on ongoing validation and evaluation work.
 3. **Regional Intelligence**: Dynamic strategies that automatically adjust tone, section order, and formatting for target markets (e.g., EU, USA, UK).
 
 ## System Architecture
@@ -68,17 +68,17 @@ graph TD
 
     subgraph GENERATION ["Core: CV Generation (cv-gen)"]
         direction TB
-        JD["Job Description"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
-        Analyzer --> Retriever["RETRIEVAL<br>(Rank experiences, resolve timeline overlaps,<br>retrieve few-shots, build skill-bridge map)"]
+        JD["Job Description<br>(raw .txt or frontmattered .md)"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
+        Analyzer --> Retriever["RETRIEVAL<br>(Load raw canonical experiences,<br>resolve timeline overlaps, skill-bridge map)"]
+        Retriever --> RequirementMapper["REQUIREMENT MAPPING<br>(Parallel per-role semantic mapping<br>to JD requirements)"]
+        RequirementMapper --> EvidenceSelector["EVIDENCE SELECTION<br>(EarlierCareerPolicy + coverage knapsack,<br>sole-evidence protection)"]
+        EvidenceSelector --> Drafter["DRAFTING<br>(Locked-role DraftNarrativeOutput +<br>typed TailoredLongDraft)"]
+        Drafter --> Refiner["REFINER & COMPRESSOR<br>(Bottom-up trim with sole-evidence protection;<br>surfaces overflow warning)"]
+        Refiner --> EvidenceCheck["EVIDENCE VALIDATION<br>(Role metadata, bullet IDs,<br>numeric entailment, non-role lock-in)"]
+        EvidenceCheck --> Auditor["HR / ATS REVIEW<br>(Advisory critique)"]
         
-        Retriever --> Drafter["DRAFTING<br>(Synthesize StructuredCVDocument JSON)"]
-        Drafter --> Refiner["REFINER & COMPRESSOR<br>(Enforce page budget on structured CV)"]
-        Refiner --> Auditor["AUDIT<br>(Structured ATS Scorecard & Recruiter Check)"]
-        
-        Auditor -->|Feedback| Drafter
-        
-        FinalCV["Deterministic ATS Formatter<br>(Markdown + context.json)"]
-        Auditor -->|PASS| FinalCV
+        FinalCV["Deterministic ATS Formatter<br>(Markdown + _jd.md + context.json)"]
+        Auditor --> FinalCV
         
         PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
         Word["Word Compilation<br>(markdown-it-py AST + python-docx)"]
@@ -109,7 +109,7 @@ To maintain structural integrity and high ingestion speeds, `kb-ingest` employs:
 To ensure a perfectly structured, compact, and compliant CV, the generation pipeline utilizes:
 
 * **Industry-Universal 4-Axis HR Job Architecture**: Classifies any job description (tech or non-tech) into strongly-typed Mercer/WTW/Radford/ESCO dimensions (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) and matches them dynamically against `<LLM_WIKI_DIR>/wiki/strategies/` frontmatter.
-* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: Intermediate nodes (`Analyzer`, `Retriever`, `Drafter`, `Compressor`, `Auditor`) exchange strongly-typed Pydantic v2 models (`StructuredCVDocument`, `AuditOutput`), while a pure-Python renderer formats the final Workday-compliant, 7-bit ASCII Markdown, Word (`.docx` via `markdown-it-py` CommonMark AST + semantic `Heading 1`–`Heading 4`), and PDF documents (2-line separated role headers `### Job Title` + `**Company** | Location | MMM YYYY - MMM YYYY`, categorized skills bullets with zero Markdown tables, dedicated `## Languages` section, and clickable `mailto:`/`https://` hyperlinks). See [Architecture Decision Records](docs/adr/README.md) for full design rationale.
+* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: The drafter and compressor exchange `StructuredCVDocument`; rendering happens after the structured pipeline. Role achievement bullets carry stable evidence IDs derived from their wiki page and text. A deterministic validator blocks export if a role bullet references an unknown ID or its selected wiki record lacks a source file. Role titles and employment metadata are restored from the canonical experience record identified by cited evidence; the final gate rejects subsequent metadata changes. Invalid drafting output stops the run. The current validator covers experience and earlier-career achievement bullets; summary, skills, credentials, and contact-field claim provenance remain future work. The separate HR/ATS review is advisory and does not rewrite the CV. See [Architecture Decision Records](docs/adr/README.md) for the design rationale.
 * **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Under `strict_single_timeline` (enterprise/corporate targets), automatically demotes concurrent side-ventures overlapping recent permanent roles, clamps gap-bridging ventures to non-overlapping windows, suppresses subsumed low-relevance short contracts, and protects multi-year high-relevance corporate tenures from 1-line compression.
 * **Dynamic 10-Year Boundary Calculation**: Old roles are dynamically determined based on `current_year - 10` (e.g., 2016 or earlier when running in 2026), replacing any hardcoded year limits.
 * **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., multi-role tenures at the same employer) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
@@ -166,6 +166,7 @@ uv run kb-init --wiki-dir /path/to/my-external-wiki
 ```
 
 CareerOS automatically sets up:
+
 * All 14 standard wiki folders (`experiences`, `education`, `projects`, `skills`, `patents`, `notes`, etc.).
 * A clean, candidate-anonymous `schema.md` blueprint.
 * A clean `mappings.md` template for entity resolving and organization aliases.
@@ -209,7 +210,7 @@ If you want to write a clean Markdown CV to a specific file outside of your LLM-
 uv run cv-gen --jd job-descriptions/target_jd.txt --out outputs/My_Tailored_CV.md --wiki-dir /path/to/my-external-wiki --generate-pdf --generate-docx --template executive
 ```
 
-*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking, and a context JSON file is saved adjacent to the custom output for debugging).*
+*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking. Context, selection manifest, normalized frontmattered JD (`<cv-name>_jd.md`), and the complete advisory HR/ATS critique (`<cv-name>_hr_review.md`) are saved beside the output as JSON/Markdown artifacts.)*
 
 ### 5. Advanced CLI Strategy, PDF & Word Compilation
 
@@ -217,7 +218,7 @@ The generation pipeline supports direct override of region strategy selection, t
 
 * `--strategy <slug>`: Force-bypasses the analyzer LLM's target region inference and enforces the specified regional strategy (e.g. `ireland`, `emea`, `nl_modern`).
 * `--template <theme>`: Selects the visual layout theme (`base`, `executive`, `compact`, or a custom `.css` file path). Applies to both PDF and Word (`.docx`) output.
-* `--interactive`: Interactively prompts the user in the terminal if the auditor flags quality or density recommendations.
+* `--interactive`: Deprecated. HR/ATS findings are saved as advisory critique; they no longer pause generation or loop back to drafting.
 * `--generate-pdf`: Compiles a beautifully styled PDF directly from the final tailored markdown using the designated stylesheet via WeasyPrint.
 * `--generate-docx`: Compiles a Workday/ATS-compliant Word document (`.docx`) from the final tailored markdown using `markdown-it-py` (CommonMark AST) + `python-docx` with semantic Word `Heading 1`–`Heading 4` styles and strict 7-bit ASCII sanitization (100% OS-independent, requiring zero external system binaries).
 
@@ -322,7 +323,7 @@ We provide several predefined configurations tailored for different hardware set
 1. **`config.yaml` (Active Configuration)**:
    The active configuration file loaded by CareerOS.
 2. **`config.openai.yaml` (Pure OpenAI-Assisted)**:
-   Runs exclusively via OpenAI API using `gpt-4.1-mini` for lightweight tasks and `gpt-4.1` for high-reasoning drafting, audit, and ingestion tasks.
+   Runs exclusively via OpenAI API using `gpt-6-luna` for lightweight tasks and `gpt-6.1-terra` for high-reasoning drafting, audit, and ingestion tasks.
 3. **`config.gemini.yaml` (Pure Google Gemini)**:
    Runs exclusively via Gemini API using `gemini-2.5-flash` and `gemini-2.5-pro`.
 4. **`config.low-vram-local.yaml` (Low VRAM Local-First)**:
@@ -376,6 +377,7 @@ SCORING:
 ```
 
 #### Track Frontmatter Overrides
+
 Any career track strategy file under `<LLM_WIKI_DIR>/wiki/strategies/tracks/<track>.md` can declare its universal `career_stream` and target `org_culture`:
 
 ```yaml
@@ -391,7 +393,7 @@ org_culture: corporate   # or 'startup'
 
 ## 🧪 Testing & Continuous Integration (CI)
 
-CareerOS includes a comprehensive test suite to ensure the stability and correctness of the ingestion, retrieval, scoring, and drafting nodes.
+CareerOS uses offline tests for ingestion, retrieval, scoring, and drafting. The intended testing approach and its limits are described in [docs/testing-approach.md](docs/testing-approach.md).
 
 ### Running Tests Locally
 
@@ -401,9 +403,27 @@ You can run the unit test suite locally using `uv`:
 uv run pytest
 ```
 
+The separate synthetic pipeline evaluation fixture lives in `evals/fixtures/fictional_llm_wiki/`; it contains only invented career data. Run its deterministic checks with:
+
+```bash
+uv run pytest evals/tests/test_fictional_profile_eval.py
+```
+
+The current checks cover source parsing, exact achievement retention, stable evidence references, support mapping and deterministic selection against manually labeled relevant claims plus one distractor, role-bullet provenance, and compression-manifest accounting for retained, combined, and omitted claims. They verify evidence-reference integrity, not semantic entailment; they do not measure model-based retrieval quality or establish prompt-injection resistance. The fixture also records adversarial scenarios for future model-backed drafting and broader factuality evaluations.
+
+Compression validation currently rejects duplicate role bullet text because the manifest identifies claims by text and cannot unambiguously distinguish identical claims. This is a conservative integrity check until the manifest carries distinct claim identities.
+
+An optional API-backed semantic collection run is available separately. It uses the generation and judge configurations under `evals/configs/`, with OpenAI generation and Gemini 4 Neon (`medium`) judging. Some configured model names are aliases; immutable deployment pinning has not yet been verified for all steps. It runs only the clean and adversarial-JD scenarios, writes a reviewable report under the ignored `evals/results/` directory, and requires explicit opt-in:
+
+```bash
+CAREEROS_RUN_SEMANTIC_REGRESSION=1 uv run pytest -m semantic_regression evals/tests/test_semantic_regression.py
+```
+
+Set `OPENAI_API_KEY` and `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) before running it. The initial mode collects judgments for human review; it does not create or replace a regression baseline. Do not treat judge results as ground truth.
+
 ### GitHub Actions CI Pipeline
 
-A GitHub Actions CI workflow is configured in `.github/workflows/test.yml`. It runs automatically on every `push` and `pull_request` to the `main` or `master` branches, performing the following steps:
+A GitHub Actions CI workflow is configured in `.github/workflows/pr-pipeline.yml`. It runs automatically on every `push` and `pull_request` to the `main` or `master` branches, performing the following steps:
 
 1. Checks out the repository.
 2. Installs `uv` using the official `astral-sh/setup-uv` action with dependency caching enabled.
@@ -420,7 +440,7 @@ To enforce high quality standards and prevent merging buggy code or unverified c
 3. Under **Branch protection rules**, click **Add branch protection rule** (or edit your existing rule for `main`/`master`).
 4. Set the **Branch name pattern** to `main` (or your default branch name).
 5. Check **Require status checks to pass before merging**.
-6. In the search box, search for **Run Unit Tests** and check it as a required status check.
+6. In the search box, select the **Unit Tests & Coverage**, **Ruff Lint Checks**, and **Mypy Type Verification** checks as required status checks.
 7. Click **Create** or **Save changes** at the bottom of the page.
 
 Now, GitHub will block any Pull Request from merging unless all unit tests pass successfully.
@@ -433,8 +453,8 @@ CareerOS treats your professional history as a queryable graph. By defining the 
 
 ### Structured Vault Layout (under `<LLM_WIKI_DIR>/`)
 
-- **Vault Root**: `schema.md`, `mappings.md`, `purpose.md`, `log.md`, `catalog.json`, `templates/*.css`, and `applications/` (`applications.yaml` CRM registry + nested `{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers).
-- **Canonical Knowledge Graph (`<LLM_WIKI_DIR>/wiki/`)**:
+* **Vault Root**: `schema.md`, `mappings.md`, `purpose.md`, `log.md`, `catalog.json`, `templates/*.css`, and `applications/` (`applications.yaml` CRM registry + nested `{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers).
+* **Canonical Knowledge Graph (`<LLM_WIKI_DIR>/wiki/`)**:
   1. **Experiences (`wiki/experiences/`)**: Canonical, structured records of professional roles (The Source of Truth).
   2. **Projects & Patents (`wiki/projects/`, `wiki/patents/`)**: Standalone, reusable accomplishments, cross-linked back to experiences via frontmatter (e.g., `organization: "[[acme-corp]]"`).
   3. **Skills & Languages (`wiki/skills/`, `wiki/languages/`)**: Deep capabilities and spoken languages, referencing specific experience nodes where they were demonstrated.
@@ -443,7 +463,9 @@ CareerOS treats your professional history as a queryable graph. By defining the 
   6. **Cover Letters (`wiki/cover-letters/`)**: Historical applications archived for style and tone consistency.
 
 ### 🌐 Visualizing Your Knowledge Graph
+
 CareerOS adheres strictly to **Andrej Karpathy's LLM-Wiki standard** (100% plain Markdown + YAML frontmatter + `[[wikilinks]]`). You can open and visualize your graph interchangeably using:
+
 * **VS Code / Cursor (Foam)**: In-editor interactive graph view and link autocompletion.
 * **Logseq**: 100% open-source privacy-first local desktop outliner.
 * **Obsidian**: Interactive 2D/3D knowledge graph with pre-configured semantic color coding.
@@ -493,7 +515,8 @@ When you compile a CV with PDF generation enabled (`--generate-pdf`), the engine
   * *Nested Grouped Compression:* Compresses merged historical experiences using a specialized LLM node and a prompt designed for tight nesting, rendering a clean, multi-role indented timeline with single-line impact statements.
 * **Drafter:** A high-fidelity executive writer that applies acronym expansion, aggressive quantification, and regional profile tailoring.
 * **Refiner:** Validates document density and page limits, checking length constraints and adjusting formatting if necessary to guarantee professional layout presentation.
-* **Auditor:** Acts as a **Brutally Honest Senior Recruiter**, hunting for weak metrics, "fluff," or style violations, feeding constructive adjustments back into the pipeline.
+* **Evidence Validator:** Checks that every experience and earlier-career achievement bullet cites selected evidence IDs backed by a wiki reference and raw source file. Export fails on a missing or invalid citation.
+* **HR/ATS Reviewer:** Acts as a **Brutally Honest Senior Recruiter**, evaluating positioning, JD fit, and style. The full critique is advisory, stored in the dossier, and written to `<cv-name>_hr_review.md` beside the CV.
 
 ---
 

@@ -1,12 +1,10 @@
 """Deterministic final-stage ATS & Executive CV renderer from StructuredCVDocument to Markdown."""
 
 import datetime
-import logging
 import re
 from typing import Any
 
-from docx_generator import normalize_markdown_tables
-from generation.formatting import robust_json_loads
+from generation.formatting import robust_json_loads, strip_wikilinks
 from schemas.cv_models import (
     ContactHeader,
     CVRoleEntry,
@@ -18,8 +16,6 @@ from schemas.cv_models import (
     StructuredCVDocument,
 )
 from utils import sanitize_ats_ascii
-
-logger = logging.getLogger(__name__)
 
 SLASH_VERB_MAP = {
     "Architected/deployed": "Architected and deployed",
@@ -37,7 +33,7 @@ def _clean_slash_verbs(text: str) -> str:
     cleaned = text.strip()
     for bad, good in SLASH_VERB_MAP.items():
         if cleaned.startswith(bad):
-            cleaned = good + cleaned[len(bad):]
+            cleaned = good + cleaned[len(bad) :]
     return re.sub(r"^([A-Z][a-z]+ed)/([a-z]+ed)\b", r"\1 and \2", cleaned)
 
 
@@ -103,11 +99,22 @@ def _render_key_skills(categories: list[SkillCategory]) -> list[str]:
     return lines if len(lines) > 1 else []
 
 
+def _format_iso_date_token(match: re.Match[str]) -> str:
+    """Convert YYYY-MM or YYYY-MM-DD into Workday-safe 'MMM YYYY'."""
+    year = int(match.group(1))
+    month = int(match.group(2))
+    try:
+        return datetime.date(year, month, 1).strftime("%b %Y")
+    except ValueError:
+        return match.group(0)
+
+
 def _normalize_ats_date_range(dates: str) -> str:
     """Normalize a role date range to strict Workday-safe ASCII 'MMM YYYY - MMM YYYY' or 'YYYY - YYYY'."""
     cleaned = sanitize_ats_ascii(dates).strip().strip("*")
     if not cleaned:
         return ""
+    cleaned = re.sub(r"\b((?:19|20)\d{2})-(\d{2})(?:-\d{2})?\b", _format_iso_date_token, cleaned)
     cleaned = re.sub(r"\s*[-]+\s*", " - ", cleaned)
     cleaned = re.sub(r"\s+\bto\b\s+", " - ", cleaned, flags=re.IGNORECASE)
     return re.sub(r"\s{2,}", " ", cleaned).strip()
@@ -129,7 +136,7 @@ def _render_single_role(role: CVRoleEntry) -> list[str]:
         meta_parts.append(norm_dates)
 
     emp_type = role.employment_type.strip()
-    if emp_type and emp_type.lower() not in {"permanent", "full-time", "full time", ""}:
+    if emp_type and emp_type.lower() not in {"permanent", "full-time", "full time", "full_time", ""}:
         clean_emp = sanitize_ats_ascii(emp_type.strip("()* "))
         if clean_emp:
             meta_parts.append(clean_emp)
@@ -317,9 +324,7 @@ def _reconcile_earlier_career_roles(
     earlier_roles: list[CVRoleEntry],
     cutoff_years: int = 15,
 ) -> tuple[list[CVRoleEntry], list[CVRoleEntry]]:
-    """Deterministically promote any role in earlier_roles ending within cutoff_years back to experience_roles."""
-    if not earlier_roles:
-        return roles, earlier_roles
+    """Promote recent roles from earlier_roles and always sort experience_roles reverse-chronologically."""
     current_year = datetime.date.today().year
     promoted: list[CVRoleEntry] = []
     true_earlier: list[CVRoleEntry] = []
@@ -329,8 +334,6 @@ def _reconcile_earlier_career_roles(
             promoted.append(role)
         else:
             true_earlier.append(role)
-    if not promoted:
-        return roles, true_earlier
     merged = list(roles) + promoted
     merged.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
     return merged, true_earlier
@@ -401,24 +404,20 @@ def validate_no_cv_placeholders(text: str) -> None:
     for pat in _PLACEHOLDER_PATTERNS:
         match = pat.search(text)
         if match:
-            raise ValueError(f"Generated CV contains forbidden template placeholder or chatbot text: {match.group(0)!r}")
+            raise ValueError(
+                f"Generated CV contains forbidden template placeholder or chatbot text: {match.group(0)!r}"
+            )
 
 
-def compress_structured_cv_deterministically(
-    cv: StructuredCVDocument, max_pages: int
-) -> StructuredCVDocument:
-    """Deterministically enforce per-role bullet caps calibrated to page budget (Role 1 max 4-6, Roles 2+ max 3-4)."""
-    role1_cap = 4 if max_pages == 1 else (6 if max_pages >= 3 else 5)
-    other_cap = 3 if max_pages == 1 else 4
-    earlier_cap = 2 if max_pages >= 3 else 1
-    for idx, role in enumerate(cv.experience_roles):
-        cap = role1_cap if idx == 0 else other_cap
-        if len(role.bullets) > cap:
-            role.bullets = role.bullets[:cap]
-    for role in cv.earlier_career_roles:
-        if len(role.bullets) > earlier_cap:
-            role.bullets = role.bullets[:earlier_cap]
-    return cv
+def _strip_wikilinks_from_values(value: Any) -> Any:
+    """Clean string values after parsing, preserving JSON arrays and object keys."""
+    if isinstance(value, str):
+        return strip_wikilinks(value)
+    if isinstance(value, list):
+        return [_strip_wikilinks_from_values(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _strip_wikilinks_from_values(item) for key, item in value.items()}
+    return value
 
 
 def parse_and_render_structured_cv(
@@ -427,35 +426,19 @@ def parse_and_render_structured_cv(
     max_pages: int | None = None,
     earlier_career_mode: str = "compact_h3",
     cutoff_years: int = 15,
-) -> tuple[dict[str, Any] | None, str]:
-    """Validate StructuredCVDocument JSON if present, reject placeholders, and render ATS-safe Markdown."""
-    if "{" in raw_content and "}" in raw_content:
-        try:
-            data = robust_json_loads(raw_content)
-            if isinstance(data, dict) and any(
-                k in data for k in ("professional_summary", "experience_roles", "skill_categories")
-            ):
-                cv_doc = StructuredCVDocument.model_validate(data)
-                if max_pages is not None:
-                    cv_doc = compress_structured_cv_deterministically(cv_doc, max_pages)
-                rendered_md = render_ats_markdown(
-                    cv_doc,
-                    strategy_region=region,
-                    earlier_career_mode=earlier_career_mode,
-                    cutoff_years=cutoff_years,
-                )
-                validate_no_cv_placeholders(rendered_md)
-                return cv_doc.model_dump(), rendered_md
-        except ValueError:
-            raise
-        except Exception as e:
-            logger.debug("Output was not StructuredCVDocument JSON (%s); using normalized markdown.", e)
-
-    cleaned = raw_content
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:markdown)?\n", "", cleaned)
-        cleaned = re.sub(r"\n```$", "", cleaned).strip()
-    rendered_fallback = sanitize_ats_ascii(normalize_markdown_tables(cleaned))
-    validate_no_cv_placeholders(rendered_fallback)
-    return None, rendered_fallback
-
+) -> tuple[dict[str, Any], str]:
+    """Require a typed StructuredCVDocument and render it to ATS-safe Markdown."""
+    _ = max_pages
+    validate_no_cv_placeholders(raw_content)
+    data = robust_json_loads(raw_content)
+    if not isinstance(data, dict):
+        raise ValueError("Drafter output must be a JSON object matching StructuredCVDocument.")
+    cv_doc = StructuredCVDocument.model_validate(_strip_wikilinks_from_values(data))
+    rendered_md = render_ats_markdown(
+        cv_doc,
+        strategy_region=region,
+        earlier_career_mode=earlier_career_mode,
+        cutoff_years=cutoff_years,
+    )
+    validate_no_cv_placeholders(rendered_md)
+    return cv_doc.model_dump(), rendered_md

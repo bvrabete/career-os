@@ -1,0 +1,41 @@
+Draft the narrative sections and optional light bullet phrasings as a JSON object matching the DraftNarrativeOutput schema.
+
+CRITICAL GROUNDING RULES:
+- Role titles, organizations, dates, and bullet counts are LOCKED upstream. Do NOT invent new bullets or echo job description requirements.
+- In `bullet_phrasings`, you may ONLY reference exact `evidence_id` values listed below to lightly polish phrasing for tone and conciseness while preserving all numbers, tools, and outcomes verbatim (never round or approximate numbers).
+- In `selected_projects` and `patents_and_publications`, include ONLY items from RETRIEVED PROJECTS / PATENTS below (or leave empty if None).
+
+Job Description:
+{job_description}
+
+{feedback_instruction}
+
+---
+SUBJECT, VOICE & STRATEGY CONTEXT:
+{strategy_info}
+
+---
+LOCKED EVIDENCE ITEMS (keyed by evidence_id):
+{selection_manifest_text}
+
+---
+SKILL BRIDGING MAP:
+{skill_bridge_text}
+
+---
+RETRIEVED PROJECTS:
+{projects_text}
+
+---
+RETRIEVED PATENTS & PUBLICATIONS:
+{patents_text}
+
+---
+EDUCATION ENTRIES:
+{education_text}
+
+---
+CANDIDATE VERIFIED SKILLS & SPOKEN LANGUAGES:
+{skills_text}
+
+Return ONLY a valid JSON object matching DraftNarrativeOutput.

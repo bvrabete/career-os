@@ -8,14 +8,20 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
 from generation.audit_checks import evaluate_audit_result
+from generation.claim_validation import (
+    validate_compression_manifest,
+    validate_cv_bullet_evidence,
+)
 from generation.cv_renderer import (
-    parse_and_render_structured_cv,
     render_ats_markdown,
 )
 from generation.formatting import (
     check_typesetting_budget as check_typesetting_budget,
-    handle_interactive_audit as _handle_interactive_audit,
-    strip_wikilinks,
+)
+from generation.node_helpers import (
+    resolve_max_pages as _resolve_max_pages,
+    retrieve_typed_education,
+    retrieve_typed_languages,
 )
 from generation.helpers import (
     _resolve_compressed_cv_doc,
@@ -25,29 +31,31 @@ from generation.helpers import (
     discover_available_strategies,
     generate_skill_bridging_map,
     get_subject_info,
-    invoke_drafter_llm_with_fallback,
     llm_text,
     load_prompt,
-    parse_and_sort_chronological_entries,
     resolve_regional_strategy,
     resolve_track_strategy,
     retrieve_and_deduplicate_education,
     retrieve_and_score_case_studies,
-    retrieve_and_score_experiences,
     retrieve_and_score_notes,
     retrieve_and_score_patents,
     retrieve_and_score_projects,
     retrieve_few_shots,
     retrieve_languages,
+    retrieve_raw_experiences,
     retrieve_voice_guide,
     robust_json_loads,
 )
+from generation.drafter import node_drafter
 from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
+from schemas.cv_models import StructuredCVDocument
 import generation.skills_helper as skills_helper
 from generation.state import AnalyzerOutput, CVPipelineState, RegionalStrategy, TrackStrategy
 from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
 
 logger = logging.getLogger(__name__)
+
+__all__ = ["node_analyzer", "node_retriever", "node_drafter", "node_refiner", "node_compressor", "node_auditor"]
 
 
 def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
@@ -61,13 +69,16 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
     default_strategy = get_strategy_default()
     if not available_tracks:
         available_tracks = [
-            "engineering-management", "staff-principal", "executive", "startup-founding-engineer", "general-engineering"
+            "engineering-management",
+            "staff-principal",
+            "executive",
+            "startup-founding-engineer",
+            "general-engineering",
         ]
 
     analyzer_template = load_prompt("analyzer.txt")
     prompt = (
-        analyzer_template
-        .replace("{AVAILABLE_STRATEGIES}", ", ".join(available_locations))
+        analyzer_template.replace("{AVAILABLE_STRATEGIES}", ", ".join(available_locations))
         .replace("{AVAILABLE_TRACKS}", ", ".join(available_tracks))
         .replace("{DEFAULT_STRATEGY}", default_strategy)
         .replace("{JOB_DESCRIPTION}", jd)
@@ -117,27 +128,7 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
         if track == "startup-founding-engineer" or employer_archetype == "early_stage_startup":
             parallel_venture_policy = "highlight_entrepreneurial"
     except Exception as e:
-        logger.warning("Failed to parse JSON from Analyzer, falling back to heuristics: %s", e)
-        persona = content
-        keywords = []
-        locations = []
-        expectations = "Standard professional CV"
-        region = default_strategy
-        track = ""
-        org_type = "direct_employer"
-        agency_name = ""
-        employer_name = ""
-        target_org = "unknown-company"
-        target_role = "unknown-role"
-        career_stream = "professional_ic"
-        career_level = "senior"
-        work_mode = "unspecified"
-        employment_contract = "unspecified"
-        host_country = None
-        job_family = ""
-        industry_domain = ""
-        employer_archetype = "enterprise_corporate"
-        parallel_venture_policy = "strict_single_timeline"
+        raise ValueError("Analyzer output or strategy reconciliation failed") from e
 
     strategy_override = state.get("strategy_override", "")
     if strategy_override:
@@ -179,8 +170,6 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     logger.info("--- NODE B: RETRIEVER ---")
     llm = get_model_for_step("RETRIEVAL", format="json")
 
-    jd = state.get("job_description", "")
-    persona = state.get("target_persona", "")
     keywords = state.get("primary_keywords", [])
     region = state.get("target_region", get_strategy_default())
     track = state.get("target_track", "engineering-management")
@@ -194,17 +183,13 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     strategy_obj = RegionalStrategy.from_markdown(strategy_text)
     track_obj = TrackStrategy.from_markdown(track_strategy_text)
 
-    selected_content, retrieved_exp_slugs = retrieve_and_score_experiences(
-        llm,
-        keywords,
-        persona,
-        jd,
-        max_pages=strategy_obj.max_pages,
-        target_track=track,
+    selected_content, retrieved_exp_slugs = retrieve_raw_experiences(
+        wiki_dir=wiki_dir,
         org_culture=track_obj.org_culture,
         parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
     )
     education_content = retrieve_and_deduplicate_education(wiki_dir)
+    typed_education = [item.model_dump() for item in retrieve_typed_education(wiki_dir)]
 
     skills_dir = wiki_dir / "wiki" / "skills"
     skills_content = skills_helper.get_compact_skills_list(skills_dir, retrieved_exp_slugs)
@@ -216,6 +201,7 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     case_studies_entries = retrieve_and_score_case_studies(wiki_dir, keywords, retrieved_exp_slugs)
     few_shot_examples = retrieve_few_shots(wiki_dir, keywords)
     languages_content = retrieve_languages(wiki_dir)
+    typed_languages = [item.model_dump() for item in retrieve_typed_languages(wiki_dir)]
     voice_guide = retrieve_voice_guide(wiki_dir)
     role_bundles = assemble_role_evidence_bundles(wiki_dir, selected_content)
 
@@ -239,9 +225,11 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         "selected_entries": selected_content,
         "role_bundles": role_bundles,
         "education_entries": education_content,
+        "typed_education": typed_education,
         "skills_entries": skills_content,
         "all_candidate_skills": all_candidate_skills,
         "languages_entries": languages_content,
+        "typed_languages": typed_languages,
         "projects_entries": projects_entries,
         "patents_entries": patents_entries,
         "notes_entries": notes_entries,
@@ -258,101 +246,7 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
-def _resolve_max_pages(state: CVPipelineState) -> int:
-    """Resolve the target maximum page count from state metadata or strategy description."""
-    strategy_meta = state.get("strategy_metadata")
-    if strategy_meta and hasattr(strategy_meta, "max_pages"):
-        return int(strategy_meta.max_pages)
-
-    strategy_text = state.get("strategy_info", "").lower()
-    if "3 pages" in strategy_text or "3-page" in strategy_text:
-        return 3
-    if "1 page" in strategy_text or "1-page" in strategy_text:
-        return 1
-    return 2
-
-
-def node_drafter(state: CVPipelineState) -> dict[str, Any]:
-    """Draft the resume/CV using SystemMessage constraints and externalized drafter prompts."""
-    logger.info("--- NODE C: DRAFTER ---")
-    llm = get_model_for_step("DRAFTING")
-
-    jd = state.get("job_description", "")
-    entries = state.get("selected_entries", [])
-    education = state.get("education_entries", [])
-    skills = state.get("skills_entries", [])
-    strategy = state.get("strategy_info", "")
-    feedback = state.get("audit_feedback", "")
-    refiner_feedback = state.get("refiner_feedback", "")
-
-    projects = state.get("projects_entries", [])
-    patents = state.get("patents_entries", [])
-    notes = state.get("notes_entries", [])
-    case_studies = state.get("case_studies_entries", [])
-    few_shots = state.get("few_shot_examples", [])
-    skill_bridge = state.get("skill_bridging_map", {})
-    languages = state.get("languages_entries", [])
-
-    skills_text = "\n".join(skills)
-    if languages:
-        skills_text += "\n\nSPOKEN LANGUAGES:\n" + "\n".join(languages)
-
-    feedback_instruction = ""
-    if feedback:
-        feedback_instruction += f"\nCRITICAL AUDIT FEEDBACK TO INCORPORATE: {feedback}"
-    if refiner_feedback:
-        feedback_instruction += f"\nCRITICAL DENSITY/LENGTH FEEDBACK: {refiner_feedback}"
-
-    chronological_entries_text = parse_and_sort_chronological_entries(entries)
-
-    manifest = state.get("selection_manifest")
-    selection_manifest_text = "None"
-    if manifest and isinstance(manifest, dict):
-        selected_ev = manifest.get("selected_evidence", [])
-        if selected_ev:
-            lines = [
-                f"- [{item.get('role_or_project', 'Evidence')}] {item.get('text', '')}"
-                for item in selected_ev
-                if isinstance(item, dict)
-            ]
-            selection_manifest_text = "\n".join(lines)
-
-    system_prompt = load_prompt("drafter_system.txt")
-    user_template = load_prompt("drafter_user.txt")
-
-    prompt = user_template.format(
-        job_description=jd,
-        feedback_instruction=feedback_instruction,
-        strategy_info=strategy,
-        selection_manifest_text=selection_manifest_text,
-        skill_bridge_text=json.dumps(skill_bridge, indent=2) if skill_bridge else "None",
-        few_shots_text="\n\n".join(few_shots),
-        chronological_entries_text=chronological_entries_text,
-        projects_text="\n\n".join(projects),
-        patents_text="\n\n".join(patents),
-        notes_text="\n\n".join(notes),
-        case_studies_text="\n\n".join(case_studies),
-        education_text="\n\n".join(education),
-        skills_text=skills_text,
-    )
-
-    response = invoke_drafter_llm_with_fallback(llm, system_prompt, prompt)
-    raw_content = strip_wikilinks(llm_text(response.content))
-    region = str(state.get("target_region") or "emea")
-    max_pages = _resolve_max_pages(state)
-    strat_meta = state.get("strategy_metadata")
-    ec_policy = getattr(strat_meta, "earlier_career_policy", None)
-    ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
-    ec_cutoff = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
-    structured_dict, clean_draft = parse_and_render_structured_cv(
-        raw_content, region=region, max_pages=max_pages, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff
-    )
-    if structured_dict is not None:
-        return {"structured_cv": structured_dict, "draft_cv": clean_draft}
-    return {"draft_cv": clean_draft}
-
-
-def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "auditor"]]:
+def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "evidence_validator"]]:
     """Verify that the drafted CV does not violate calibrated typesetting limits."""
     logger.info("--- NODE D: REFINER GUARD ---")
     draft = state.get("draft_cv", "")
@@ -362,7 +256,14 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "audit
     compression_count = state.get("compression_count", 0)
 
     if is_over:
-        goto_node: Literal["compressor", "auditor"] = "compressor" if compression_count < 2 else "auditor"
+        goto_node: Literal["compressor", "evidence_validator"] = (
+            "compressor" if compression_count < 2 else "evidence_validator"
+        )
+        overflow_warning = (
+            f"Page budget ({max_pages}p) still exceeded after 2 compression passes ({words} words, {bullets} bullets)."
+            if goto_node == "evidence_validator"
+            else ""
+        )
         if goto_node == "compressor":
             logger.warning(
                 "Refiner guard triggered fast compressor (pass %d/2) due to page budget overflow.",
@@ -374,6 +275,7 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "audit
                 "refiner_feedback": feedback,
                 "total_words": words,
                 "total_bullet_lines": bullets,
+                "budget_overflow_warning": overflow_warning,
             },
             goto=goto_node,
         )
@@ -384,18 +286,33 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "audit
             "refiner_feedback": "",
             "total_words": words,
             "total_bullet_lines": bullets,
+            "budget_overflow_warning": "",
         },
-        goto="auditor",
+        goto="evidence_validator",
     )
+
+
+def _format_compression_priority_guidance(manifest: dict[str, Any]) -> str:
+    """Format protected sole-support evidence IDs and bullet utility priorities for compressor."""
+    sole_ids = [str(eid) for eid in manifest.get("sole_support_evidence_ids", []) if eid]
+    selected = [item for item in manifest.get("selected_evidence", []) if isinstance(item, dict)]
+    lines: list[str] = []
+    if sole_ids:
+        lines.append("PROTECTED sole essential-requirement evidence IDs (do not omit): " + ", ".join(sole_ids))
+    if selected:
+        scored = sorted(
+            selected,
+            key=lambda item: float(item.get("priority_score") or item.get("existing_role_score") or 0.0),
+        )
+        lowest = [f"{item.get('id', '')} ({item.get('role_or_project', '')})" for item in scored[:5]]
+        lines.append("Lowest-priority evidence candidates for trimming/condensing first: " + ", ".join(lowest))
+    return "\n".join(lines) if lines else "None"
 
 
 def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     """Compress the drafted CV to strictly fit the typesetting page budget returning typed data."""
     logger.info("--- NODE E: FAST COMPRESSOR ---")
-    try:
-        llm = get_model_for_step("COMPRESSION")
-    except Exception:
-        llm = get_model_for_step("REFINEMENT")
+    llm = get_model_for_step("COMPRESSION")
 
     draft = state.get("draft_cv", "")
     jd = state.get("job_description", "")
@@ -409,26 +326,39 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     refiner_feedback = state.get("refiner_feedback", "")
     cv_input = _resolve_compressor_input(state, draft)
 
+    manifest = state.get("selection_manifest") or {}
+    priority_guidance = _format_compression_priority_guidance(manifest)
+
     compressor_template = load_prompt("compressor.txt")
     prompt = (
-        compressor_template
-        .replace("{max_pages}", str(max_pages))
+        compressor_template.replace("{max_pages}", str(max_pages))
         .replace("{target_words}", str(word_limit))
         .replace("{target_bullet_lines}", str(bullet_limit))
         .replace("{current_metrics}", current_metrics)
         .replace("{refiner_feedback}", refiner_feedback)
+        .replace("{priority_guidance}", priority_guidance)
         .replace("{structured_cv_json}", cv_input)
         .replace("{job_description}", jd)
     )
 
     region = str(state.get("target_region") or "emea")
     compression_count = state.get("compression_count", 0) + 1
+    before_doc = StructuredCVDocument.model_validate(state.get("structured_cv") or {})
     cv_doc = _resolve_compressed_cv_doc(llm, prompt, state, max_pages)
+    validate_compression_manifest(before_doc, cv_doc)
+    selected_ids = {
+        str(item.get("id"))
+        for item in manifest.get("selected_evidence", [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    validate_cv_bullet_evidence(cv_doc, selected_ids)
 
     ec_policy = getattr(state.get("strategy_metadata"), "earlier_career_policy", None)
     ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
     ec_cutoff = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
-    rendered_md = render_ats_markdown(cv_doc, strategy_region=region, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff)
+    rendered_md = render_ats_markdown(
+        cv_doc, strategy_region=region, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff
+    )
     return {
         "structured_cv": cv_doc.model_dump(),
         "draft_cv": rendered_md,
@@ -436,14 +366,13 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
-def node_auditor(state: CVPipelineState) -> Command[Literal["drafter", "__end__"]]:
-    """Perform a human-like ATS compliance audit, returning a PASS or a checklist of rewrite actions."""
+def node_auditor(state: CVPipelineState) -> dict[str, Any]:
+    """Run the advisory HR/ATS review after deterministic evidence validation."""
     logger.info("--- NODE D: AUDITOR ---")
     llm = get_model_for_step("AUDIT")
 
     jd = state.get("job_description", "")
     draft = state.get("draft_cv", "")
-    current_iterations = state.get("iteration_count", 0)
     strategy = state.get("strategy_info", "")
 
     auditor_template = load_prompt("auditor.txt")
@@ -451,13 +380,22 @@ def node_auditor(state: CVPipelineState) -> Command[Literal["drafter", "__end__"
     all_skills = state.get("all_candidate_skills", [])
     if all_skills:
         skills.append("All Verified Wiki Skills: " + ", ".join(all_skills))
+    manifest = state.get("selection_manifest") or {}
+    selected_evidence = [
+        item for item in manifest.get("selected_evidence", []) if isinstance(item, dict)
+    ]
+    if selected_evidence:
+        evidence_lines = [
+            f"- [{item.get('id', '')}] ({item.get('role_or_project', '')}) {item.get('text', '')}"
+            for item in selected_evidence
+        ]
+        skills.append("\nVerified Selected Career Evidence (source-backed claims):\n" + "\n".join(evidence_lines))
     skills_text = "\n".join(skills)
     skill_bridge = state.get("skill_bridging_map", {})
     skill_bridge_str = json.dumps(skill_bridge, indent=2) if skill_bridge else "None"
 
     prompt = (
-        auditor_template
-        .replace("{job_description}", jd)
+        auditor_template.replace("{job_description}", jd)
         .replace("{draft_cv}", draft)
         .replace("{candidate_skills}", skills_text)
         .replace("{skill_bridging_map}", skill_bridge_str)
@@ -467,23 +405,11 @@ def node_auditor(state: CVPipelineState) -> Command[Literal["drafter", "__end__"
     response = llm.invoke([HumanMessage(content=prompt)])
     feedback = llm_text(response.content).strip()
     max_pages = _resolve_max_pages(state)
-    audit_passed, ats_score, checklist, stored_feedback = evaluate_audit_result(
-        feedback, draft, max_pages=max_pages
-    )
-    if not audit_passed and checklist and state.get("interactive", False):
-        handled, custom_feedback = _handle_interactive_audit(checklist, ats_score)
-        if handled:
-            stored_feedback = custom_feedback
-            audit_passed = stored_feedback.strip().upper() == "PASS"
-
-    is_pass = audit_passed or (current_iterations + 1) >= 3
-    goto_target: Literal["drafter", "__end__"] = "__end__" if is_pass else "drafter"
-    update_payload: dict[str, Any] = {
-        "audit_feedback": stored_feedback,
+    audit_passed, ats_score, checklist, stored_feedback = evaluate_audit_result(feedback, draft, max_pages=max_pages)
+    return {
+        "hr_review_critique": feedback,
+        "hr_review_status": "pass" if audit_passed else "review_required",
         "ats_scorecard": ats_score,
-        "iteration_count": current_iterations + 1,
+        "audit_feedback": stored_feedback,
+        "iteration_count": state.get("iteration_count", 0) + 1,
     }
-    if goto_target == "drafter":
-        update_payload["compression_count"] = 0
-
-    return Command(update=update_payload, goto=goto_target)

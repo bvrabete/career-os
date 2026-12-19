@@ -30,8 +30,10 @@ from generation.helpers import (
     robust_json_loads,
     score_by_keywords,
 )
+from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.pruning import _compress_and_wrap_experiences
 from langchain_core.messages import AIMessage
+from schemas.cv_models import SkillBridgingOutput
 
 # Suppress debug/info logging during tests
 logging.basicConfig(level=logging.ERROR)
@@ -69,16 +71,19 @@ class TestGenerationHelpersAdditional:
         mock_llm = MagicMock()
         mock_response = MagicMock()
         mock_response.content = '```json\n{"java": "kotlin", "pytest": "unittest"}\n```'
-        mock_llm.invoke.return_value = mock_response
+        mock_llm.with_structured_output.return_value.invoke.return_value = SkillBridgingOutput(
+            mappings={"java": "kotlin", "pytest": "unittest"}
+        )
 
         # Success
         res = generate_skill_bridging_map(mock_llm, ["java", "pytest"], ["kotlin", "unittest"])
         assert res.get("java") == "kotlin"
 
         # Exception
-        mock_llm.invoke.side_effect = Exception("LLM call failed")
-        res = generate_skill_bridging_map(mock_llm, ["java"], ["kotlin"])
-        assert res == {}
+        mock_llm.with_structured_output.return_value.invoke.side_effect = Exception("LLM call failed")
+        with pytest.raises(RuntimeError, match="Structured LLM invocation failed") as exc:
+            generate_skill_bridging_map(mock_llm, ["java"], ["kotlin"])
+        assert str(exc.value.__cause__) == "LLM call failed"
 
     def test_compress_experience_llm(self):
         """Test compress_experience_llm success and exception handling."""
@@ -97,8 +102,9 @@ class TestGenerationHelpersAdditional:
         mock_llm.invoke.side_effect = Exception("LLM failed")
         with patch("generation.helpers.get_model_for_step", return_value=mock_llm), \
              patch("generation.helpers.load_prompt", return_value="Compress template"):
-            res = compress_experience_llm("Detailed experience text")
-            assert res == "Detailed experience text"
+            with pytest.raises(RuntimeError, match="Experience compression failed") as exc:
+                compress_experience_llm("Detailed experience text")
+            assert str(exc.value.__cause__) == "LLM failed"
 
     # 3. Recent Experience Pruning and Achievement Extraction
     def test_prune_recent_frontmatter(self):
@@ -107,12 +113,32 @@ class TestGenerationHelpersAdditional:
             "title": "Staff Software Engineer",
             "organization": "[[google-cloud]]",
             "dates": {"start": "2020-01-01", "end": "Present"},
-            "tracks": ["Engineering", "Leadership"]
+            "tracks": ["Engineering", "Leadership"],
+            "sources": ["raw/career-history.md"],
         }
         res = _prune_recent_frontmatter(fm, "Permanent")
         assert "Staff Software Engineer" in res
         assert "google-cloud" in res
         assert "Permanent" in res
+        assert "raw/career-history.md" in res
+
+    def test_prune_recent_experience_preserves_source_attribution(self) -> None:
+        """Pruned role entries keep their raw source paths for later evidence validation."""
+        content = """---
+title: Software Engineer
+organization: Copper Fern Systems
+dates:
+  start: 2018-02-01
+  end: 2022-03-31
+sources:
+  - raw/rowan-career-history.md
+---
+- Reworked three PostgreSQL queries, reducing p95 response time from 820 milliseconds to 510 milliseconds.
+"""
+
+        pruned = prune_recent_experience(content, keywords=["PostgreSQL"], max_pages=2)
+
+        assert parse_experience_entry_to_dict(pruned)["source_files"] == ["raw/rowan-career-history.md"]
 
     def test_extract_and_clean_achievements(self):
         """Test _extract_and_clean_achievements splits bullet points and paragraphs."""
@@ -232,8 +258,9 @@ Outro"""
         mock_llm.invoke.side_effect = Exception("LLM failure")
         with patch("generation.helpers.get_model_for_step", return_value=mock_llm), \
              patch("generation.helpers.load_prompt", return_value="template"):
-            res = compress_grouped_experience_llm("Grouped text here")
-            assert res == "Grouped text here"
+            with pytest.raises(RuntimeError, match="Grouped experience compression failed") as exc:
+                compress_grouped_experience_llm("Grouped text here")
+            assert str(exc.value.__cause__) == "LLM failure"
 
     # 5. Project, Patent, and Note Retrieval
     def test_retrieve_and_score_projects(self):
@@ -321,7 +348,8 @@ Outro"""
         # Test exception path inside _parse_education_candidate
         mock_path = MagicMock(spec=Path)
         mock_path.read_text.side_effect = Exception("Read failed")
-        assert _parse_education_candidate(mock_path) is None
+        with pytest.raises(Exception, match="Read failed"):
+            _parse_education_candidate(mock_path)
 
     # 7. Few Shots Retrieval and Truncation
     def test_retrieve_few_shots_scenarios(self):
@@ -353,51 +381,14 @@ Outro"""
         res = invoke_drafter_llm_with_fallback(mock_llm, "system instructions", "user prompt")
         assert res.content == "Perfect CV Draft"
 
-    def test_invoke_drafter_llm_with_fallback_not_rate_limit(self):
-        """Test invoke_drafter_llm_with_fallback re-raising non-rate-limit exceptions."""
-        mock_llm = MagicMock()
-        mock_llm.invoke.side_effect = ValueError("Some standard value error")
-        with pytest.raises(ValueError):
-            invoke_drafter_llm_with_fallback(mock_llm, "system", "prompt")
-
-    @patch("generation.helpers.get_fallback_model_for_step")
-    def test_invoke_drafter_llm_with_fallback_rate_limit_no_fallback_model(self, mock_fallback_model):
-        """Test invoke_drafter_llm_with_fallback rate limit where no fallback model is configured."""
-        mock_llm = MagicMock()
-        mock_llm.invoke.side_effect = Exception("rate_limit_exceeded: TPM limit reached.")
-        mock_fallback_model.return_value = None
-
-        with pytest.raises(Exception) as ctx:
-            invoke_drafter_llm_with_fallback(mock_llm, "system", "prompt")
-        assert "rate_limit_exceeded" in str(ctx.value)
-
-    @patch("generation.helpers.get_fallback_model_for_step")
-    def test_invoke_drafter_llm_with_fallback_rate_limit_with_successful_fallback(self, mock_fallback_model):
-        """Test invoke_drafter_llm_with_fallback rate limit successfully recovering via fallback model."""
-        mock_llm = MagicMock()
-        mock_llm.invoke.side_effect = Exception("limit_exceeded: Rate limit reached.")
-
-        mock_fallback = MagicMock()
-        mock_fallback.invoke.return_value = AIMessage(content="Draft from fallback model")
-        mock_fallback_model.return_value = mock_fallback
-
-        res = invoke_drafter_llm_with_fallback(mock_llm, "system", "prompt")
-        assert res.content == "Draft from fallback model"
-
-    @patch("generation.helpers.get_fallback_model_for_step")
-    def test_invoke_drafter_llm_with_fallback_rate_limit_with_failing_fallback(self, mock_fallback_model):
-        """Test invoke_drafter_llm_with_fallback rate limit where configured fallback model also fails."""
-        mock_llm = MagicMock()
-        mock_llm.invoke.side_effect = Exception("rate_limit: TPM reached")
-
-        mock_fallback = MagicMock()
-        mock_fallback.invoke.side_effect = Exception("Fallback model connection timeout")
-        mock_fallback_model.return_value = mock_fallback
-
-        with pytest.raises(Exception) as ctx:
-            invoke_drafter_llm_with_fallback(mock_llm, "system", "prompt")
-        # Should raise the ORIGINAL rate limit error
-        assert "rate_limit" in str(ctx.value)
+    @pytest.mark.parametrize("message", ["standard failure", "rate_limit_exceeded", "socket timeout"])
+    def test_drafter_failure_stops_without_another_model_call(self, message):
+        model = MagicMock()
+        model.invoke.side_effect = ValueError(message)
+        with pytest.raises(RuntimeError, match="Drafting model invocation failed") as exc:
+            invoke_drafter_llm_with_fallback(model, "system", "prompt")
+        assert str(exc.value.__cause__) == message
+        assert model.invoke.call_count == 1
 
     def test_heading_double_hash_sanitization(self):
         """Verify regex cleans duplicate heading hash markers cleanly."""

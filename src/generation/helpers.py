@@ -15,7 +15,6 @@ from langchain_core.messages import HumanMessage
 from schemas.cv_models import StructuredCVDocument
 from generation.state import CVPipelineState
 from kb_config import (
-    get_fallback_model_for_step,
     get_model_for_step,
     get_strategy_default,
     get_wiki_dir,
@@ -38,6 +37,7 @@ from generation.formatting import (
     llm_text,
     load_prompt,
     parse_and_sort_chronological_entries,
+    format_experience_headers,
     robust_json_loads,
     strip_wikilinks,
 )
@@ -94,6 +94,8 @@ from generation.pruning import (
     prune_recent_experience,
     retrieve_and_score_experiences,
 )
+from generation.node_helpers import apply_compression_plan, retrieve_raw_experiences
+from schemas.cv_models import CompressionPlanOutput
 
 logger = logging.getLogger(__name__)
 
@@ -135,14 +137,20 @@ def _resolve_compressor_input(state: CVPipelineState, draft: str) -> str:
 def _resolve_compressed_cv_doc(
     llm: Any, prompt: str, state: CVPipelineState, max_pages: int
 ) -> StructuredCVDocument:
-    """Invoke structured LLM to compress StructuredCVDocument, failing fast on error."""
+    """Invoke structured LLM for CompressionPlanOutput and apply it deterministically to before_doc."""
     _ = max_pages
-    res = invoke_structured_llm(llm, StructuredCVDocument, [HumanMessage(content=prompt)])
+    res = invoke_structured_llm(llm, CompressionPlanOutput, [HumanMessage(content=prompt)])
     if isinstance(res, StructuredCVDocument):
         return res
+    if isinstance(res, CompressionPlanOutput):
+        before_doc = StructuredCVDocument.model_validate(state.get("structured_cv") or {})
+        return apply_compression_plan(before_doc, res)
     if isinstance(res, dict):
+        if "omissions" in res or "rewrites" in res:
+            before_doc = StructuredCVDocument.model_validate(state.get("structured_cv") or {})
+            return apply_compression_plan(before_doc, CompressionPlanOutput.model_validate(res))
         return StructuredCVDocument.model_validate(res)
-    raise ValueError(f"Compressor LLM returned unexpected non-StructuredCVDocument output: {type(res).__name__}")
+    raise ValueError(f"Compressor LLM returned unexpected output: {type(res).__name__}")
 
 
 __all__ = [
@@ -156,6 +164,7 @@ __all__ = [
     "compress_experience_to_one_liner_llm",
     "compress_grouped_experience_llm",
     "parse_and_sort_chronological_entries",
+    "format_experience_headers",
     "invoke_drafter_llm_with_fallback",
     "get_subject_info",
     "discover_available_strategies",
@@ -172,8 +181,8 @@ __all__ = [
     "calculate_experience_weight",
     "prune_recent_experience",
     "retrieve_and_score_experiences",
+    "retrieve_raw_experiences",
     "get_model_for_step",
-    "get_fallback_model_for_step",
     "get_wiki_dir",
     "get_strategy_default",
     "check_typesetting_budget",

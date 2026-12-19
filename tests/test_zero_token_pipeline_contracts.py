@@ -11,7 +11,9 @@ import yaml
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableLambda
 
+import generation.formatting as formatting
 from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.formatting import invoke_structured_llm
 from generation.grouping import _is_old_role
@@ -27,6 +29,11 @@ class DeterministicStructuredChatModel(BaseChatModel):
 
     responses: list[str]
     call_idx: int = 0
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
+        """Use deterministic JSON responses through the structured-output interface."""
+        _ = kwargs
+        return RunnableLambda(lambda messages: schema.model_validate_json(str(self.invoke(messages).content)))
 
     @property
     def _llm_type(self) -> str:
@@ -52,7 +59,16 @@ class TestZeroTokenPipelineContracts:
     def setup_method(self) -> None:
         self.temp_dir = Path(tempfile.mkdtemp())
         self.wiki_root = self.temp_dir / "wiki"
-        for subdir in ["experiences", "entities", "case-studies", "projects", "patents", "notes", "voice", "cover-letters"]:
+        for subdir in [
+            "experiences",
+            "entities",
+            "case-studies",
+            "projects",
+            "patents",
+            "notes",
+            "voice",
+            "cover-letters",
+        ]:
             (self.wiki_root / subdir).mkdir(parents=True, exist_ok=True)
 
     def teardown_method(self) -> None:
@@ -70,6 +86,29 @@ class TestZeroTokenPipelineContracts:
         res = invoke_structured_llm(llm, AnalyzerOutput, [])
         assert isinstance(res, AnalyzerOutput)
         assert res.target_organization_slug == "acme-cloud"
+
+    def test_openai_structured_output_uses_json_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The configured OpenAI JSON-object mode must not use non-strict tool auto-parsing."""
+        class StructuredRunnable:
+            def invoke(self, messages: list[BaseMessage]) -> AnalyzerOutput:
+                _ = messages
+                return AnalyzerOutput(target_role="Platform Engineer")
+
+        class OpenAIModel:
+            method: str | None = None
+
+            def with_structured_output(self, schema: type[Any], method: str) -> StructuredRunnable:
+                _ = schema
+                self.method = method
+                return StructuredRunnable()
+
+        monkeypatch.setattr(formatting, "ChatOpenAI", OpenAIModel)
+        llm = OpenAIModel()
+
+        result = invoke_structured_llm(llm, AnalyzerOutput, [])
+
+        assert result.target_role == "Platform Engineer"
+        assert llm.method == "json_mode"
 
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
@@ -128,7 +167,7 @@ class TestZeroTokenPipelineContracts:
             "---\n"
             "type: experience\n"
             "title: Principal Cloud Architect\n"
-            "organization: \"[[acme-corp]]\"\n"
+            'organization: "[[acme-corp]]"\n'
             "---\n\n"
             "## Key Achievements\n"
             "- **Situation**: Legacy monolith. **Action**: Migrated to [[kubernetes]] microservices. **Result**: Cut latency 45%.\n"
@@ -155,7 +194,7 @@ class TestZeroTokenPipelineContracts:
         wrapped_entry = (
             "--- CAREER ENTRY: acme-architect.md | START_DATE: 2022-01-01 | "
             "(SEMANTIC RELEVANCE SCORE: 92) ---\n"
-            "---\ntitle: Principal Architect\norganization: \"[[acme-corp]]\"\n---\n"
+            '---\ntitle: Principal Architect\norganization: "[[acme-corp]]"\n---\n'
             "- Architected Kubernetes multi-cluster platform on AWS reducing FinOps costs by 40%.\n"
             "- Mentored 18 senior engineers across 4 distributed platform squads.\n"
             "--- END CAREER ENTRY ---\n"
@@ -195,8 +234,8 @@ class TestZeroTokenPipelineContracts:
         entry = (
             "--- CAREER ENTRY: acme-corp-architect.md | START_DATE: 2022-01-01 | "
             "(SEMANTIC RELEVANCE SCORE: 88) ---\n"
-            "---\ntype: experience\ntitle: Staff Architect\norganization: \"[[acme-corp]]\"\n"
-            "case_studies:\n  - \"[[cs-mesh]]\"\n---\n"
+            '---\ntype: experience\ntitle: Staff Architect\norganization: "[[acme-corp]]"\n'
+            'case_studies:\n  - "[[cs-mesh]]"\n---\n'
             "- Built cloud mesh architecture.\n"
             "--- END CAREER ENTRY ---\n"
         )
@@ -221,30 +260,36 @@ class TestZeroTokenPipelineContracts:
         assert len(prose_bundles) == 1
         assert prose_bundles[0]["slug"] == "berg-computers-senior-software-engineer"
 
+    @patch("generation.drafter.get_model_for_step")
     @patch("generation.nodes.get_model_for_step")
-    def test_auditor_resets_compression_count_and_drafter_strips_wikilinks(self, mock_get_model: Any) -> None:
-        """node_auditor resets compression_count to 0 on rewrite loops, and node_drafter strips [[wikilinks]]."""
-        drafter_llm = DeterministicStructuredChatModel(
-            responses=["# Jane Doe\n### Staff Architect — [[acme-corp]]\n- Built [[kubernetes]] platform."]
-        )
+    def test_hr_review_is_advisory_and_drafter_requires_structured_output(
+        self, mock_drafter_model: Any, mock_node_model: Any
+    ) -> None:
+        """The drafter emits a typed document and a failed HR review does not loop into drafting."""
+        from schemas.cv_models import StructuredCVDocument
+
+        drafter_llm = DeterministicStructuredChatModel(responses=[StructuredCVDocument().model_dump_json()])
         auditor_llm = DeterministicStructuredChatModel(
             responses=['{"pass": false, "ats_score": {"total_score": 70}, "rewrite_checklist": ["Add metrics"]}']
         )
-        mock_get_model.return_value = drafter_llm
+        mock_node_model.return_value = drafter_llm
         draft_res = node_drafter({"job_description": "JD", "selected_entries": []})
         assert "[[" not in draft_res["draft_cv"]
 
-        mock_get_model.return_value = auditor_llm
-        audit_cmd = node_auditor({
-            "job_description": "JD",
-            "draft_cv": draft_res["draft_cv"],
-            "iteration_count": 0,
-            "compression_count": 2,
-            "skill_bridging_map": {"AWS": "GCP"},
-            "all_candidate_skills": ["Python", "Kubernetes"],
-        })
-        assert audit_cmd.goto == "drafter"
-        assert audit_cmd.update["compression_count"] == 0
+        mock_drafter_model.return_value = auditor_llm
+        audit_cmd = node_auditor(
+            {
+                "job_description": "JD",
+                "draft_cv": draft_res["draft_cv"],
+                "iteration_count": 0,
+                "compression_count": 2,
+                "skill_bridging_map": {"AWS": "GCP"},
+                "all_candidate_skills": ["Python", "Kubernetes"],
+            }
+        )
+        assert audit_cmd["hr_review_status"] == "review_required"
+        assert "Add metrics" in audit_cmd["hr_review_critique"]
+        assert "compression_count" not in audit_cmd
 
     def test_kb_cleanup_normalize_frontmatter_and_extract_voice(self) -> None:
         """normalize_wiki_frontmatter quotes unquoted wikilinks and creates missing company entity files."""

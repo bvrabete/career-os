@@ -44,14 +44,17 @@ class StepModelConfig(BaseModel):
 
     TYPE: ProviderType | None = Field(default=None, validation_alias=AliasChoices("TYPE", "PROVIDER"))
     MODEL_NAME: str | None = None
+    REASONING_EFFORT: Literal["none", "minimal", "low", "medium", "high"] | None = None
     FALLBACK: FallbackModelConfig | None = None
 
     @model_validator(mode="after")
     def _validate_model_name(self) -> "StepModelConfig":
+        if self.FALLBACK is not None:
+            raise ValueError("Secondary model fallback is not supported; configure one model per step.")
         if self.MODEL_NAME is not None and not self.MODEL_NAME.strip():
             raise ValueError("MODEL_NAME cannot be an empty string.")
-        if self.TYPE is None and self.FALLBACK is None:
-            raise ValueError("Step configuration must specify 'TYPE' (or 'FALLBACK').")
+        if self.TYPE is None:
+            raise ValueError("Step configuration must specify 'TYPE'.")
         return self
 
 

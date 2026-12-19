@@ -26,6 +26,7 @@ from generation.helpers import (
     get_subject_info,
     _parse_start_date,
     parse_and_sort_chronological_entries,
+    format_experience_headers,
     calculate_experience_weight,
 )
 
@@ -229,7 +230,7 @@ strategy content text"""
     @patch("pathlib.Path.exists")
     def test_get_subject_info(self, mock_exists, mock_glob):
         """Test get_subject_info reads subject.md."""
-        mock_exists.return_value = True
+        mock_exists.side_effect = [False, True]
         mock_file = MagicMock(spec=Path)
         mock_file.read_text.return_value = 'tags: ["person"]\nSubject Detail Info'
         mock_glob.return_value = [mock_file]
@@ -250,6 +251,16 @@ strategy content text"""
         sorted_output = parse_and_sort_chronological_entries(entries)
         # Check that the entry with the later start date is listed first
         assert sorted_output.find("a.md") < sorted_output.find("b.md")
+
+    def test_format_experience_headers_omits_achievement_content(self):
+        entry = (
+            "--- CAREER ENTRY: engineer.md | START_DATE: 2022-01-01 ---\n"
+            "title: Engineer\n- Unselected private achievement\n--- END CAREER ENTRY ---"
+        )
+        output = format_experience_headers([entry])
+        assert "engineer.md" in output
+        assert "2022-01-01" in output
+        assert "Unselected private achievement" not in output
 
     def test_calculate_experience_weight_recent_high_relevance_long_duration(self):
         """Test weight calculation for a recent, highly relevant, and long duration role."""

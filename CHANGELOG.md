@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Fixed `node_compressor` and `node_refiner` / `node_auditor` edge cases in `src/generation/nodes.py` and `src/generation/node_helpers.py`.
+- Preserve nested evidence ID arrays when cleaning wiki links from structured draft output.
+- Propagate strategy discovery and lookup errors and reject invalid experience dates rather than treating them as current dates.
+- Reject ambiguous duplicate compression claims, invalid structured summaries, malformed wiki or strategy YAML frontmatter, and read failures for existing education, language, voice, company, person, or linked sources.
+- Propagate skill-bridging failures and disable automatic CV graph, drafter correction, and model-provider retries to make failures visible without extra model calls.
+- Preserve source role identity in long drafts, reject altered role metadata at the final gate, and count exact positive keyword mentions as supporting relevance while filtering nearby negations.
+- Stop on failed experience scoring, missing explicit configuration, or unreadable retrieved sources and selected strategies instead of silently substituting empty results.
+- Surface analyzer, structured model, requirement mapping, drafting, and retrieval compression failures instead of substituting guessed outputs or another drafting model. Reject malformed selector inputs.
+- Restored CV role titles and employment metadata from canonical experience records identified by selected evidence IDs; the final evidence gate now rejects changes to that metadata.
+- Routed OpenAI structured outputs through JSON mode to avoid the non-strict function-tool auto-parsing failure observed in semantic evaluation traces; typed requirement outputs now reject unknown fields.
+
+### Changed
+- Excluded `## Narrative & Reflections` from factual work experience evidence bundles in `src/generation/retrieval.py` while preserving `## Context & Narrative` for tone alignment.
+- Canonicalized `employment_type` normalization via shared `_normalize_employment_type` across `src/generation/evidence_mapping.py`, `src/generation/claim_validation.py`, `src/generation/cv_renderer.py`, `src/generation/selection_nodes.py`, and `src/kb_cleanup.py`.
+- Aligned the testing strategy and coding-agent instructions with test-driven development, fail-fast model handling, and the current semantic evaluation status.
+- Updated LangChain, LangChain Core, LangGraph, LangSmith, and active model-provider integrations as one coordinated dependency refresh; tightened their compatible major-version ranges. Removed unused `langchain-community` and `langchain-docling` requirements, plus the redundant direct Transformers declaration. Transformers remains available transitively for optional Docling ingestion.
+
+### Added
+- Added GPT-6 model family support (`REASONING_EFFORT` in `StepModelConfig` and `src/kb_config.py`, omitting `temperature` when reasoning is active) and updated OpenAI preset configurations (`config.openai.yaml`, `config.hybrid-openai.yaml`, `config.adversarial-cloud.yaml`, `evals/configs/semantic-generation.yaml`) to `gpt-6-luna` and `gpt-6.1-terra`.
+- Added typed `EducationItem` and `LanguageItem` structures in `StructuredCVDocument`, deterministic reverse-chronological sorting of work experiences, and canonical `MMM YYYY` date formatting in `src/generation/cv_renderer.py`.
+- Normalized job descriptions into frontmattered Markdown (`jd.md` in application dossiers and `<cv-name>_jd.md` beside exported CVs) with structured YAML metadata, extracted requirements, and verbatim `## Raw Job Description` archival; `cv-gen` automatically extracts distilled sections when given a frontmattered `.md` JD.
+- Added locked-role `DraftNarrativeOutput` drafting keyed by `evidence_id` when `TailoredLongDraft` is present, preventing the drafter LLM from inventing unbacked role bullets from the job description.
+- Added deterministic numeric factual entailment checks and non-role project/patent provenance validation in `node_evidence_validator`.
+- Added parallel per-role semantic requirement mapping (`map_roles_to_requirements`) and lossless raw canonical retrieval (`retrieve_raw_experiences`), retiring pre-selection bullet dropping and LLM compression from `node_retriever`.
+- Added sole-requirement evidence protection (`sole_support_evidence_ids`) in `node_evidence_selector` / `node_compressor` and explicit `budget_overflow_warning` reporting in `node_refiner`.
+- Added identity-keyed compression manifest validation supporting identical bullet text across distinct roles when disambiguated by `evidence_ids`.
+- Configured the remote `langsmith` MCP server (`https://api.smith.langchain.com/mcp`) in `.mcp.json` and `.agents/plugins/langsmith/` with generic agent usage instructions in `AGENTS.md`.
+- Added a deterministic fictional-profile ingestion fidelity check that detects omitted, duplicated, or added experience achievements relative to the raw source.
+- Added a privacy-safe fictional LLM-Wiki snapshot and offline evaluation cases for source parsing, stable evidence references, labeled relevant-evidence support-mapping recall, deterministic relevant-evidence selection versus a distractor, role-bullet provenance, and compression accounting/evidence preservation for retained, combined, and omitted claims. Adversarial JD/source samples define future model-backed prompt-injection regression coverage.
+- Added an explicitly opt-in API-backed semantic evaluation collector with pinned OpenAI generation and Gemini 4 Neon (`medium`) judge configs, claim-level evidence verdicts, reproducibility metadata, and a human-review report. Its collection mode does not establish a regression baseline.
+- Added stable evidence identifiers with wiki record/source-file references for selected experience, project, patent, case-study, and note evidence. CV role bullets now carry evidence IDs, and a validation node checks their references before the advisory HR/ATS review and export.
+- Added an auditable compression manifest for retained, combined, and omitted role bullets. Structured drafting now fails on Markdown-only output, deterministic bullet slicing is removed, and the compressor no longer silently substitutes the `REFINEMENT` model for `COMPRESSION`.
+- Persisted the full HR/ATS critique in the context dossier and as `<cv-name>_hr_review.md` beside the generated CV. The review is advisory and no longer loops back into drafting.
+
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.7.0] - 2026-11-29
@@ -24,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **CV Quality Gates, Auditor Calibration & Career-Stream Framing**: Removed hardcoded `90/100` rubber-stamp example scores from `src/prompts/cv_gen/auditor.txt`, added fail-fast placeholder rejection (`validate_no_cv_placeholders`), enforced deterministic per-role bullet caps (Role 1 max 4–6, Roles 2+ max 3–4), added career-stream persona framing in `src/prompts/cv_gen/drafter_system.txt`, stripped `case-studies/` index links and compression artifacts from evidence selection (`src/generation/evidence_mapping.py`, `src/generation/pruning.py`, `src/generation/formatting.py`), populated `TailoredLongDraft` metadata (`src/generation/selection_nodes.py`), added `cv_exclude: true` wiki project frontmatter support (`src/generation/retrieval.py`), and added `tests/test_cv_quality_gates.py`.
 
 ### Changed
+- Replaced the README's unsupported guarantee of complete factual accuracy with a scope-specific description of the current role-bullet provenance check.
 - **Safe-by-Default `kb-cleanup` CLI**: Running `uv run kb-cleanup` without an explicit action flag now prints `--help` (clearly labeling `[Zero-LLM]` vs. `[LLM]` actions) instead of silently invoking the LLM experience-body rewrite (`run_cleanup()`), which now requires explicit opt-in via `--consolidate-experiences`.
 - **Vault Folder Topology Alignment**: Standardized `<wiki_dir>/` root layout with `log.md`, `catalog.json`, `templates/`, and `applications/` (`applications.yaml` + nested company dossiers) at the vault root, keeping `<wiki_dir>/wiki/` strictly for canonical career entities.
 - **Strongly-Typed Pydantic v2 Pipeline Outputs**: Migrated all generation and ingestion LLM steps (`node_analyzer`, `_score_single_experience`, `compress_*_llm`, `generate_skill_bridging_map`, `extract_requirements_from_jd`, `node_drafter`, `node_compressor`, `node_auditor`, `node_classifier`, `_extract_*`) to validate responses against Pydantic v2 models.
@@ -31,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Pure `pytest` + `monkeypatch` Test Suite**: Migrated the entire test suite to native `pytest` (`assert`, `pytest.raises`, `monkeypatch`, `tmp_path`) with `-m ollama` and `-m live_llm` integration markers excluded by default.
 
 ### Fixed
+- Prevented unselected experience achievements from entering the CV drafter's context while preserving role and date headers; clarified the analyzer's allowed employer classification when a posting is ambiguous.
 - Fixed heading-shift regex bug in `src/generate_cv.py` (`\s*` -> `\s+`) that stripped one `#` from every `##` and `###` heading; added deterministic `earlier_career_roles` cutoff enforcement in `src/generation/cv_renderer.py` (auto-promoting recent roles ending `< cutoff_years` back into reverse-chronological `## Work Experience`); added anti-JD-parroting self-consistency rules in `drafter_system.txt`/`auditor.txt`; and added mangled zero-run currency detection (`0000000`) to `src/generation/audit_checks.py`.
 - Fixed DOCX generation crash (`lxml` XML control-character `ValueError`) by stripping XML-illegal ASCII control bytes (`0x00–0x08`, `0x0B`, `0x0C`, `0x0E–0x1F`, `0x7F`) in `sanitize_ats_ascii()` (`src/utils.py`).
 - Fixed `src/tools/sync_case_studies.py` to fail fast (`ValueError`) on undelimited YAML frontmatter (missing `---`), prefer `## Key Case Studies Referenced` over `### Key Achievements`, extract summaries from `## 1. High-Level System Overview` / `## Overview`, and eliminate the hardcoded `"Spearheaded technical architecture and implementation."` fallback.

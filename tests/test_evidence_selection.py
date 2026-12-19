@@ -144,7 +144,7 @@ class TestEvidenceSelection:
             ],
         }
 
-        with patch("generation.evidence_mapping.get_model_for_step", side_effect=RuntimeError("mock offline")):
+        with patch("generation.selection_nodes.extract_requirements_from_jd", return_value=self.reqs):
             res_mapper = node_requirement_mapper(state)
         assert "requirements" in res_mapper
         assert "candidate_evidence" in res_mapper

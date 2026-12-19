@@ -20,6 +20,7 @@ from generation.helpers import (
 )
 from generation.nodes import node_analyzer, node_drafter
 from generation.state import CVPipelineState
+from schemas.cv_models import SkillBridgingOutput
 
 
 class TestCVGeneratorPipeline:
@@ -58,7 +59,9 @@ class TestCVGeneratorPipeline:
         mock_response = MagicMock()
         # Mock LLM returning valid JSON
         mock_response.content = '```json\n{"AWS": "Azure (equivalent)", "React": "Angular (equivalent)"}\n```'
-        mock_llm.invoke.return_value = mock_response
+        mock_llm.with_structured_output.return_value.invoke.return_value = SkillBridgingOutput(
+            mappings={"AWS": "Azure (equivalent)", "React": "Angular (equivalent)"}
+        )
         mock_get_model.return_value = mock_llm
 
         skills = ["Azure Cloud Platform", "Angular 17 Frontend"]
@@ -71,21 +74,20 @@ class TestCVGeneratorPipeline:
 
     @patch("generation.helpers.get_model_for_step")
     def test_generate_skill_bridging_map_invalid_json(self, mock_get_model):
-        """Test _generate_skill_bridging_map returns empty dict on malformed JSON."""
+        """Malformed structured mappings must not become an empty successful result."""
         mock_llm = MagicMock()
         mock_response = MagicMock()
         mock_response.content = "Not a JSON string"
         mock_llm.invoke.return_value = mock_response
+        mock_llm.with_structured_output.return_value.invoke.return_value = {"mappings": "invalid"}
         mock_get_model.return_value = mock_llm
 
-        bridge_map = _generate_skill_bridging_map(mock_llm, [], ["AWS"])
-        assert bridge_map == {}
+        with pytest.raises(RuntimeError, match="Structured LLM invocation failed"):
+            _generate_skill_bridging_map(mock_llm, [], ["AWS"])
 
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.get_wiki_dir")
-    def test_node_analyzer_with_strategy_override(
-        self, mock_get_wiki_dir, mock_get_model
-    ):
+    def test_node_analyzer_with_strategy_override(self, mock_get_wiki_dir, mock_get_model):
         """Test node_analyzer respects strategy_override and bypasses suggested_region."""
         # Mock strategy directory
         mock_wiki_path = Path("/mock/wiki")
@@ -158,25 +160,21 @@ class TestCVGeneratorPipeline:
         assert compressed == "Compressed content summary."
         mock_get_model.assert_called_once_with("RETRIEVAL")
 
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.helpers.get_fallback_model_for_step")
-    def test_node_drafter_fallback_on_rate_limit(
-        self, mock_get_fallback, mock_get_model
-    ):
+    @patch("generation.drafter.get_model_for_step")
+    def test_node_drafter_fallback_on_rate_limit(self, mock_get_model):
         """Test that node_drafter falls back to configured fallback model when OpenAI raises rate limit exception."""
         # Mock main LLM to raise RateLimitError
         mock_openai_llm = MagicMock()
-        mock_openai_llm.invoke.side_effect = Exception(
-            "rate_limit_exceeded: TPM limit reached"
-        )
+        mock_openai_llm.invoke.side_effect = Exception("rate_limit_exceeded: TPM limit reached")
         mock_get_model.return_value = mock_openai_llm
 
         # Mock fallback LLM
         mock_gemini_llm = MagicMock()
         mock_gemini_response = MagicMock()
-        mock_gemini_response.content = "Gemini-drafted CV content"
+        from schemas.cv_models import StructuredCVDocument
+
+        mock_gemini_response.content = StructuredCVDocument().model_dump_json()
         mock_gemini_llm.invoke.return_value = mock_gemini_response
-        mock_get_fallback.return_value = mock_gemini_llm
 
         state: CVPipelineState = {
             "job_description": "We need a Python coder",
@@ -206,25 +204,20 @@ class TestCVGeneratorPipeline:
             "languages_entries": [],
         }
 
-        result = node_drafter(state)
-        assert result["draft_cv"] == "Gemini-drafted CV content"
-        mock_get_fallback.assert_called_once_with("DRAFTING")
+        with pytest.raises(RuntimeError, match="Drafting model invocation failed") as exc:
+            node_drafter(state)
+        assert "rate_limit_exceeded" in str(exc.value.__cause__)
+        mock_openai_llm.invoke.assert_called_once()
 
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.helpers.get_fallback_model_for_step")
-    def test_node_drafter_no_fallback_configured(
-        self, mock_get_fallback, mock_get_model
-    ):
+    @patch("generation.drafter.get_model_for_step")
+    def test_node_drafter_no_fallback_configured(self, mock_get_model):
         """Test that node_drafter raises the original exception when no fallback is configured."""
         # Mock main LLM to raise RateLimitError
         mock_openai_llm = MagicMock()
-        mock_openai_llm.invoke.side_effect = RuntimeError(
-            "rate_limit_exceeded: TPM limit reached"
-        )
+        mock_openai_llm.invoke.side_effect = RuntimeError("rate_limit_exceeded: TPM limit reached")
         mock_get_model.return_value = mock_openai_llm
 
         # Mock fallback loader to return None (no fallback configured)
-        mock_get_fallback.return_value = None
 
         state: CVPipelineState = {
             "job_description": "We need a Python coder",
@@ -256,7 +249,7 @@ class TestCVGeneratorPipeline:
 
         with pytest.raises(RuntimeError) as context:
             node_drafter(state)
-        assert "rate_limit_exceeded" in str(context.value)
+        assert "rate_limit_exceeded" in str(context.value.__cause__)
 
     def test_prune_recent_experience_top_achievements(self):
         """Test that _prune_recent_experience ranks and limits achievements to the top 4."""
@@ -305,9 +298,7 @@ This is some narrative text that should be stripped.
 """
 
         # Run with keywords matching the first 4 achievements (Python, Postgres, Kubernetes, Go)
-        pruned = _prune_recent_experience(
-            test_content, ["Python", "Postgres", "Kubernetes", "Go"]
-        )
+        pruned = _prune_recent_experience(test_content, ["Python", "Postgres", "Kubernetes", "Go"])
 
         # Verify that Narrative & Reflections is stripped
         assert "Narrative & Reflections" not in pruned
@@ -406,7 +397,10 @@ class TestOutputFolderHandling:
             )
 
             draft = "Draft content"
-            final_state = {}
+            final_state = {
+                "evidence_validation": {"status": "role_bullet_provenance_passed"},
+                "hr_review_critique": '{"pass": false, "rewrite_checklist": ["Improve positioning"]}',
+            }
             synthesis_path = Path(tmp_dir) / "synthesis.md"
             synthesis_content = "synthesis"
 
@@ -417,3 +411,11 @@ class TestOutputFolderHandling:
             assert out_path.exists()
             with open(out_path, "r", encoding="utf-8") as f:
                 assert f.read() == draft
+            critique_path = out_dir / "my_jumbo_jd_hr_review.md"
+            assert critique_path.exists()
+            assert "Improve positioning" in critique_path.read_text(encoding="utf-8")
+
+    def test_save_outputs_blocks_without_role_bullet_validation(self, tmp_path: Path):
+        args = argparse.Namespace(out=str(tmp_path / "cv.md"), jd="target.txt")
+        with pytest.raises(ValueError, match="role-bullet provenance validation"):
+            save_outputs(args, "Draft", {}, tmp_path / "synthesis.md", "Synthesis")

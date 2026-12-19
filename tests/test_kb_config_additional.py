@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, mock_open, patch
 import pytest
 
 from kb_config import (
-    get_fallback_model_for_step,
     get_model,
     get_model_for_step,
     get_strategy_default,
@@ -94,7 +93,7 @@ class TestKBConfigAdditional:
         with patch("kb_config.ChatOpenAI") as mock_openai:
             get_model_for_step("TEST_STEP", format="json")
             mock_openai.assert_called_with(
-                model="gpt-4", temperature=0, model_kwargs={"response_format": {"type": "json_object"}}
+                model="gpt-4", temperature=0, max_retries=0, model_kwargs={"response_format": {"type": "json_object"}}
             )
 
     @patch("kb_config.load_config")
@@ -104,7 +103,7 @@ class TestKBConfigAdditional:
         }
         with patch("kb_config.ChatOpenAI") as mock_openai:
             get_model_for_step("TEST_STEP")
-            mock_openai.assert_called_with(model="o1-mini")
+            mock_openai.assert_called_with(model="o1-mini", max_retries=0)
 
     @patch("kb_config.load_config")
     def test_get_model_for_step_gemini(self, mock_load: MagicMock) -> None:
@@ -113,7 +112,7 @@ class TestKBConfigAdditional:
         }
         with patch("langchain_google_genai.ChatGoogleGenerativeAI") as mock_gemini:
             get_model_for_step("TEST_STEP")
-            mock_gemini.assert_called_with(model="gemini-2.5-flash", temperature=0)
+            mock_gemini.assert_called_with(model="gemini-1.5-flash", temperature=0, max_retries=0)
 
     @patch("kb_config.load_config")
     def test_get_model_for_step_gemini_pro(self, mock_load: MagicMock) -> None:
@@ -122,7 +121,7 @@ class TestKBConfigAdditional:
         }
         with patch("langchain_google_genai.ChatGoogleGenerativeAI") as mock_gemini:
             get_model_for_step("TEST_STEP")
-            mock_gemini.assert_called_with(model="gemini-2.5-pro", temperature=0)
+            mock_gemini.assert_called_with(model="gemini-1.5-pro", temperature=0, max_retries=0)
 
     @patch("kb_config.load_config")
     def test_get_model_for_step_invalid(self, mock_load: MagicMock) -> None:
@@ -131,75 +130,6 @@ class TestKBConfigAdditional:
         }
         with pytest.raises(ValueError):
             get_model_for_step("TEST_STEP")
-
-    @patch("kb_config.load_config")
-    def test_get_fallback_model_for_step_none(self, mock_load: MagicMock) -> None:
-        mock_load.return_value = {}
-        assert get_fallback_model_for_step("SOME_STEP") is None
-
-    @patch("kb_config.load_config")
-    def test_get_fallback_model_for_step_openai(
-        self, mock_load: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        mock_load.return_value = {
-            "STEPS": {"TEST_STEP": {"FALLBACK": {"TYPE": "openai", "MODEL_NAME": "gpt-4.1-mini"}}},
-        }
-        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-        assert get_fallback_model_for_step("TEST_STEP") is None
-
-        monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
-        with patch("kb_config.ChatOpenAI") as mock_openai:
-            get_fallback_model_for_step("TEST_STEP", format="json")
-            mock_openai.assert_called_with(
-                model="gpt-4.1-mini", temperature=0, response_format={"type": "json_object"}
-            )
-
-    @patch("kb_config.load_config")
-    def test_get_fallback_model_for_step_gemini(
-        self, mock_load: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        mock_load.return_value = {
-            "STEPS": {"TEST_STEP": {"FALLBACK": {"TYPE": "gemini", "MODEL_NAME": "gemini-1.5-flash"}}},
-        }
-        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-        monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-        assert get_fallback_model_for_step("TEST_STEP") is None
-
-        monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
-        with patch("langchain_google_genai.ChatGoogleGenerativeAI") as mock_gemini:
-            get_fallback_model_for_step("TEST_STEP")
-            mock_gemini.assert_called_with(model="gemini-2.5-flash", temperature=0)
-
-    @patch("kb_config.load_config")
-    def test_get_fallback_model_for_step_gemini_pro(
-        self, mock_load: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        mock_load.return_value = {
-            "STEPS": {"TEST_STEP": {"FALLBACK": {"TYPE": "gemini", "MODEL_NAME": "gemini-1.5-pro"}}},
-        }
-        monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
-        with patch("langchain_google_genai.ChatGoogleGenerativeAI") as mock_gemini:
-            get_fallback_model_for_step("TEST_STEP")
-            mock_gemini.assert_called_with(model="gemini-2.5-pro", temperature=0)
-
-    @patch("kb_config.load_config")
-    def test_get_fallback_model_for_step_ollama(self, mock_load: MagicMock) -> None:
-        mock_load.return_value = {
-            "STEPS": {"TEST_STEP": {"FALLBACK": {"TYPE": "ollama", "MODEL_NAME": "llama3"}}},
-            "OLLAMA_BASE_URL": "http://localhost:11434",
-        }
-        with patch("kb_config.ChatOllama") as mock_ollama:
-            get_fallback_model_for_step("TEST_STEP", format="json")
-            mock_ollama.assert_called_with(
-                model="llama3", base_url="http://localhost:11434", temperature=0, num_ctx=12288, format="json"
-            )
-
-    @patch("kb_config.load_config")
-    def test_get_fallback_model_for_step_invalid_type(self, mock_load: MagicMock) -> None:
-        mock_load.return_value = {
-            "STEPS": {"TEST_STEP": {"FALLBACK": {"TYPE": "unknown", "MODEL_NAME": "model"}}},
-        }
-        assert get_fallback_model_for_step("TEST_STEP") is None
 
     @patch("kb_config.load_config")
     def test_get_model_legacy_wrapper(self, mock_load: MagicMock) -> None:

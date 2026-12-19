@@ -120,37 +120,38 @@ def _detect_employment_type(fm: dict[str, Any], content: str) -> str:
     return "Permanent"
 
 
+def _normalize_explicit_date(raw_val: str, default_month: int, default_day: int) -> str:
+    """Parse an explicit YYYY, YYYY-MM, or YYYY-MM-DD date string or raise ValueError."""
+    parts = raw_val.split("-")
+    try:
+        if len(parts) == 3 and all(part.isdigit() for part in parts):
+            year, month, day = int(parts[0]), int(parts[1]), int(parts[2])
+        elif len(parts) == 2 and all(part.isdigit() for part in parts):
+            year, month, day = int(parts[0]), int(parts[1]), default_day
+        elif len(raw_val) == 4 and raw_val.isdigit():
+            year, month, day = int(raw_val), default_month, default_day
+        else:
+            raise ValueError(f"Invalid experience date: {raw_val!r}")
+        parsed = datetime.date(year, month, day)
+    except ValueError as exc:
+        raise ValueError(f"Invalid experience date: {raw_val!r}") from exc
+    return parsed.strftime("%Y-%m-%d")
+
+
 def _extract_start_date_normalized(fm: dict[str, Any]) -> str:
     """Extract start date as normalized YYYY-MM-DD string from frontmatter."""
     start_val = ""
     dates = fm.get("dates")
     if isinstance(dates, dict):
-        start_val = str(dates.get("start", "")).strip()
-    elif fm.get("start"):
-        start_val = str(fm.get("start", "")).strip()
+        start_val = str(dates.get("start") or "").strip()
+    elif fm.get("start") is not None:
+        start_val = str(fm.get("start") or "").strip()
     elif isinstance(dates, (str, int)):
         start_val = str(dates).strip()
 
-    if start_val:
-        parts = start_val.split('-')
-        if len(parts) == 3:
-            try:
-                year = int(parts[0])
-                month = int(parts[1])
-                day = int(parts[2])
-                return f"{year:04d}-{month:02d}-{day:02d}"
-            except Exception:
-                pass
-        elif len(parts) == 2:
-            try:
-                year = int(parts[0])
-                month = int(parts[1])
-                return f"{year:04d}-{month:02d}-01"
-            except Exception:
-                pass
-        elif len(start_val) >= 4 and start_val[:4].isdigit():
-            return f"{start_val[:4]}-01-01"
-    return "1970-01-01"
+    if not start_val:
+        return "1970-01-01"
+    return _normalize_explicit_date(start_val, default_month=1, default_day=1)
 
 
 def _is_parallel_startup_track(fm: dict[str, Any]) -> bool:
@@ -204,23 +205,16 @@ def _extract_end_date_normalized(fm: dict[str, Any]) -> str:
     dates = fm.get("dates")
     end_val = ""
     if isinstance(dates, dict):
-        end_val = str(dates.get("end", "")).strip()
-    elif fm.get("end"):
-        end_val = str(fm.get("end", "")).strip()
+        end_val = str(dates.get("end") or "").strip()
+    elif fm.get("end") is not None:
+        end_val = str(fm.get("end") or "").strip()
     elif isinstance(dates, (str, int)):
         end_val = str(dates).strip()
 
-    if not end_val or end_val.lower() == "present":
+    if not end_val or end_val.lower() in {"present", "current", "ongoing"}:
         return datetime.datetime.now().strftime("%Y-%m-%d")
 
-    parts = end_val.split('-')
-    if len(parts) == 3:
-        return end_val
-    if len(parts) == 2:
-        return f"{parts[0]}-{parts[1]}-28"
-    if len(end_val) >= 4 and end_val[:4].isdigit():
-        return f"{end_val[:4]}-12-31"
-    return "1970-01-01"
+    return _normalize_explicit_date(end_val, default_month=12, default_day=28)
 
 
 def _build_combined_body(roles_with_fm: list[tuple[tuple[int, str, str, str], dict[str, Any]]]) -> str:

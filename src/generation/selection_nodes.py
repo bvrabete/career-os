@@ -3,11 +3,15 @@
 import logging
 from typing import Any
 
+from generation.cv_renderer import _extract_role_year_bounds
 from generation.evidence_mapping import (
     assign_redundancy_groups,
+    build_role_catalog,
     compute_requirement_supports,
     extract_candidate_evidence_items,
     extract_requirements_from_jd,
+    map_roles_to_requirements,
+    parse_asset_entry_to_dict,
     parse_experience_entry_to_dict,
 )
 from generation.evidence_selection import optimize_evidence_selection
@@ -20,7 +24,7 @@ from generation.state import (
     SynthesizedRole,
     TailoredLongDraft,
 )
-from kb_config import get_coverage_selection_config
+from kb_config import get_coverage_selection_config, get_model_for_step
 
 
 def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
@@ -41,16 +45,18 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
             exp_dicts.append(entry)
         elif isinstance(entry, str):
             exp_dicts.append(parse_experience_entry_to_dict(entry))
+        else:
+            raise ValueError("Requirement mapper received an invalid experience entry")
 
     projects_raw = state.get("projects_entries") or []
     patents_raw = state.get("patents_entries") or []
     case_studies_raw = state.get("case_studies_entries") or []
     notes_raw = state.get("notes_entries") or []
 
-    proj_dicts = [p if isinstance(p, dict) else {"title": "Project", "description": str(p)} for p in projects_raw]
-    pat_dicts = [p if isinstance(p, dict) else {"title": "Patent", "abstract": str(p)} for p in patents_raw]
-    cs_dicts = [c if isinstance(c, dict) else {"title": "Case Study", "summary": str(c)} for c in case_studies_raw]
-    note_dicts = [n if isinstance(n, dict) else {"title": "Note", "text": str(n)} for n in notes_raw]
+    proj_dicts = [_normalize_asset(p, "project") for p in projects_raw]
+    pat_dicts = [_normalize_asset(p, "patent") for p in patents_raw]
+    cs_dicts = [_normalize_asset(c, "case_study") for c in case_studies_raw]
+    note_dicts = [_normalize_asset(n, "note") for n in notes_raw]
 
     candidates = extract_candidate_evidence_items(
         experiences_raw=exp_dicts,
@@ -60,8 +66,15 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
         notes_raw=note_dicts,
     )
 
-    # Compute supports and redundancy groups
-    compute_requirement_supports(req_models, candidates)
+    # Compute supports: deterministic lexical for non-role assets, parallel per-role LLM semantic for experiences
+    non_role_candidates = [item for item in candidates if item.source_type != "experience"]
+    if non_role_candidates:
+        compute_requirement_supports(req_models, non_role_candidates)
+    experience_candidates = [item for item in candidates if item.source_type == "experience"]
+    if experience_candidates and req_models:
+        role_catalog = build_role_catalog(experiences_raw)
+        llm = get_model_for_step("REQUIREMENT_MAPPING", format="json")
+        map_roles_to_requirements(llm, req_models, experience_candidates, role_catalog)
     assign_redundancy_groups(candidates)
 
     candidate_dicts = [item.model_dump() for item in candidates]
@@ -73,50 +86,60 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
+def _normalize_asset(asset: Any, asset_type: str) -> dict[str, Any]:
+    """Normalize a retrieved wiki asset while retaining its page and source metadata."""
+    if isinstance(asset, dict):
+        return asset
+    parsed = parse_asset_entry_to_dict(str(asset), asset_type)
+    return parsed
+
+
 def _build_tailored_long_draft(
     state: CVPipelineState,
     selected_items: list[EvidenceItem],
 ) -> dict[str, Any]:
     """Assemble a structured TailoredLongDraft grouping selected evidence by role/source."""
     grouped: dict[str, list[SynthesizedBullet]] = {}
+    titles: dict[str, str] = {}
     for item in selected_items:
-        role_key = item.role_or_project or "Experience"
+        if item.source_type != "experience":
+            continue
+        role_key = item.source_ref.partition("#")[0].removeprefix("wiki/experiences/")
+        titles[role_key] = item.role_or_project
         grouped.setdefault(role_key, []).append(
             SynthesizedBullet(
                 text=item.text,
                 covered_requirement_ids=[s.requirement_id for s in item.supports],
                 source_refs=[item.source_ref],
+                evidence_ids=[item.id],
+                is_sole_requirement_support=item.is_sole_requirement_support,
+                priority_score=item.priority_score,
             )
         )
 
-    meta_by_title: dict[str, dict[str, str]] = {}
-    for entry in state.get("selected_entries") or []:
-        parsed = entry if isinstance(entry, dict) else parse_experience_entry_to_dict(str(entry))
-        t_key = str(parsed.get("title") or "").strip()
-        if t_key:
-            meta_by_title[t_key] = {
-                "organization": str(parsed.get("organization") or ""),
-                "location": str(parsed.get("location") or ""),
-                "dates_display": str(parsed.get("dates_display") or ""),
-            }
+    role_catalog = build_role_catalog(state.get("selected_entries") or [])
 
     roles = [
         SynthesizedRole(
-            role_slug=role_name.lower().replace(" ", "-"),
-            title=role_name,
-            organization=meta_by_title.get(role_name, {}).get("organization", ""),
-            location=meta_by_title.get(role_name, {}).get("location", ""),
-            dates_display=meta_by_title.get(role_name, {}).get("dates_display", ""),
+            role_slug=role_name,
+            title=role_catalog.get(role_name, {}).get("title") or titles[role_name],
+            organization=role_catalog.get(role_name, {}).get("organization", ""),
+            location=role_catalog.get(role_name, {}).get("location", ""),
+            dates_display=role_catalog.get(role_name, {}).get("dates_display", ""),
             bullets=achs,
         )
         for role_name, achs in grouped.items()
     ]
+    roles.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
     long_draft = TailoredLongDraft(
         hiring_thesis=str(state.get("target_persona") or ""),
         executive_summary_draft=str(state.get("target_persona") or ""),
         synthesized_roles=roles,
         standalone_projects=[i.text for i in selected_items if i.source_type == "project"][:5],
         standalone_patents_publications=[i.text for i in selected_items if i.source_type == "patent"][:5],
+        selected_non_role_entities=[
+            item.model_dump() for item in selected_items if item.source_type != "experience"
+        ],
     )
     return long_draft.model_dump()
 
@@ -124,11 +147,10 @@ def _build_tailored_long_draft(
 def node_evidence_selector(state: CVPipelineState) -> dict[str, Any]:
     """Node: Optimize marginal coverage, generate SelectionManifest, and prepare TailoredLongDraft for Drafter."""
     logging.info("--- NODE S2: EVIDENCE SELECTOR ---")
-    req_dicts = state.get("requirements") or []
-    cand_dicts = state.get("candidate_evidence") or []
-
-    req_models = [JobRequirement.model_validate(r) for r in req_dicts if isinstance(r, dict)]
-    cand_models = [EvidenceItem.model_validate(c) for c in cand_dicts if isinstance(c, dict)]
+    if "requirements" not in state or "candidate_evidence" not in state:
+        raise ValueError("Evidence selector requires requirements and candidate evidence")
+    req_models = [JobRequirement.model_validate(r) for r in state["requirements"]]
+    cand_models = [EvidenceItem.model_validate(c) for c in state["candidate_evidence"]]
 
     raw_config = get_coverage_selection_config()
     strategy_meta = state.get("strategy_metadata")
