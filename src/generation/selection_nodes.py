@@ -5,6 +5,7 @@ from typing import Any
 
 from generation.evidence_mapping import (
     assign_redundancy_groups,
+    build_role_catalog,
     compute_requirement_supports,
     extract_candidate_evidence_items,
     extract_requirements_from_jd,
@@ -90,8 +91,12 @@ def _build_tailored_long_draft(
 ) -> dict[str, Any]:
     """Assemble a structured TailoredLongDraft grouping selected evidence by role/source."""
     grouped: dict[str, list[SynthesizedBullet]] = {}
+    titles: dict[str, str] = {}
     for item in selected_items:
-        role_key = item.role_or_project or "Experience"
+        if item.source_type != "experience":
+            continue
+        role_key = item.source_ref.partition("#")[0].removeprefix("wiki/experiences/")
+        titles[role_key] = item.role_or_project
         grouped.setdefault(role_key, []).append(
             SynthesizedBullet(
                 text=item.text,
@@ -101,24 +106,15 @@ def _build_tailored_long_draft(
             )
         )
 
-    meta_by_title: dict[str, dict[str, str]] = {}
-    for entry in state.get("selected_entries") or []:
-        parsed = entry if isinstance(entry, dict) else parse_experience_entry_to_dict(str(entry))
-        t_key = str(parsed.get("title") or "").strip()
-        if t_key:
-            meta_by_title[t_key] = {
-                "organization": str(parsed.get("organization") or ""),
-                "location": str(parsed.get("location") or ""),
-                "dates_display": str(parsed.get("dates_display") or ""),
-            }
+    role_catalog = build_role_catalog(state.get("selected_entries") or [])
 
     roles = [
         SynthesizedRole(
-            role_slug=role_name.lower().replace(" ", "-"),
-            title=role_name,
-            organization=meta_by_title.get(role_name, {}).get("organization", ""),
-            location=meta_by_title.get(role_name, {}).get("location", ""),
-            dates_display=meta_by_title.get(role_name, {}).get("dates_display", ""),
+            role_slug=role_name,
+            title=role_catalog.get(role_name, {}).get("title") or titles[role_name],
+            organization=role_catalog.get(role_name, {}).get("organization", ""),
+            location=role_catalog.get(role_name, {}).get("location", ""),
+            dates_display=role_catalog.get(role_name, {}).get("dates_display", ""),
             bullets=achs,
         )
         for role_name, achs in grouped.items()

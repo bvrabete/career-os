@@ -69,6 +69,20 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
     }
 
 
+def build_role_catalog(entries: list[str]) -> dict[str, dict[str, str]]:
+    """Index canonical role metadata by source page slug."""
+    catalog: dict[str, dict[str, str]] = {}
+    for entry in entries:
+        parsed = parse_experience_entry_to_dict(entry)
+        slug = str(parsed.get("source_ref") or "")
+        if slug:
+            catalog[slug] = {
+                key: str(parsed.get(key) or "")
+                for key in ("title", "organization", "location", "dates_display", "employment_type")
+            }
+    return catalog
+
+
 def _extract_experience_source_ref(entry: str) -> str:
     """Return the canonical wiki page slug from a retrieved career entry wrapper."""
     match = re.search(r"CAREER ENTRY:\s*([^\s|]+)", entry)
@@ -285,6 +299,19 @@ def _assess_impact_metrics(text: str) -> float:
     return min(1.0, score)
 
 
+def _positive_keyword_match(keyword: str, text: str) -> bool:
+    """Detect an exact keyword mention without a nearby preceding negation."""
+    keyword = keyword.strip().lower()
+    if not keyword:
+        return False
+    pattern = rf"(?<!\w){re.escape(keyword)}(?!\w)"
+    for match in re.finditer(pattern, text):
+        prefix = text[max(0, match.start() - 60):match.start()]
+        if not re.search(r"\b(?:no|not|never|without|lacks?)\b(?:\s+\w+){0,3}\s*$", prefix):
+            return True
+    return False
+
+
 def compute_requirement_supports(
     requirements: list[JobRequirement],
     evidence_items: list[EvidenceItem],
@@ -296,16 +323,19 @@ def compute_requirement_supports(
 
         for req in requirements:
             req_text_lower = req.text.lower()
-            keyword_matches = sum(1 for kw in req.keywords if kw.lower() in item_text_lower)
+            keyword_matches = sum(1 for kw in req.keywords if _positive_keyword_match(kw, item_text_lower))
             total_kws = max(1, len(req.keywords))
             kw_ratio = keyword_matches / total_kws
 
             # Token overlap fallback
             req_tokens = set(re.findall(r"\b\w{4,}\b", req_text_lower))
             item_tokens = set(re.findall(r"\b\w{4,}\b", item_text_lower))
-            overlap = len(req_tokens & item_tokens) / max(1, len(req_tokens))
+            matched_tokens = {token for token in req_tokens & item_tokens if _positive_keyword_match(token, item_text_lower)}
+            overlap = len(matched_tokens) / max(1, len(req_tokens))
 
             score = max(kw_ratio * 0.7 + overlap * 0.3, overlap)
+            if keyword_matches:
+                score = max(score, 0.25)
             if score >= 0.25:
                 strength: Any = "primary" if score >= 0.60 else ("secondary" if score >= 0.40 else "supporting")
                 supports.append(
@@ -313,7 +343,7 @@ def compute_requirement_supports(
                         requirement_id=req.id,
                         relevance_score=round(score, 3),
                         support_strength=strength,
-                        rationale=f"Matched {keyword_matches} keywords and {len(req_tokens & item_tokens)} tokens",
+                        rationale=f"Matched {keyword_matches} keywords and {len(matched_tokens)} tokens",
                     )
                 )
 

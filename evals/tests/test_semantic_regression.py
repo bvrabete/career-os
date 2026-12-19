@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 import yaml
+from unittest.mock import MagicMock
 
 import kb_config
 from evals.semantic_regression import collect_semantic_report, load_run_config
+import evals.semantic_regression as semantic_regression
 from schemas.config_models import AppConfig
 from utils import validate_path
 
@@ -16,6 +18,16 @@ from utils import validate_path
 REPO_ROOT = validate_path(Path(__file__).resolve().parents[2])
 RUN_CONFIG = validate_path(REPO_ROOT / "evals" / "configs" / "semantic-regression.yaml")
 GENERATION_CONFIG = validate_path(REPO_ROOT / "evals" / "configs" / "semantic-generation.yaml")
+
+
+def test_semantic_judge_is_configured_without_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    constructor = MagicMock()
+    monkeypatch.setattr(semantic_regression, "ChatGoogleGenerativeAI", constructor)
+    config = semantic_regression.JudgeConfig(
+        provider="gemini", model="configured-model", reasoning_level="medium", temperature=0
+    )
+    semantic_regression._build_judge(config)
+    assert constructor.call_args.kwargs["max_retries"] == 0
 
 
 def test_semantic_run_configuration_is_pinned_and_separate() -> None:

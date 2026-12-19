@@ -180,6 +180,8 @@ def test_fictional_supported_bullets_pass_current_provenance_gate() -> None:
             CVRoleEntry(
                 title="Platform Reliability Engineer",
                 organization="Aster Loomworks",
+                location="Example City, Example Region",
+                dates_display="2022-04-01 - Present",
                 bullets=[item.text for item in role_claims],
                 bullet_evidence_ids=[[item.id] for item in role_claims],
             )
@@ -189,6 +191,10 @@ def test_fictional_supported_bullets_pass_current_provenance_gate() -> None:
         {
             "selection_manifest": {"selected_evidence": selected},
             "structured_cv": cv.model_dump(),
+            "selected_entries": [
+                f"--- CAREER ENTRY: {path.name} ---\n{path.read_text(encoding='utf-8')}\n--- END CAREER ENTRY ---"
+                for path in _experience_files()
+            ],
         }
     )
     assert result["evidence_validation"]["status"] == "role_bullet_provenance_passed"

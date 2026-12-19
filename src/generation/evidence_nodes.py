@@ -3,7 +3,8 @@
 import logging
 from typing import Any
 
-from generation.claim_validation import validate_cv_bullet_evidence, validate_selected_evidence_catalog
+from generation.claim_validation import canonicalize_role_metadata, validate_cv_bullet_evidence, validate_selected_evidence_catalog
+from generation.evidence_mapping import build_role_catalog
 from generation.state import CVPipelineState
 from schemas.cv_models import StructuredCVDocument
 
@@ -21,6 +22,11 @@ def node_evidence_validator(state: CVPipelineState) -> dict[str, Any]:
         raise ValueError("Structured CV is missing before evidence validation.")
     cv_doc = StructuredCVDocument.model_validate(raw_cv)
     validate_cv_bullet_evidence(cv_doc, selected_ids)
+    entries = state.get("selected_entries") or []
+    role_catalog = build_role_catalog(entries)
+    canonical = canonicalize_role_metadata(cv_doc, selected, role_catalog)
+    if canonical != cv_doc:
+        raise ValueError("CV role metadata does not match canonical source records.")
     roles = [*cv_doc.experience_roles, *cv_doc.earlier_career_roles]
     validation = {
         "status": "role_bullet_provenance_passed",

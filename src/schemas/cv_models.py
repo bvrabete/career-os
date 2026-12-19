@@ -73,10 +73,10 @@ class SkillBridgingOutput(BaseModel):
     @classmethod
     def _coerce_flat_dict(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            if "mappings" in data and isinstance(data["mappings"], dict):
-                return {"mappings": {str(k): str(v) for k, v in data["mappings"].items() if k and v}}
-            return {"mappings": {str(k): str(v) for k, v in data.items() if k and v}}
-        return {"mappings": {}}
+            if "mappings" in data:
+                return data
+            return {"mappings": data}
+        return data
 
 
 class RequirementMapping(BaseModel):

@@ -187,38 +187,20 @@ def _score_single_experience(
     llm: Any, entry_path: Path, keywords: list[str], persona: Any, jd: str, template: str
 ) -> tuple[int, str, str, str] | None:
     """Load and score a single experience file."""
-    try:
-        experience_content = entry_path.read_text(encoding="utf-8")
-        if len(experience_content) < 50:
-            return None
-
-        persona_str = persona if isinstance(persona, str) else json.dumps(persona, indent=2)
-
-        score_prompt = (
-            template
-            .replace("{JOB_DESCRIPTION}", jd)
-            .replace("{TARGET_PERSONA}", persona_str)
-            .replace("{KEYWORDS}", ", ".join(keywords))
-            .replace("{EXPERIENCE_CONTENT}", experience_content)
-        )
-
-        score = 0
-        justification = "N/A"
-        try:
-            parsed: ExperienceScoreOutput = invoke_structured_llm(
-                llm, ExperienceScoreOutput, [HumanMessage(content=score_prompt)]
-            )
-            score = parsed.score
-            justification = parsed.justification
-        except Exception as e:
-            logger.warning(
-                f"Failed to parse LLM score for {entry_path.name}, defaulting to 0: {e}"
-            )
-
-        return (score, entry_path.name, experience_content, justification)
-    except Exception as e:
-        logger.warning(f"Error reading/scoring experience {entry_path.name}: {e}")
+    experience_content = entry_path.read_text(encoding="utf-8")
+    if len(experience_content) < 50:
         return None
+    persona_str = persona if isinstance(persona, str) else json.dumps(persona, indent=2)
+    score_prompt = (
+        template.replace("{JOB_DESCRIPTION}", jd)
+        .replace("{TARGET_PERSONA}", persona_str)
+        .replace("{KEYWORDS}", ", ".join(keywords))
+        .replace("{EXPERIENCE_CONTENT}", experience_content)
+    )
+    parsed: ExperienceScoreOutput = invoke_structured_llm(
+        llm, ExperienceScoreOutput, [HumanMessage(content=score_prompt)]
+    )
+    return (parsed.score, entry_path.name, experience_content, parsed.justification)
 
 
 def _score_experiences_list(

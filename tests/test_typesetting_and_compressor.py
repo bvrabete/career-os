@@ -92,7 +92,7 @@ class TestTypesettingAndCompressor:
             ],
         )
         mock_response.content = doc.model_dump_json()
-        mock_llm.invoke.return_value = mock_response
+        mock_llm.with_structured_output.return_value.invoke.return_value = doc
         mock_get_model.return_value = mock_llm
 
         state = CVPipelineState(
@@ -213,6 +213,8 @@ class TestTypesettingAndCompressor:
             compression_count=0,
             strategy_info="1 page",
         )
-        with pytest.raises(RuntimeError, match="Compressor LLM failed"):
+        with pytest.raises(RuntimeError, match="Structured LLM invocation failed") as exc:
             node_compressor(state)
+        assert str(exc.value.__cause__) == "Compressor LLM failed"
+        mock_llm.invoke.assert_not_called()
         mock_get_model.assert_called_once_with("COMPRESSION")

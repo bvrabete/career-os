@@ -193,18 +193,15 @@ def resolve_regional_strategy(wiki_dir: Path, region: str) -> tuple[str, str]:
     strategy_text = ""
     pdf_template = "templates/base.css"
     if strategy_file:
-        try:
-            file_exists = strategy_file.exists()
-            if isinstance(file_exists, bool) and file_exists:
-                raw_text = strategy_file.read_text(encoding="utf-8")
-                if isinstance(raw_text, str):
-                    strategy_text = raw_text
-                    if strategy_text.startswith("---"):
-                        fm = _parse_yaml_frontmatter(strategy_text)
-                        if fm and "pdf_template" in fm:
-                            pdf_template = str(fm["pdf_template"]).strip()
-        except Exception as e:
-            logger.warning("Error reading regional strategy file %s: %s", strategy_file, e)
+        file_exists = strategy_file.exists()
+        if isinstance(file_exists, bool) and file_exists:
+            raw_text = strategy_file.read_text(encoding="utf-8")
+            if isinstance(raw_text, str):
+                strategy_text = raw_text
+                if strategy_text.startswith("---"):
+                    fm = _parse_yaml_frontmatter(strategy_text)
+                    if fm and "pdf_template" in fm:
+                        pdf_template = str(fm["pdf_template"]).strip()
 
     return strategy_text, pdf_template
 
@@ -445,13 +442,10 @@ def resolve_track_strategy(wiki_dir: Path, track: str) -> str:
         )
 
     if strategy_file:
-        try:
-            file_exists = strategy_file.exists()
-            if isinstance(file_exists, bool) and file_exists:
-                raw_text = strategy_file.read_text(encoding="utf-8")
-                if isinstance(raw_text, str):
-                    return raw_text
-        except Exception as e:
-            logger.warning("Error reading track strategy file %s: %s", strategy_file, e)
+        file_exists = strategy_file.exists()
+        if isinstance(file_exists, bool) and file_exists:
+            raw_text = strategy_file.read_text(encoding="utf-8")
+            if isinstance(raw_text, str):
+                return raw_text
 
     return ""

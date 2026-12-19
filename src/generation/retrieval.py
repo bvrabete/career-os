@@ -60,10 +60,7 @@ def get_subject_info(wiki_dir: Path) -> str:
     """Retrieve subject personal/contact info from wiki/profile.md, falling back to entities."""
     profile_path = wiki_dir / "wiki" / "profile.md"
     if profile_path.exists():
-        try:
-            return profile_path.read_text(encoding="utf-8")
-        except Exception as e:
-            logger.error("Failed to read profile.md: %s", e)
+        return profile_path.read_text(encoding="utf-8")
 
     entities_dir = wiki_dir / "wiki" / "entities"
     if entities_dir.exists():
@@ -89,22 +86,16 @@ def generate_skill_bridging_map(llm: Any, skills: list[str], keywords: list[str]
     to sibling/equivalent candidate skills."""
     skills_summary = "\n".join(skills)
 
-    try:
-        system_template = _resolve_prompt("skill_bridging_map.txt")
-        prompt = (
-            system_template
-            .replace("{KEYWORDS}", ", ".join(keywords))
-            .replace("{SKILLS_SUMMARY}", skills_summary)
-        )
-
-        parsed: SkillBridgingOutput = invoke_structured_llm(
-            llm, SkillBridgingOutput, [HumanMessage(content=prompt)]
-        )
-        return parsed.mappings
-    except Exception as e:
-        logger.warning(f"Failed to generate skill bridging map: {e}")
-
-    return {}
+    system_template = _resolve_prompt("skill_bridging_map.txt")
+    prompt = (
+        system_template
+        .replace("{KEYWORDS}", ", ".join(keywords))
+        .replace("{SKILLS_SUMMARY}", skills_summary)
+    )
+    parsed: SkillBridgingOutput = invoke_structured_llm(
+        llm, SkillBridgingOutput, [HumanMessage(content=prompt)]
+    )
+    return parsed.mappings
 
 
 def _parse_education_candidate(f: Path) -> dict[str, Any] | None:
@@ -204,23 +195,20 @@ def retrieve_and_score_projects(
         return []
 
     for f in projects_dir.glob("*.md"):
-        try:
-            p_content = f.read_text(encoding="utf-8")
-            fm = _parse_yaml_frontmatter_from_text(p_content)
-            if fm.get("cv_exclude") is True:
-                continue
-            base_score = float(score_by_keywords(p_content, keywords))
-            for slug in retrieved_exp_slugs:
-                if f"[[{slug}]]" in p_content or f": '{slug}'" in p_content or f": {slug}" in p_content:
-                    base_score += 5.0
-            if fm.get("project_nature") in ["open_source", "side_project", "research_prototype"]:
-                base_score += 2.0
+        p_content = f.read_text(encoding="utf-8")
+        fm = _parse_yaml_frontmatter_from_text(p_content)
+        if fm.get("cv_exclude") is True:
+            continue
+        base_score = float(score_by_keywords(p_content, keywords))
+        for slug in retrieved_exp_slugs:
+            if f"[[{slug}]]" in p_content or f": '{slug}'" in p_content or f": {slug}" in p_content:
+                base_score += 5.0
+        if fm.get("project_nature") in ["open_source", "side_project", "research_prototype"]:
+            base_score += 2.0
 
-            recency_factor = _calculate_project_recency_factor(fm)
-            final_score = round(base_score * recency_factor, 2)
-            scored_projects.append((final_score, f.name, p_content))
-        except Exception:
-            pass
+        recency_factor = _calculate_project_recency_factor(fm)
+        final_score = round(base_score * recency_factor, 2)
+        scored_projects.append((final_score, f.name, p_content))
 
     scored_projects.sort(key=lambda x: x[0], reverse=True)
     projects_entries: list[str] = []
@@ -243,15 +231,12 @@ def retrieve_and_score_patents(
         return []
 
     for f in patents_dir.glob("*.md"):
-        try:
-            pat_content = f.read_text(encoding="utf-8")
-            score = score_by_keywords(pat_content, keywords)
-            for slug in retrieved_exp_slugs:
-                if f"[[{slug}]]" in pat_content or f": '{slug}'" in pat_content or f": {slug}" in pat_content:
-                    score += 5
-            scored_patents.append((score, f.name, pat_content))
-        except Exception:
-            pass
+        pat_content = f.read_text(encoding="utf-8")
+        score = score_by_keywords(pat_content, keywords)
+        for slug in retrieved_exp_slugs:
+            if f"[[{slug}]]" in pat_content or f": '{slug}'" in pat_content or f": {slug}" in pat_content:
+                score += 5
+        scored_patents.append((score, f.name, pat_content))
 
     scored_patents.sort(key=lambda x: x[0], reverse=True)
     patents_entries: list[str] = []
@@ -274,18 +259,15 @@ def retrieve_and_score_notes(
         return []
 
     for f in notes_dir.glob("*.md"):
-        try:
-            note_content = f.read_text(encoding="utf-8")
-            has_review_tag = "performance-review" in note_content.lower()
-            has_relation = any(f"[[{slug}]]" in note_content for slug in retrieved_exp_slugs)
+        note_content = f.read_text(encoding="utf-8")
+        has_review_tag = "performance-review" in note_content.lower()
+        has_relation = any(f"[[{slug}]]" in note_content for slug in retrieved_exp_slugs)
 
-            if has_review_tag or has_relation:
-                score = score_by_keywords(note_content, keywords)
-                if has_review_tag:
-                    score += 5
-                scored_notes.append((score, f.name, note_content))
-        except Exception:
-            pass
+        if has_review_tag or has_relation:
+            score = score_by_keywords(note_content, keywords)
+            if has_review_tag:
+                score += 5
+            scored_notes.append((score, f.name, note_content))
 
     scored_notes.sort(key=lambda x: x[0], reverse=True)
     notes_entries: list[str] = []
@@ -308,15 +290,12 @@ def retrieve_and_score_case_studies(
         return []
 
     for f in case_studies_dir.glob("*.md"):
-        try:
-            cs_content = f.read_text(encoding="utf-8")
-            score = score_by_keywords(cs_content, keywords)
-            for slug in retrieved_exp_slugs:
-                if f"[[{slug}]]" in cs_content:
-                    score += 5
-            scored_case_studies.append((score, f.name, cs_content))
-        except Exception:
-            pass
+        cs_content = f.read_text(encoding="utf-8")
+        score = score_by_keywords(cs_content, keywords)
+        for slug in retrieved_exp_slugs:
+            if f"[[{slug}]]" in cs_content:
+                score += 5
+        scored_case_studies.append((score, f.name, cs_content))
 
     scored_case_studies.sort(key=lambda x: x[0], reverse=True)
     case_studies_entries: list[str] = []
@@ -337,12 +316,9 @@ def retrieve_few_shots(wiki_dir: Path, keywords: list[str]) -> list[str]:
     ]
     scored_examples: list[tuple[int, str, str]] = []
     for f in candidate_files:
-        try:
-            cv_content = f.read_text(encoding="utf-8")
-            if re.search(r'status:\s*["\']?(Offer|Technical-Interview)["\']?', cv_content, re.IGNORECASE):
-                scored_examples.append((score_by_keywords(cv_content, keywords), f.name, cv_content))
-        except Exception:
-            pass
+        cv_content = f.read_text(encoding="utf-8")
+        if re.search(r'status:\s*["\']?(Offer|Technical-Interview)["\']?', cv_content, re.IGNORECASE):
+            scored_examples.append((score_by_keywords(cv_content, keywords), f.name, cv_content))
 
     scored_examples.sort(key=lambda x: x[0], reverse=True)
     few_shot_examples: list[str] = []

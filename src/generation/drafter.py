@@ -6,7 +6,7 @@ from typing import Any
 
 from generation.claim_validation import canonicalize_role_metadata, validate_cv_bullet_evidence
 from generation.cv_renderer import parse_and_render_structured_cv, render_ats_markdown
-from generation.evidence_mapping import parse_experience_entry_to_dict
+from generation.evidence_mapping import build_role_catalog
 from generation.formatting import invoke_drafter_llm_with_fallback, llm_text, strip_wikilinks
 from generation.helpers import format_experience_headers, load_prompt
 from generation.node_helpers import resolve_max_pages
@@ -56,14 +56,7 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     selected_evidence = [
         item for item in manifest.get("selected_evidence", []) if isinstance(item, dict)
     ]
-    role_catalog = {
-        str(parsed["source_ref"]): {
-            key: str(parsed.get(key) or "")
-            for key in ("title", "organization", "location", "dates_display", "employment_type")
-        }
-        for entry in entries
-        if (parsed := parse_experience_entry_to_dict(entry)).get("source_ref")
-    }
+    role_catalog = build_role_catalog(entries)
     prompt = _build_drafter_prompt(state, entries, selected_evidence)
     response = invoke_drafter_llm_with_fallback(llm, load_prompt("drafter_system.txt"), prompt)
     raw_content = strip_wikilinks(llm_text(response.content))
@@ -73,18 +66,9 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     policy = getattr(strategy_meta, "earlier_career_policy", None)
     earlier_mode = str(getattr(policy, "render_mode", "compact_bullets") or "compact_bullets")
     cutoff_years = int(getattr(policy, "cutoff_years_since_end", 15) or 15)
-    try:
-        cv_doc, clean_draft = _validate_and_render_draft(
-            raw_content, region, max_pages, earlier_mode, cutoff_years, selected_evidence, role_catalog
-        )
-    except ValueError as validation_error:
-        logger.warning("Drafter output failed provenance validation; requesting one correction: %s", validation_error)
-        correction_prompt = _build_correction_prompt(prompt, raw_content, validation_error)
-        response = invoke_drafter_llm_with_fallback(llm, load_prompt("drafter_system.txt"), correction_prompt)
-        raw_content = strip_wikilinks(llm_text(response.content))
-        cv_doc, clean_draft = _validate_and_render_draft(
-            raw_content, region, max_pages, earlier_mode, cutoff_years, selected_evidence, role_catalog
-        )
+    cv_doc, clean_draft = _validate_and_render_draft(
+        raw_content, region, max_pages, earlier_mode, cutoff_years, selected_evidence, role_catalog
+    )
     return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
 
 
@@ -136,16 +120,3 @@ def _format_skills(state: CVPipelineState) -> str:
     if languages:
         skills_text += "\n\nSPOKEN LANGUAGES:\n" + "\n".join(languages)
     return skills_text
-
-
-def _build_correction_prompt(prompt: str, raw_content: str, error: ValueError) -> str:
-    """Ask for one complete correction without relaxing source and evidence requirements."""
-    return (
-        f"{prompt}\n\n"
-        "CORRECTION REQUIRED: Your previous JSON failed deterministic role and evidence validation. "
-        f"Failure: {error}\n"
-        "Return the complete corrected JSON. Copy each role title, employer, location, dates, and employment "
-        "type from CAREER ENTRIES exactly. Every role bullet must have a non-empty matching evidence ID group. "
-        "Do not include a role or bullet that cannot be linked to the provided source evidence.\n"
-        f"Previous JSON response:\n{raw_content}"
-    )
