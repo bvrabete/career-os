@@ -15,7 +15,6 @@ from langchain_core.messages import HumanMessage
 from schemas.cv_models import StructuredCVDocument
 from generation.state import CVPipelineState
 from kb_config import (
-    get_fallback_model_for_step,
     get_model_for_step,
     get_strategy_default,
     get_wiki_dir,
@@ -175,7 +174,6 @@ __all__ = [
     "prune_recent_experience",
     "retrieve_and_score_experiences",
     "get_model_for_step",
-    "get_fallback_model_for_step",
     "get_wiki_dir",
     "get_strategy_default",
     "check_typesetting_budget",

@@ -230,7 +230,7 @@ strategy content text"""
     @patch("pathlib.Path.exists")
     def test_get_subject_info(self, mock_exists, mock_glob):
         """Test get_subject_info reads subject.md."""
-        mock_exists.return_value = True
+        mock_exists.side_effect = [False, True]
         mock_file = MagicMock(spec=Path)
         mock_file.read_text.return_value = 'tags: ["person"]\nSubject Detail Info'
         mock_glob.return_value = [mock_file]

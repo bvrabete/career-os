@@ -20,6 +20,7 @@ from generation.helpers import (
 )
 from generation.nodes import node_analyzer, node_drafter
 from generation.state import CVPipelineState
+from schemas.cv_models import SkillBridgingOutput
 
 
 class TestCVGeneratorPipeline:
@@ -58,7 +59,9 @@ class TestCVGeneratorPipeline:
         mock_response = MagicMock()
         # Mock LLM returning valid JSON
         mock_response.content = '```json\n{"AWS": "Azure (equivalent)", "React": "Angular (equivalent)"}\n```'
-        mock_llm.invoke.return_value = mock_response
+        mock_llm.with_structured_output.return_value.invoke.return_value = SkillBridgingOutput(
+            mappings={"AWS": "Azure (equivalent)", "React": "Angular (equivalent)"}
+        )
         mock_get_model.return_value = mock_llm
 
         skills = ["Azure Cloud Platform", "Angular 17 Frontend"]
@@ -71,15 +74,16 @@ class TestCVGeneratorPipeline:
 
     @patch("generation.helpers.get_model_for_step")
     def test_generate_skill_bridging_map_invalid_json(self, mock_get_model):
-        """Test _generate_skill_bridging_map returns empty dict on malformed JSON."""
+        """Malformed structured mappings must not become an empty successful result."""
         mock_llm = MagicMock()
         mock_response = MagicMock()
         mock_response.content = "Not a JSON string"
         mock_llm.invoke.return_value = mock_response
+        mock_llm.with_structured_output.return_value.invoke.return_value = {"mappings": "invalid"}
         mock_get_model.return_value = mock_llm
 
-        bridge_map = _generate_skill_bridging_map(mock_llm, [], ["AWS"])
-        assert bridge_map == {}
+        with pytest.raises(RuntimeError, match="Structured LLM invocation failed"):
+            _generate_skill_bridging_map(mock_llm, [], ["AWS"])
 
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.get_wiki_dir")
@@ -157,8 +161,7 @@ class TestCVGeneratorPipeline:
         mock_get_model.assert_called_once_with("RETRIEVAL")
 
     @patch("generation.drafter.get_model_for_step")
-    @patch("generation.helpers.get_fallback_model_for_step")
-    def test_node_drafter_fallback_on_rate_limit(self, mock_get_fallback, mock_get_model):
+    def test_node_drafter_fallback_on_rate_limit(self, mock_get_model):
         """Test that node_drafter falls back to configured fallback model when OpenAI raises rate limit exception."""
         # Mock main LLM to raise RateLimitError
         mock_openai_llm = MagicMock()
@@ -172,7 +175,6 @@ class TestCVGeneratorPipeline:
 
         mock_gemini_response.content = StructuredCVDocument().model_dump_json()
         mock_gemini_llm.invoke.return_value = mock_gemini_response
-        mock_get_fallback.return_value = mock_gemini_llm
 
         state: CVPipelineState = {
             "job_description": "We need a Python coder",
@@ -202,14 +204,13 @@ class TestCVGeneratorPipeline:
             "languages_entries": [],
         }
 
-        result = node_drafter(state)
-        assert result["draft_cv"].endswith("\n")
-        assert result["structured_cv"] == StructuredCVDocument().model_dump()
-        mock_get_fallback.assert_called_once_with("DRAFTING")
+        with pytest.raises(RuntimeError, match="Drafting model invocation failed") as exc:
+            node_drafter(state)
+        assert "rate_limit_exceeded" in str(exc.value.__cause__)
+        mock_openai_llm.invoke.assert_called_once()
 
     @patch("generation.drafter.get_model_for_step")
-    @patch("generation.helpers.get_fallback_model_for_step")
-    def test_node_drafter_no_fallback_configured(self, mock_get_fallback, mock_get_model):
+    def test_node_drafter_no_fallback_configured(self, mock_get_model):
         """Test that node_drafter raises the original exception when no fallback is configured."""
         # Mock main LLM to raise RateLimitError
         mock_openai_llm = MagicMock()
@@ -217,7 +218,6 @@ class TestCVGeneratorPipeline:
         mock_get_model.return_value = mock_openai_llm
 
         # Mock fallback loader to return None (no fallback configured)
-        mock_get_fallback.return_value = None
 
         state: CVPipelineState = {
             "job_description": "We need a Python coder",
@@ -249,7 +249,7 @@ class TestCVGeneratorPipeline:
 
         with pytest.raises(RuntimeError) as context:
             node_drafter(state)
-        assert "rate_limit_exceeded" in str(context.value)
+        assert "rate_limit_exceeded" in str(context.value.__cause__)
 
     def test_prune_recent_experience_top_achievements(self):
         """Test that _prune_recent_experience ranks and limits achievements to the top 4."""

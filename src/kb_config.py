@@ -1,6 +1,5 @@
 """Strongly-typed Pydantic v2 configuration loader and LLM factory for CareerOS."""
 
-import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -10,7 +9,6 @@ from dotenv import load_dotenv
 import langchain_google_genai
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
-from pydantic import ValidationError
 import yaml
 
 from schemas.config_models import AppConfig
@@ -34,6 +32,7 @@ def _resolve_config_file() -> Path:
         config_p = Path(env_config)
         if config_p.exists():
             return config_p
+        raise FileNotFoundError(f"Configuration file specified by CONFIG_FILE does not exist: {config_p}")
     if CONFIG_PATH.exists():
         return CONFIG_PATH
     if DEFAULT_CONFIG_PATH.exists():
@@ -105,7 +104,7 @@ def get_ollama_base_url() -> str:
 
 
 def _build_openai_model(model_name: str, temperature: float, format: str | None) -> Any:
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {"max_retries": 0}
     if format == "json":
         kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
     if model_name.startswith("o1") or model_name.startswith("o3"):
@@ -128,22 +127,14 @@ def _build_ollama_model(
     )
 
 
-def _build_gemini_model(model_name: str, step_name: str, temperature: float, is_fallback: bool = False) -> Any:
-    label = "fallback model" if is_fallback else "model"
-    if model_name == "gemini-1.5-flash":
-        logging.info("Mapping deprecated %s 'gemini-1.5-flash' to 'gemini-2.5-flash' for step '%s'", label, step_name)
-        model_name = "gemini-2.5-flash"
-    elif model_name == "gemini-1.5-pro":
-        logging.info("Mapping deprecated %s 'gemini-1.5-pro' to 'gemini-2.5-pro' for step '%s'", label, step_name)
-        model_name = "gemini-2.5-pro"
-
+def _build_gemini_model(model_name: str, temperature: float) -> Any:
     cls = langchain_google_genai.ChatGoogleGenerativeAI
     cache_key = (model_name, float(temperature))
     # Only use cache when cls is the real class (not patched by a unit test mock)
     if isinstance(cls, type) and cache_key in _gemini_model_cache:
         return _gemini_model_cache[cache_key]
 
-    instance = cls(model=model_name, temperature=temperature)
+    instance = cls(model=model_name, temperature=temperature, max_retries=0)
     if isinstance(cls, type):
         _gemini_model_cache[cache_key] = instance
     return instance
@@ -178,50 +169,9 @@ def get_model_for_step(step_name: str, temperature: float = 0, format: str | Non
     if model_type == "ollama":
         return _build_ollama_model(model_name, cfg.OLLAMA_BASE_URL, temperature, format, num_ctx=cfg.OLLAMA_NUM_CTX)
     if model_type == "gemini":
-        return _build_gemini_model(model_name, step_name, temperature, is_fallback=False)
+        return _build_gemini_model(model_name, temperature)
 
     raise ValueError(f"Invalid TYPE for step '{step_name}': {model_type}")
-
-
-def _create_openai_fallback(model_name: str, step_name: str, temperature: float, format: str | None) -> Any:
-    if not os.getenv("OPENAI_API_KEY"):
-        logging.warning("Fallback OpenAI model defined for '%s', but OPENAI_API_KEY is not set.", step_name)
-        return None
-    kwargs: dict[str, Any] = {}
-    if format == "json":
-        kwargs["response_format"] = {"type": "json_object"}
-    return ChatOpenAI(model=model_name, temperature=temperature, **kwargs)
-
-
-def _create_gemini_fallback(model_name: str, step_name: str, temperature: float) -> Any:
-    if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
-        logging.warning(
-            "Fallback Gemini model defined for '%s', but no GEMINI_API_KEY or GOOGLE_API_KEY is set.",
-            step_name,
-        )
-        return None
-    return _build_gemini_model(model_name, step_name, temperature, is_fallback=True)
-
-
-def get_fallback_model_for_step(step_name: str, temperature: float = 0, format: str | None = None) -> Any:
-    """Return the fallback LLM instance configured under a pipeline step via Pydantic AppConfig."""
-    try:
-        cfg = load_typed_config()
-    except ValidationError:
-        return None
-
-    step_config = cfg.STEPS.get(step_name)
-    if not step_config or step_config.FALLBACK is None:
-        return None
-
-    fb = step_config.FALLBACK
-    if fb.TYPE == "openai":
-        return _create_openai_fallback(fb.MODEL_NAME, step_name, temperature, format)
-    if fb.TYPE == "gemini":
-        return _create_gemini_fallback(fb.MODEL_NAME, step_name, temperature)
-    if fb.TYPE == "ollama":
-        return _build_ollama_model(fb.MODEL_NAME, cfg.OLLAMA_BASE_URL, temperature, format, num_ctx=cfg.OLLAMA_NUM_CTX)
-    return None
 
 
 def get_model(temperature: float = 0) -> Any:

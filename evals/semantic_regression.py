@@ -141,6 +141,7 @@ def _build_judge(config: JudgeConfig) -> ChatGoogleGenerativeAI:
         model=config.model,
         thinking_level=config.reasoning_level,
         temperature=config.temperature,
+        max_retries=0,
     )
 
 

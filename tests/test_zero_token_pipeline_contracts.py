@@ -11,6 +11,7 @@ import yaml
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableLambda
 
 import generation.formatting as formatting
 from generation.evidence_mapping import parse_experience_entry_to_dict
@@ -28,6 +29,11 @@ class DeterministicStructuredChatModel(BaseChatModel):
 
     responses: list[str]
     call_idx: int = 0
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
+        """Use deterministic JSON responses through the structured-output interface."""
+        _ = kwargs
+        return RunnableLambda(lambda messages: schema.model_validate_json(str(self.invoke(messages).content)))
 
     @property
     def _llm_type(self) -> str:

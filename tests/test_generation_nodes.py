@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch, MagicMock
+import pytest
 from langchain_core.messages import AIMessage
 
 # Ensure src is in python path
@@ -184,12 +185,9 @@ class TestGenerationNodes:
             "languages_entries": [],
         }
 
-        result = node_analyzer(state)
-        assert result["target_persona"] == "invalid-json-text"
-        assert result["primary_keywords"] == []
-        assert result["target_region"] == "emea"  # strategy_default: emea
-        assert result["target_locations"] == []
-        assert result["cv_expectations"] == "Standard professional CV"
+        with pytest.raises(ValueError, match="Analyzer output or strategy reconciliation failed") as exc:
+            node_analyzer(state)
+        assert exc.value.__cause__ is not None
 
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
@@ -398,6 +396,7 @@ class TestGenerationNodes:
         )
         state = CVPipelineState(
             structured_cv=cv.model_dump(),
+            selected_entries=["--- CAREER ENTRY: engineer.md ---\n---\ntitle: Engineer\n---\n- Reduced latency.\n"],
             selection_manifest={
                 "selected_evidence": [
                     {
