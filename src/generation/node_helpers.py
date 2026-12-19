@@ -23,7 +23,14 @@ from generation.retrieval import (
     retrieve_and_deduplicate_education,
 )
 from generation.state import CVPipelineState
-from schemas.cv_models import EducationItem, LanguageItem
+from schemas.cv_models import (
+    CompressionDecision,
+    CompressionPlanOutput,
+    CVRoleEntry,
+    EducationItem,
+    LanguageItem,
+    StructuredCVDocument,
+)
 
 
 def resolve_max_pages(state: CVPipelineState) -> int:
@@ -153,3 +160,67 @@ def retrieve_typed_languages(wiki_dir: Path) -> list[LanguageItem]:
         if title:
             items.append(LanguageItem(language=title, proficiency=proficiency, cefr=cefr))
     return items
+
+
+def _compress_role_list(
+    roles: list[CVRoleEntry],
+    omitted_by_id: dict[str, str],
+    rewrites_by_id: dict[str, str],
+    manifest: list[CompressionDecision],
+) -> list[CVRoleEntry]:
+    """Apply omissions and rewrites to a list of roles and append exact CompressionDecisions."""
+    updated_roles: list[CVRoleEntry] = []
+    for role in roles:
+        new_bullets: list[str] = []
+        new_ids: list[list[str]] = []
+        for idx, bullet in enumerate(role.bullets):
+            ev_ids = role.bullet_evidence_ids[idx] if idx < len(role.bullet_evidence_ids) else []
+            primary_id = ev_ids[0] if ev_ids else ""
+            if primary_id and primary_id in omitted_by_id:
+                manifest.append(
+                    CompressionDecision(
+                        action="omitted",
+                        original_claims=[bullet],
+                        resulting_claim="",
+                        evidence_ids=ev_ids,
+                        reason=omitted_by_id[primary_id],
+                    )
+                )
+                continue
+            new_text = rewrites_by_id.get(primary_id, bullet).strip() or bullet
+            reason = "Shortened to fit page budget." if new_text != bullet else "Retained within budget."
+            manifest.append(
+                CompressionDecision(
+                    action="retained",
+                    original_claims=[bullet],
+                    resulting_claim=new_text,
+                    evidence_ids=ev_ids,
+                    reason=reason,
+                )
+            )
+            new_bullets.append(new_text)
+            new_ids.append(ev_ids)
+        if new_bullets:
+            updated_roles.append(role.model_copy(update={"bullets": new_bullets, "bullet_evidence_ids": new_ids}))
+    return updated_roles
+
+
+def apply_compression_plan(
+    before_doc: StructuredCVDocument,
+    plan: CompressionPlanOutput,
+) -> StructuredCVDocument:
+    """Deterministically apply a CompressionPlanOutput to before_doc and build an exact compression_manifest."""
+    omitted_by_id = {item.evidence_id: item.reason or "Omitted for page budget." for item in plan.omissions if item.evidence_id}
+    rewrites_by_id = {item.evidence_id: item.text for item in plan.rewrites if item.evidence_id and item.text.strip()}
+    manifest: list[CompressionDecision] = []
+    exp_roles = _compress_role_list(before_doc.experience_roles, omitted_by_id, rewrites_by_id, manifest)
+    early_roles = _compress_role_list(before_doc.earlier_career_roles, omitted_by_id, rewrites_by_id, manifest)
+    summary = plan.professional_summary.strip() or before_doc.professional_summary
+    return before_doc.model_copy(
+        update={
+            "professional_summary": summary,
+            "experience_roles": exp_roles,
+            "earlier_career_roles": early_roles,
+            "compression_manifest": manifest,
+        }
+    )

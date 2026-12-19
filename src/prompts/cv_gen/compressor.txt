@@ -16,9 +16,11 @@ COMPRESSION RULES:
 2. ELIMINATE PROSE BLOAT: Remove filler phrases, verbose introductory clauses, and redundant descriptions. Make every STAR bullet punchy and direct. Never join leading verbs with a slash (use single decisive verbs like "Architected" or "Directed").
 3. CONDENSE OLDER ROLES FIRST & TRIM BOTTOM-UP: Compress roles in earlier_career_roles into 1-2 high-impact bullets while retaining full role title, organization, location, and dates so ATS parsers index 100% of career tenure. Then trim or condense lowest-utility redundant bullets bottom-up from older roles to newer roles.
 4. PROTECT SOLE ESSENTIAL EVIDENCE: Never omit bullets citing any PROTECTED evidence ID listed above unless the CV is still impossible to fit after all unprotected bullets are condensed.
-5. STRICT TYPED OUTPUT: Return ONLY a valid JSON object conforming to the StructuredCVDocument schema. Do not include markdown code block ticks, preamble, summaries, or explanatory notes.
-6. EVIDENCE PRESERVATION: Preserve each retained bullet's `bullet_evidence_ids`, aligned one-to-one with its role's `bullets`. Use only IDs present in the input. If bullets are combined, retain the union of their evidence IDs. Never invent IDs.
-7. COMPRESSION MANIFEST: Populate `compression_manifest` with exactly one decision for every input role bullet. Use `retained` for unchanged claims, `combined` when multiple input claims produce one output bullet, and `omitted` only when removing a claim. Record exact input text in `original_claims`, the exact output bullet in `resulting_claim` when retained or combined, evidence IDs in `evidence_ids`, and a reason for every omission.
+5. STRICT TYPED OUTPUT: Return ONLY a valid JSON object matching the CompressionPlanOutput schema (do NOT echo the entire StructuredCVDocument or role headers):
+   - `"professional_summary"`: `"<string: tightened summary>"`
+   - `"omissions"`: `[{"evidence_id": "<string: exact ev_... ID to drop>", "reason": "<string: concise reason>"}]`
+   - `"rewrites"`: `[{"evidence_id": "<string: exact ev_... ID to shorten>", "text": "<string: shortened bullet preserving exact metrics>"}]`
+   Only include bullets you are omitting or shortening; untouched bullets are preserved automatically. Do not include markdown code block ticks or explanatory notes.
 
 Input Structured CV to compress (JSON):
 {structured_cv_json}
