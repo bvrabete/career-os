@@ -391,7 +391,7 @@ org_culture: corporate   # or 'startup'
 
 ## 🧪 Testing & Continuous Integration (CI)
 
-CareerOS includes a comprehensive test suite to ensure the stability and correctness of the ingestion, retrieval, scoring, and drafting nodes.
+CareerOS uses offline tests for ingestion, retrieval, scoring, and drafting. The intended testing approach and its limits are described in [docs/testing-approach.md](docs/testing-approach.md).
 
 ### Running Tests Locally
 
@@ -409,7 +409,7 @@ uv run pytest evals/tests/test_fictional_profile_eval.py
 
 The current checks cover source parsing, exact achievement retention, stable evidence references, support mapping and deterministic selection against manually labeled relevant claims plus one distractor, role-bullet provenance, and compression-manifest accounting for retained, combined, and omitted claims. They verify evidence-reference integrity, not semantic entailment; they do not measure model-based retrieval quality or establish prompt-injection resistance. The fixture also records adversarial scenarios for future model-backed drafting and broader factuality evaluations.
 
-An optional API-backed semantic collection run is available separately. It uses the pinned generation and judge configurations under `evals/configs/`, with OpenAI generation and Gemini 4 Neon (`medium`) judging. It runs only the clean and adversarial-JD scenarios, writes a reviewable report under the ignored `evals/results/` directory, and requires explicit opt-in:
+An optional API-backed semantic collection run is available separately. It uses the generation and judge configurations under `evals/configs/`, with OpenAI generation and Gemini 4 Neon (`medium`) judging. Some configured model names are aliases; immutable deployment pinning has not yet been verified for all steps. It runs only the clean and adversarial-JD scenarios, writes a reviewable report under the ignored `evals/results/` directory, and requires explicit opt-in:
 
 ```bash
 CAREEROS_RUN_SEMANTIC_REGRESSION=1 uv run pytest -m semantic_regression evals/tests/test_semantic_regression.py
@@ -419,7 +419,7 @@ Set `OPENAI_API_KEY` and `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) before running i
 
 ### GitHub Actions CI Pipeline
 
-A GitHub Actions CI workflow is configured in `.github/workflows/test.yml`. It runs automatically on every `push` and `pull_request` to the `main` or `master` branches, performing the following steps:
+A GitHub Actions CI workflow is configured in `.github/workflows/pr-pipeline.yml`. It runs automatically on every `push` and `pull_request` to the `main` or `master` branches, performing the following steps:
 
 1. Checks out the repository.
 2. Installs `uv` using the official `astral-sh/setup-uv` action with dependency caching enabled.
@@ -436,7 +436,7 @@ To enforce high quality standards and prevent merging buggy code or unverified c
 3. Under **Branch protection rules**, click **Add branch protection rule** (or edit your existing rule for `main`/`master`).
 4. Set the **Branch name pattern** to `main` (or your default branch name).
 5. Check **Require status checks to pass before merging**.
-6. In the search box, search for **Run Unit Tests** and check it as a required status check.
+6. In the search box, select the **Unit Tests & Coverage**, **Ruff Lint Checks**, and **Mypy Type Verification** checks as required status checks.
 7. Click **Create** or **Save changes** at the bottom of the page.
 
 Now, GitHub will block any Pull Request from merging unless all unit tests pass successfully.
