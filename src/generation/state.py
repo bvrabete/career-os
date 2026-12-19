@@ -307,8 +307,10 @@ class CVPipelineState(TypedDict, total=False):
     role_bundles: list[dict[str, Any]]
     long_draft: dict[str, Any] | None
     education_entries: list[str]
+    typed_education: list[dict[str, Any]]
     skills_entries: list[str]
     all_candidate_skills: list[str]
+    typed_languages: list[dict[str, Any]]
     voice_guide: str
     strategy_info: str
     strategy_metadata: RegionalStrategy

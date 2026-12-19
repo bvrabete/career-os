@@ -19,7 +19,13 @@ from generation.helpers import format_experience_headers, load_prompt
 from generation.node_helpers import resolve_max_pages
 from generation.state import CVPipelineState
 from kb_config import get_model_for_step
-from schemas.cv_models import CVRoleEntry, DraftNarrativeOutput, StructuredCVDocument
+from schemas.cv_models import (
+    CVRoleEntry,
+    DraftNarrativeOutput,
+    EducationItem,
+    LanguageItem,
+    StructuredCVDocument,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +63,8 @@ def _validate_and_render_draft(
 def _assemble_cv_from_long_draft(
     narrative: DraftNarrativeOutput,
     long_draft: dict[str, Any],
+    typed_education: list[dict[str, Any]] | None = None,
+    typed_languages: list[dict[str, Any]] | None = None,
 ) -> StructuredCVDocument:
     """Deterministically assemble locked experience_roles and earlier_career_roles from TailoredLongDraft."""
     phrasing_by_id = {item.evidence_id: item.text.strip() for item in narrative.bullet_phrasings if item.text.strip()}
@@ -95,16 +103,26 @@ def _assemble_cv_from_long_draft(
             earlier_roles.append(entry)
         else:
             experience_roles.append(entry)
+    education = (
+        [EducationItem.model_validate(item) for item in typed_education if isinstance(item, dict)]
+        if typed_education
+        else narrative.education
+    )
+    languages = (
+        [LanguageItem.model_validate(item) for item in typed_languages if isinstance(item, dict)]
+        if typed_languages
+        else narrative.languages
+    )
     return StructuredCVDocument(
         contact=narrative.contact,
         professional_summary=narrative.professional_summary,
         skill_categories=narrative.skill_categories,
         experience_roles=experience_roles,
         earlier_career_roles=earlier_roles,
-        education=narrative.education,
+        education=education,
         patents_and_publications=narrative.patents_and_publications,
         selected_projects=narrative.selected_projects,
-        languages=narrative.languages,
+        languages=languages,
     )
 
 
@@ -133,7 +151,12 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
             DraftNarrativeOutput,
             [SystemMessage(content=load_prompt("drafter_system.txt")), HumanMessage(content=prompt)],
         )
-        assembled_doc = _assemble_cv_from_long_draft(narrative, long_draft)
+        assembled_doc = _assemble_cv_from_long_draft(
+            narrative,
+            long_draft,
+            typed_education=state.get("typed_education"),
+            typed_languages=state.get("typed_languages"),
+        )
         structured_dict, _ = parse_and_render_structured_cv(
             assembled_doc.model_dump_json(),
             region=region,
@@ -207,6 +230,16 @@ def _build_narrative_prompt(
     ]
     non_role_raw = long_draft.get("selected_non_role_entities", [])
     non_role = [item for item in non_role_raw if isinstance(item, dict)]
+    typed_edu = state.get("typed_education")
+    if isinstance(typed_edu, list) and typed_edu:
+        education_text = "\n".join(
+            f"- {item.get('degree', '')} | {item.get('institution', '')} | "
+            f"{item.get('location', '')} | {item.get('year', '')}"
+            for item in typed_edu
+            if isinstance(item, dict)
+        )
+    else:
+        education_text = "\n\n".join(state.get("education_entries", []))
     return load_prompt("drafter_narrative_user.txt").format(
         job_description=state.get("job_description", ""),
         feedback_instruction=_format_drafter_feedback(state),
@@ -217,7 +250,7 @@ def _build_narrative_prompt(
         else "None",
         projects_text=_format_non_role_entities(non_role, "project"),
         patents_text=_format_non_role_entities(non_role, "patent"),
-        education_text="\n\n".join(state.get("education_entries", [])),
+        education_text=education_text,
         skills_text=_format_skills(state),
     )
 

@@ -14,6 +14,26 @@ from kb_config import get_model_for_step
 from schemas.cv_models import RequirementMapperOutput, RoleEvidenceMappingOutput
 
 
+def _strip_narrative_reflections(body: str) -> str:
+    """Remove Tier-2 Narrative & Reflections section so reflective prose is not treated as factual bullets."""
+    match = re.search(r"^##\s+Narrative\s*&\s*Reflections\b.*?(?=^##\s+|\Z)", body, flags=re.DOTALL | re.MULTILINE)
+    if not match:
+        return body
+    return (body[: match.start()] + body[match.end() :]).strip()
+
+
+def _extract_dates_display(fm: dict[str, Any]) -> str:
+    """Extract display date range from nested dates dict or top-level start/end fields."""
+    dates_raw = fm.get("dates")
+    if isinstance(dates_raw, dict):
+        start_s = str(dates_raw.get("start") or "").strip()
+        end_s = str(dates_raw.get("end") or "Present").strip()
+        return f"{start_s} - {end_s}" if start_s else ""
+    start_s = str(fm.get("start") or "").strip()
+    end_s = str(fm.get("end") or "Present").strip()
+    return f"{start_s} - {end_s}" if start_s else ""
+
+
 def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
     """Parse a wrapped or raw experience markdown string into a normalized dict with atomic achievement bullets."""
     fm = _parse_yaml_frontmatter_from_text(entry_str)
@@ -29,12 +49,13 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
     body = re.sub(r"--- END CAREER ENTRY ---\s*$", "", body, flags=re.DOTALL)
     body = re.sub(r"^\s*JUSTIFICATION:.*?\n", "", body)
     body = re.sub(r"^\s*---\n.*?\n---", "", body, flags=re.DOTALL).strip()
+    body = _strip_narrative_reflections(body)
 
     bullets: list[str] = []
     for line in body.splitlines():
         stripped = line.strip()
         if stripped.startswith(("- ", "* ", "• ")):
-            raw_bullet = stripped.lstrip("-*• \t").strip()
+            raw_bullet = re.sub(r"^\s*[-*•]+\s*", "", stripped).strip()
             if re.match(r"^(?:\[\[)?case-studies/", raw_bullet, re.IGNORECASE):
                 continue
             cleaned = strip_wikilinks(raw_bullet)
@@ -49,13 +70,7 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
 
     org_raw = str(fm.get("organization") or "").strip()
     org_clean = strip_wikilinks(org_raw).replace("-", " ").title() if org_raw.startswith("[[") else org_raw
-    dates_raw = fm.get("dates")
-    dates_display = ""
-    if isinstance(dates_raw, dict):
-        start_s = str(dates_raw.get("start") or "").strip()
-        end_s = str(dates_raw.get("end") or "Present").strip()
-        if start_s:
-            dates_display = f"{start_s} - {end_s}"
+    dates_display = _extract_dates_display(fm)
 
     return {
         "title": title,

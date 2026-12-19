@@ -18,6 +18,11 @@ from generation.cv_renderer import (
 from generation.formatting import (
     check_typesetting_budget as check_typesetting_budget,
 )
+from generation.node_helpers import (
+    resolve_max_pages as _resolve_max_pages,
+    retrieve_typed_education,
+    retrieve_typed_languages,
+)
 from generation.helpers import (
     _resolve_compressed_cv_doc,
     _resolve_compressor_input,
@@ -42,7 +47,6 @@ from generation.helpers import (
     robust_json_loads,
 )
 from generation.drafter import node_drafter
-from generation.node_helpers import resolve_max_pages as _resolve_max_pages
 from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
 from schemas.cv_models import StructuredCVDocument
 import generation.skills_helper as skills_helper
@@ -185,6 +189,7 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
     )
     education_content = retrieve_and_deduplicate_education(wiki_dir)
+    typed_education = [item.model_dump() for item in retrieve_typed_education(wiki_dir)]
 
     skills_dir = wiki_dir / "wiki" / "skills"
     skills_content = skills_helper.get_compact_skills_list(skills_dir, retrieved_exp_slugs)
@@ -196,6 +201,7 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     case_studies_entries = retrieve_and_score_case_studies(wiki_dir, keywords, retrieved_exp_slugs)
     few_shot_examples = retrieve_few_shots(wiki_dir, keywords)
     languages_content = retrieve_languages(wiki_dir)
+    typed_languages = [item.model_dump() for item in retrieve_typed_languages(wiki_dir)]
     voice_guide = retrieve_voice_guide(wiki_dir)
     role_bundles = assemble_role_evidence_bundles(wiki_dir, selected_content)
 
@@ -219,9 +225,11 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         "selected_entries": selected_content,
         "role_bundles": role_bundles,
         "education_entries": education_content,
+        "typed_education": typed_education,
         "skills_entries": skills_content,
         "all_candidate_skills": all_candidate_skills,
         "languages_entries": languages_content,
+        "typed_languages": typed_languages,
         "projects_entries": projects_entries,
         "patents_entries": patents_entries,
         "notes_entries": notes_entries,

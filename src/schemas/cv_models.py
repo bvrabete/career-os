@@ -291,6 +291,17 @@ class DraftNarrativeOutput(BaseModel):
     selected_projects: list[ProjectItem] = Field(default_factory=list)
     languages: list[LanguageItem] = Field(default_factory=list)
 
+    @field_validator("bullet_phrasings", mode="before")
+    @classmethod
+    def _coerce_bullet_phrasings(cls, val: Any) -> Any:
+        if isinstance(val, dict):
+            return [
+                {"evidence_id": str(ev_id), "text": str(text)}
+                for ev_id, text in val.items()
+                if ev_id and text
+            ]
+        return val
+
 
 class StructuredCVDocument(BaseModel):
     """Complete, strongly-typed CV document produced by Drafter/Compressor before final deterministic rendering."""
