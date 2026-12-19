@@ -21,11 +21,13 @@ import generation.pruning as pruning_module
 import generation.selection_nodes as selection_nodes_module
 from schemas.cv_models import (
     AnalyzerOutput,
+    BulletPhrasing,
     BulletRequirementMatch,
     BulletSupportLink,
     CompressionDecision,
     ContactHeader,
     CVRoleEntry,
+    DraftNarrativeOutput,
     ExperienceScoreOutput,
     RequirementMapperOutput,
     RequirementMapping,
@@ -213,9 +215,20 @@ def test_compiled_graph_happy_path_handoffs(monkeypatch: pytest.MonkeyPatch, tmp
         return SkillBridgingOutput(mappings={"PostgreSQL": "PostgreSQL"}).model_dump_json()
 
     def _drafter(messages: list[BaseMessage], schema: Any | None) -> str:
-        _ = schema
         ids = _extract_selected_evidence_ids(str(messages[-1].content))
         captured_evidence_ids.extend(ids)
+        if schema is DraftNarrativeOutput:
+            return DraftNarrativeOutput(
+                contact=ContactHeader(full_name="Alex Candidate", location="Amsterdam"),
+                professional_summary="Staff Software Engineer focused on PostgreSQL performance.",
+                skill_categories=[SkillCategory(category="Databases", skills=["PostgreSQL"])],
+                bullet_phrasings=[
+                    BulletPhrasing(
+                        evidence_id=ids[0],
+                        text="Reduced PostgreSQL p95 query latency by 40% across core billing APIs.",
+                    )
+                ],
+            ).model_dump_json()
         doc = StructuredCVDocument(
             contact_header=ContactHeader(full_name="Alex Candidate", location="Amsterdam"),
             executive_summary="Staff Software Engineer focused on PostgreSQL performance.",
@@ -283,8 +296,14 @@ def test_compiled_graph_overflow_routes_through_compressor(
     short_bullet = "Reduced PostgreSQL p95 query latency by 40% across core billing APIs."
 
     def _drafter(messages: list[BaseMessage], schema: Any | None) -> str:
-        _ = schema
         ids = _extract_selected_evidence_ids(str(messages[-1].content))
+        if schema is DraftNarrativeOutput:
+            return DraftNarrativeOutput(
+                contact=ContactHeader(full_name="Alex Candidate"),
+                professional_summary="Summary " * 120,
+                skill_categories=[SkillCategory(category="Databases", skills=["PostgreSQL"])],
+                bullet_phrasings=[BulletPhrasing(evidence_id=ids[0], text=long_bullet)],
+            ).model_dump_json()
         return StructuredCVDocument(
             contact_header=ContactHeader(full_name="Alex Candidate"),
             executive_summary="Summary " * 120,
@@ -399,7 +418,7 @@ def test_compiled_graph_stops_on_drafter_failure_with_no_downstream_calls(
     _patch_graph_dependencies(monkeypatch, wiki_dir, step_models)
 
     graph = graph_module.build_graph()
-    with pytest.raises(RuntimeError, match="Drafting model invocation failed"):
+    with pytest.raises(RuntimeError, match="Structured LLM invocation failed"):
         graph.invoke({"job_description": "PostgreSQL Staff Engineer"})
 
     assert validator_calls == []

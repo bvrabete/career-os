@@ -268,6 +268,30 @@ class CompressionDecision(BaseModel):
     reason: str = ""
 
 
+class BulletPhrasing(BaseModel):
+    """Lightly phrased achievement text keyed strictly to one selected evidence ID."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    evidence_id: str
+    text: str
+
+
+class DraftNarrativeOutput(BaseModel):
+    """Structured narrative & bullet-phrasing output when roles and evidence IDs are pre-locked."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    contact: ContactHeader = Field(default_factory=ContactHeader)
+    professional_summary: str = ""
+    skill_categories: list[SkillCategory] = Field(default_factory=list)
+    bullet_phrasings: list[BulletPhrasing] = Field(default_factory=list)
+    education: list[EducationItem] = Field(default_factory=list)
+    patents_and_publications: list[PatentOrPublicationItem] = Field(default_factory=list)
+    selected_projects: list[ProjectItem] = Field(default_factory=list)
+    languages: list[LanguageItem] = Field(default_factory=list)
+
+
 class StructuredCVDocument(BaseModel):
     """Complete, strongly-typed CV document produced by Drafter/Compressor before final deterministic rendering."""
 
