@@ -69,10 +69,10 @@ class TestGenerationAdditional:
         }
 
         with (
-            patch("generation.nodes.get_model_for_step") as mock_get_model,
-            patch("generation.nodes.load_prompt") as mock_load_prompt,
-            patch("generation.nodes.format_experience_headers") as mock_parse,
-            patch("generation.nodes.invoke_drafter_llm_with_fallback") as mock_invoke,
+            patch("generation.drafter.get_model_for_step") as mock_get_model,
+            patch("generation.drafter.load_prompt") as mock_load_prompt,
+            patch("generation.drafter.format_experience_headers") as mock_parse,
+            patch("generation.drafter.invoke_drafter_llm_with_fallback") as mock_invoke,
         ):
             mock_llm = MagicMock()
             mock_get_model.return_value = mock_llm

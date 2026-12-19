@@ -11,7 +11,11 @@ from generation.cv_renderer import (
     render_ats_markdown,
     validate_no_cv_placeholders,
 )
-from generation.claim_validation import validate_compression_manifest, validate_cv_bullet_evidence
+from generation.claim_validation import (
+    canonicalize_role_metadata,
+    validate_compression_manifest,
+    validate_cv_bullet_evidence,
+)
 from generation.evidence_mapping import extract_candidate_evidence_items, parse_experience_entry_to_dict
 from generation.formatting import _extract_compressed_summary
 from generation.grouping import _is_anchor_tenure, _is_old_role
@@ -131,6 +135,66 @@ def test_cv_bullet_evidence_requires_aligned_known_ids() -> None:
     validate_cv_bullet_evidence(cv, {"ev_abc"})
     with pytest.raises(ValueError, match="unavailable evidence IDs"):
         validate_cv_bullet_evidence(cv, set())
+
+
+def test_role_metadata_is_restored_from_cited_canonical_experience() -> None:
+    """Generated role titles and employer fields are replaced from cited source metadata."""
+    cv = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Software Engineer",
+                organization="Invented Employer",
+                location="Unknown",
+                dates_display="Unknown",
+                bullets=["Improved service reliability."],
+                bullet_evidence_ids=[["ev_recovery"]],
+            )
+        ]
+    )
+    selected_evidence = [
+        {
+            "id": "ev_recovery",
+            "source_ref": "wiki/experiences/platform-reliability-engineer#achievement-1",
+            "source_type": "experience",
+        }
+    ]
+    role_catalog = {
+        "platform-reliability-engineer": {
+            "title": "Platform Reliability Engineer",
+            "organization": "Aster Loomworks",
+            "location": "Dublin, Ireland",
+            "dates_display": "2020-01 - Present",
+            "employment_type": "Permanent",
+        }
+    }
+
+    corrected = canonicalize_role_metadata(cv, selected_evidence, role_catalog)
+
+    role = corrected.experience_roles[0]
+    assert role.title == "Platform Reliability Engineer"
+    assert role.organization == "Aster Loomworks"
+    assert role.location == "Dublin, Ireland"
+    assert role.dates_display == "2020-01 - Present"
+
+
+def test_role_metadata_rejects_mixed_source_roles() -> None:
+    """A model cannot merge evidence from distinct canonical roles into one output role."""
+    cv = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Engineer",
+                bullets=["Built one system.", "Built another system."],
+                bullet_evidence_ids=[["ev_a"], ["ev_b"]],
+            )
+        ]
+    )
+    selected_evidence = [
+        {"id": "ev_a", "source_ref": "wiki/experiences/role-a#achievement-1"},
+        {"id": "ev_b", "source_ref": "wiki/experiences/role-b#achievement-1"},
+    ]
+
+    with pytest.raises(ValueError, match="multiple source roles"):
+        canonicalize_role_metadata(cv, selected_evidence, {})
 
 
 def test_compression_manifest_accounts_for_removed_claims() -> None:

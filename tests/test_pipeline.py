@@ -156,7 +156,7 @@ class TestCVGeneratorPipeline:
         assert compressed == "Compressed content summary."
         mock_get_model.assert_called_once_with("RETRIEVAL")
 
-    @patch("generation.nodes.get_model_for_step")
+    @patch("generation.drafter.get_model_for_step")
     @patch("generation.helpers.get_fallback_model_for_step")
     def test_node_drafter_fallback_on_rate_limit(self, mock_get_fallback, mock_get_model):
         """Test that node_drafter falls back to configured fallback model when OpenAI raises rate limit exception."""
@@ -207,7 +207,7 @@ class TestCVGeneratorPipeline:
         assert result["structured_cv"] == StructuredCVDocument().model_dump()
         mock_get_fallback.assert_called_once_with("DRAFTING")
 
-    @patch("generation.nodes.get_model_for_step")
+    @patch("generation.drafter.get_model_for_step")
     @patch("generation.helpers.get_fallback_model_for_step")
     def test_node_drafter_no_fallback_configured(self, mock_get_fallback, mock_get_model):
         """Test that node_drafter raises the original exception when no fallback is configured."""

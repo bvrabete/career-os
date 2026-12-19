@@ -1,5 +1,8 @@
 """Deterministic validation for evidence references in structured CV claims."""
 
+import re
+from typing import Any
+
 from schemas.cv_models import CompressionDecision, StructuredCVDocument
 
 
@@ -41,6 +44,51 @@ def validate_cv_bullet_evidence(cv: StructuredCVDocument, allowed_ids: set[str])
         unknown_ids = sorted(set(decision.evidence_ids) - allowed_ids)
         if unknown_ids:
             raise ValueError(f"Compression manifest references unavailable evidence IDs: {', '.join(unknown_ids)}.")
+
+
+def canonicalize_role_metadata(
+    cv: StructuredCVDocument,
+    selected_evidence: list[dict[str, Any]],
+    role_catalog: dict[str, dict[str, str]],
+) -> StructuredCVDocument:
+    """Replace generated role identity fields with metadata from its cited source role."""
+    evidence_by_id = {str(item.get("id")): item for item in selected_evidence if item.get("id")}
+    roles = [_canonicalize_role(role, evidence_by_id, role_catalog) for role in cv.experience_roles]
+    earlier_roles = [_canonicalize_role(role, evidence_by_id, role_catalog) for role in cv.earlier_career_roles]
+    return cv.model_copy(update={"experience_roles": roles, "earlier_career_roles": earlier_roles})
+
+
+def _canonicalize_role(
+    role: Any,
+    evidence_by_id: dict[str, dict[str, Any]],
+    role_catalog: dict[str, dict[str, str]],
+) -> Any:
+    """Resolve one output role from cited experience evidence or an exact source title."""
+    cited_ids = {evidence_id for group in role.bullet_evidence_ids for evidence_id in group}
+    source_slugs = {
+        match.group(1)
+        for evidence_id in cited_ids
+        if evidence_id in evidence_by_id
+        and (match := re.match(r"^wiki/experiences/([^/#]+)(?:#|$)", str(evidence_by_id[evidence_id].get("source_ref", ""))))
+    }
+    if len(source_slugs) > 1:
+        raise ValueError(f"Role '{role.title}' cites experience evidence from multiple source roles.")
+    if source_slugs:
+        source = role_catalog.get(next(iter(source_slugs)))
+    else:
+        matches = [item for item in role_catalog.values() if item.get("title") == role.title]
+        source = matches[0] if len(matches) == 1 else None
+    if source is None:
+        raise ValueError(f"Role '{role.title}' cannot be matched to one canonical source role.")
+    return role.model_copy(
+        update={
+            "title": source["title"],
+            "organization": source["organization"],
+            "location": source["location"],
+            "dates_display": source["dates_display"],
+            "employment_type": source["employment_type"],
+        }
+    )
 
 
 def validate_compression_manifest(before: StructuredCVDocument, after: StructuredCVDocument) -> None:
