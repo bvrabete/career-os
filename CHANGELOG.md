@@ -5,8 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Propagate skill-bridging failures and disable automatic CV graph, drafter correction, and model-provider retries to make failures visible without extra model calls.
 - Surface analyzer, structured model, requirement mapping, drafting, and retrieval compression failures instead of substituting guessed outputs or another drafting model. Reject malformed selector inputs.
-- Restored CV role titles and employment metadata from the canonical experience records identified by selected evidence IDs, and added one corrective drafting attempt when generated role/evidence provenance fails validation.
+- Restored CV role titles and employment metadata from canonical experience records identified by selected evidence IDs; the final evidence gate now rejects changes to that metadata.
 - Routed OpenAI structured outputs through JSON mode to avoid the non-strict function-tool auto-parsing failure observed in semantic evaluation traces; typed requirement outputs now reject unknown fields.
 
 ### Changed

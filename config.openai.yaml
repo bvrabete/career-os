@@ -43,9 +43,6 @@ STEPS:
   DRAFTING:
     TYPE: "openai"
     MODEL_NAME: "gpt-4.1" # High-capacity, structured reasoning resume generator
-    FALLBACK:
-      TYPE: "openai"
-      MODEL_NAME: "gpt-4.1-mini"
 
   AUDIT:
     TYPE: "openai"
@@ -63,9 +60,6 @@ STEPS:
   INGESTION_GENERATE:
     TYPE: "openai"
     MODEL_NAME: "gpt-4.1" # Perfect schema compliance for frontmatter generation
-    FALLBACK:
-      TYPE: "openai"
-      MODEL_NAME: "gpt-4.1-mini"
 
   INGESTION_MERGE:
     TYPE: "openai"
