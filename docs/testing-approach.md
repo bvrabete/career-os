@@ -67,6 +67,6 @@ Offline regression tests protect known deterministic behavior. Replaying a captu
 
 Coverage is a guide to untested paths, not a quality target by itself. Use LangSmith traces to understand execution and failures when available; the SDK provides access when the MCP server is unavailable. Use synthetic data for shared evaluation artifacts and do not expose credentials or private candidate data.
 
-## Current work
+## Current status
 
-The offline suite currently has known failures from an incomplete fail-fast refactor. Fix production behavior and update obsolete expectations while retaining meaningful coverage. The detailed, resumable implementation plan is kept in `conductor/`; it records steps, checks, decisions and current progress. Offline success is required before considering model-backed collection or a semantic baseline.
+The fail-fast refactor, compiled-graph handoff tests, evidence-matching fixes, and GPT-6 model migration are implemented, and the offline suite, `mypy`, and `ruff check` pass. The optional `semantic_regression` suite (`evals/tests/test_semantic_regression.py`) is verified as an opt-in evaluation mode (`gpt-6.1-terra` generation with `gemini-4-neon` judge); establishing a frozen regression baseline remains an explicit future decision.

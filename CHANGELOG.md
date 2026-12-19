@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Fixed `node_compressor` and `node_refiner` / `node_auditor` edge cases in `src/generation/nodes.py` and `src/generation/node_helpers.py`.
 - Preserve nested evidence ID arrays when cleaning wiki links from structured draft output.
 - Propagate strategy discovery and lookup errors and reject invalid experience dates rather than treating them as current dates.
 - Reject ambiguous duplicate compression claims, invalid structured summaries, malformed wiki or strategy YAML frontmatter, and read failures for existing education, language, voice, company, person, or linked sources.
@@ -16,10 +17,14 @@ All notable changes to this project will be documented in this file.
 - Routed OpenAI structured outputs through JSON mode to avoid the non-strict function-tool auto-parsing failure observed in semantic evaluation traces; typed requirement outputs now reject unknown fields.
 
 ### Changed
+- Excluded `## Narrative & Reflections` from factual work experience evidence bundles in `src/generation/retrieval.py` while preserving `## Context & Narrative` for tone alignment.
+- Canonicalized `employment_type` normalization via shared `_normalize_employment_type` across `src/generation/evidence_mapping.py`, `src/generation/claim_validation.py`, `src/generation/cv_renderer.py`, `src/generation/selection_nodes.py`, and `src/kb_cleanup.py`.
 - Aligned the testing strategy and coding-agent instructions with test-driven development, fail-fast model handling, and the current semantic evaluation status.
 - Updated LangChain, LangChain Core, LangGraph, LangSmith, and active model-provider integrations as one coordinated dependency refresh; tightened their compatible major-version ranges. Removed unused `langchain-community` and `langchain-docling` requirements, plus the redundant direct Transformers declaration. Transformers remains available transitively for optional Docling ingestion.
 
 ### Added
+- Added GPT-6 model family support (`REASONING_EFFORT` in `StepModelConfig` and `src/kb_config.py`, omitting `temperature` when reasoning is active) and updated OpenAI preset configurations (`config.openai.yaml`, `config.hybrid-openai.yaml`, `config.adversarial-cloud.yaml`, `evals/configs/semantic-generation.yaml`) to `gpt-6-luna` and `gpt-6.1-terra`.
+- Added typed `EducationItem` and `LanguageItem` structures in `StructuredCVDocument`, deterministic reverse-chronological sorting of work experiences, and canonical `MMM YYYY` date formatting in `src/generation/cv_renderer.py`.
 - Normalized job descriptions into frontmattered Markdown (`jd.md` in application dossiers and `<cv-name>_jd.md` beside exported CVs) with structured YAML metadata, extracted requirements, and verbatim `## Raw Job Description` archival; `cv-gen` automatically extracts distilled sections when given a frontmattered `.md` JD.
 - Added locked-role `DraftNarrativeOutput` drafting keyed by `evidence_id` when `TailoredLongDraft` is present, preventing the drafter LLM from inventing unbacked role bullets from the job description.
 - Added deterministic numeric factual entailment checks and non-role project/patent provenance validation in `node_evidence_validator`.

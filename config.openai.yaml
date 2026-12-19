@@ -5,7 +5,7 @@ MODELS:
 
 # Pipeline Step Configurations (Pure OpenAI-Assisted Setup)
 # Optimized to run exclusively using an OpenAI API Key, leveraging the absolute latest models.
-# Uses lightweight gpt-4.1-mini for cost-efficient steps and gpt-4.1 for high-reasoning tasks.
+# Uses lightweight gpt-6-luna for cost-efficient steps and gpt-6.1-terra for high-reasoning tasks.
 STEPS:
   EXTRACTION:
     TYPE: "openai"
