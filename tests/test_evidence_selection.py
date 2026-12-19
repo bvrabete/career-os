@@ -144,7 +144,14 @@ class TestEvidenceSelection:
             ],
         }
 
-        with patch("generation.selection_nodes.extract_requirements_from_jd", return_value=self.reqs):
+        with (
+            patch("generation.selection_nodes.extract_requirements_from_jd", return_value=self.reqs),
+            patch("generation.selection_nodes.get_model_for_step", return_value=object()),
+            patch(
+                "generation.selection_nodes.map_roles_to_requirements",
+                side_effect=lambda _llm, reqs, cands, _cat: compute_requirement_supports(reqs, cands),
+            ),
+        ):
             res_mapper = node_requirement_mapper(state)
         assert "requirements" in res_mapper
         assert "candidate_evidence" in res_mapper
