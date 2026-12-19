@@ -409,6 +409,14 @@ uv run pytest evals/tests/test_fictional_profile_eval.py
 
 The current checks cover source parsing, exact achievement retention, stable evidence references, support mapping and deterministic selection against manually labeled relevant claims plus one distractor, role-bullet provenance, and compression-manifest accounting for retained, combined, and omitted claims. They verify evidence-reference integrity, not semantic entailment; they do not measure model-based retrieval quality or establish prompt-injection resistance. The fixture also records adversarial scenarios for future model-backed drafting and broader factuality evaluations.
 
+An optional API-backed semantic collection run is available separately. It uses the pinned generation and judge configurations under `evals/configs/`, with OpenAI generation and Gemini 4 Neon (`medium`) judging. It runs only the clean and adversarial-JD scenarios, writes a reviewable report under the ignored `evals/results/` directory, and requires explicit opt-in:
+
+```bash
+CAREEROS_RUN_SEMANTIC_REGRESSION=1 uv run pytest -m semantic_regression evals/tests/test_semantic_regression.py
+```
+
+Set `OPENAI_API_KEY` and `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) before running it. The initial mode collects judgments for human review; it does not create or replace a regression baseline. Do not treat judge results as ground truth.
+
 ### GitHub Actions CI Pipeline
 
 A GitHub Actions CI workflow is configured in `.github/workflows/test.yml`. It runs automatically on every `push` and `pull_request` to the `main` or `master` branches, performing the following steps:

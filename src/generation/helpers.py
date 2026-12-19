@@ -38,6 +38,7 @@ from generation.formatting import (
     llm_text,
     load_prompt,
     parse_and_sort_chronological_entries,
+    format_experience_headers,
     robust_json_loads,
     strip_wikilinks,
 )
@@ -156,6 +157,7 @@ __all__ = [
     "compress_experience_to_one_liner_llm",
     "compress_grouped_experience_llm",
     "parse_and_sort_chronological_entries",
+    "format_experience_headers",
     "invoke_drafter_llm_with_fallback",
     "get_subject_info",
     "discover_available_strategies",

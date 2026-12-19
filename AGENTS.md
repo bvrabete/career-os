@@ -354,6 +354,12 @@ Keep cognitive complexity **strictly below 15** per function/method:
   - MCP tools return insufficient or inconclusive results.
 - **Coverage Check**: After candidate paths are known, call `check_index_coverage` once with all evidence paths before making any exhaustive or negative claims about the codebase.
 
+### LangSmith MCP Integration
+- **Repository Configuration**: The remote LangSmith MCP server (`langsmith`, `https://api.smith.langchain.com/mcp`) is configured in `.mcp.json` and `.agents/plugins/langsmith/mcp_config.json`.
+- **When to Use**: When the `langsmith` MCP server is connected and authenticated in your session, use its tools to inspect LangSmith traces, runs, datasets, experiments, prompts, or deployments rather than guessing or reconstructing telemetry from memory.
+- **Credential Hygiene**: Never commit or hardcode LangSmith API keys (`LANGSMITH_API_KEY`) or bearer tokens into `.mcp.json`, `mcp_config.json`, or any tracked file. Rely on the client's MCP authentication flow or local environment / `.env` configuration.
+- **Fallback**: If the `langsmith` MCP server is unavailable or unauthenticated in the current environment, use the `langsmith` Python SDK or CLI via `uv run` when local credentials are present, or report the missing access clearly without fabricating trace or evaluation results.
+
 ---
 
 ## 7. Definition of Done (Pre-Finalization Checklist)

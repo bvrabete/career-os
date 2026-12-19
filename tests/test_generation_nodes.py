@@ -332,7 +332,7 @@ class TestGenerationNodes:
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
     @patch("generation.nodes.invoke_drafter_llm_with_fallback")
-    @patch("generation.nodes.parse_and_sort_chronological_entries")
+    @patch("generation.nodes.format_experience_headers")
     def test_node_drafter_success(
         self,
         mock_sort_entries,

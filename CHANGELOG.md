@@ -4,9 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Updated LangChain, LangChain Core, LangGraph, LangSmith, and active model-provider integrations as one coordinated dependency refresh; tightened their compatible major-version ranges. Removed unused `langchain-community` and `langchain-docling` requirements, plus the redundant direct Transformers declaration. Transformers remains available transitively for optional Docling ingestion.
+
 ### Added
+- Configured the remote `langsmith` MCP server (`https://api.smith.langchain.com/mcp`) in `.mcp.json` and `.agents/plugins/langsmith/` with generic agent usage instructions in `AGENTS.md`.
 - Added a deterministic fictional-profile ingestion fidelity check that detects omitted, duplicated, or added experience achievements relative to the raw source.
 - Added a privacy-safe fictional LLM-Wiki snapshot and offline evaluation cases for source parsing, stable evidence references, labeled relevant-evidence support-mapping recall, deterministic relevant-evidence selection versus a distractor, role-bullet provenance, and compression accounting/evidence preservation for retained, combined, and omitted claims. Adversarial JD/source samples define future model-backed prompt-injection regression coverage.
+- Added an explicitly opt-in API-backed semantic evaluation collector with pinned OpenAI generation and Gemini 4 Neon (`medium`) judge configs, claim-level evidence verdicts, reproducibility metadata, and a human-review report. Its collection mode does not establish a regression baseline.
 - Added stable evidence identifiers with wiki record/source-file references for selected experience, project, patent, case-study, and note evidence. CV role bullets now carry evidence IDs, and a validation node checks their references before the advisory HR/ATS review and export.
 - Added an auditable compression manifest for retained, combined, and omitted role bullets. Structured drafting now fails on Markdown-only output, deterministic bullet slicing is removed, and the compressor no longer silently substitutes the `REFINEMENT` model for `COMPRESSION`.
 - Persisted the full HR/ATS critique in the context dossier and as `<cv-name>_hr_review.md` beside the generated CV. The review is advisory and no longer loops back into drafting.
@@ -41,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Pure `pytest` + `monkeypatch` Test Suite**: Migrated the entire test suite to native `pytest` (`assert`, `pytest.raises`, `monkeypatch`, `tmp_path`) with `-m ollama` and `-m live_llm` integration markers excluded by default.
 
 ### Fixed
+- Prevented unselected experience achievements from entering the CV drafter's context while preserving role and date headers; clarified the analyzer's allowed employer classification when a posting is ambiguous.
 - Fixed heading-shift regex bug in `src/generate_cv.py` (`\s*` -> `\s+`) that stripped one `#` from every `##` and `###` heading; added deterministic `earlier_career_roles` cutoff enforcement in `src/generation/cv_renderer.py` (auto-promoting recent roles ending `< cutoff_years` back into reverse-chronological `## Work Experience`); added anti-JD-parroting self-consistency rules in `drafter_system.txt`/`auditor.txt`; and added mangled zero-run currency detection (`0000000`) to `src/generation/audit_checks.py`.
 - Fixed DOCX generation crash (`lxml` XML control-character `ValueError`) by stripping XML-illegal ASCII control bytes (`0x00–0x08`, `0x0B`, `0x0C`, `0x0E–0x1F`, `0x7F`) in `sanitize_ats_ascii()` (`src/utils.py`).
 - Fixed `src/tools/sync_case_studies.py` to fail fast (`ValueError`) on undelimited YAML frontmatter (missing `---`), prefer `## Key Case Studies Referenced` over `### Key Achievements`, extract summaries from `## 1. High-Level System Overview` / `## Overview`, and eliminate the hardcoded `"Spearheaded technical architecture and implementation."` fallback.

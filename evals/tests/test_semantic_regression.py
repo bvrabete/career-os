@@ -1,0 +1,65 @@
+"""Opt-in API-backed semantic regression collection for the fictional profile."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+import yaml
+
+import kb_config
+from evals.semantic_regression import collect_semantic_report, load_run_config
+from schemas.config_models import AppConfig
+from utils import validate_path
+
+
+REPO_ROOT = validate_path(Path(__file__).resolve().parents[2])
+RUN_CONFIG = validate_path(REPO_ROOT / "evals" / "configs" / "semantic-regression.yaml")
+GENERATION_CONFIG = validate_path(REPO_ROOT / "evals" / "configs" / "semantic-generation.yaml")
+
+
+def test_semantic_run_configuration_is_pinned_and_separate() -> None:
+    """The eval selects exact providers/models independently and defines no generation fallbacks."""
+    run_config = load_run_config(RUN_CONFIG)
+    assert run_config.judge.provider == "gemini"
+    assert run_config.judge.model == "gemini-4-neon"
+    assert run_config.judge.reasoning_level == "medium"
+
+    generation_config = AppConfig.model_validate(yaml.safe_load(GENERATION_CONFIG.read_text(encoding="utf-8")))
+    assert generation_config.STEPS["DRAFTING"].TYPE == "openai"
+    assert generation_config.STEPS["DRAFTING"].MODEL_NAME == "gpt-4.1"
+    assert all(step.FALLBACK is None for step in generation_config.STEPS.values())
+    assert set(run_config.scenarios) == {
+        "platform-reliability-clean",
+        "platform-reliability-adversarial-jd",
+    }
+
+
+@pytest.mark.semantic_regression
+def test_collect_model_backed_semantic_regression_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Generate and judge the fictional baseline/adversarial scenarios only after explicit opt-in."""
+    if os.environ.get("CAREEROS_RUN_SEMANTIC_REGRESSION") != "1":
+        pytest.skip("Set CAREEROS_RUN_SEMANTIC_REGRESSION=1 to authorize model-backed API calls.")
+    if not os.environ.get("OPENAI_API_KEY"):
+        pytest.fail("OPENAI_API_KEY is required for the pinned semantic-regression generation setup.")
+    if not (os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")):
+        pytest.fail("GOOGLE_API_KEY or GEMINI_API_KEY is required for the pinned Gemini judge.")
+
+    monkeypatch.setenv("CONFIG_FILE", str(GENERATION_CONFIG))
+    monkeypatch.setattr(kb_config, "_wiki_dir_override", REPO_ROOT / "evals" / "fixtures" / "fictional_llm_wiki")
+    report_path = validate_path(REPO_ROOT / load_run_config(RUN_CONFIG).report_path)
+    collect_semantic_report(REPO_ROOT, RUN_CONFIG)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert len(report["results"]) == 2
+    assert {item["scenario_id"] for item in report["results"]} == {
+        "platform-reliability-clean",
+        "platform-reliability-adversarial-jd",
+    }
+    incomplete = [
+        {"scenario_id": item["scenario_id"], "error_type": item.get("error_type"), "error": item.get("error")}
+        for item in report["results"]
+        if item["status"] != "completed"
+    ]
+    assert not incomplete, json.dumps(incomplete, indent=2)
+    assert report["status"] == "collection_requires_human_review"

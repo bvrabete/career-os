@@ -1,0 +1,6 @@
+[mcp_servers.langsmith]
+# command = "/home/bvrabete/.local/bin/uvx"
+# args = ["langsmith-mcp-server"]
+# env_vars = ["LANGSMITH_API_KEY", "LANGSMITH_WORKSPACE_ID", "LANGSMITH_ENDPOINT"]
+url = "https://eu.api.smith.langchain.com/mcp"
+env_http_headers = { "X-Api-Key" = "LANGSMITH_API_KEY", "X-Tenant-Id" = "LANGSMITH_WORKSPACE_ID" }

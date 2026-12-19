@@ -54,6 +54,9 @@ output
 # AI agent discussion folder
 conductor/*
 
+# Optional model-backed evaluation reports
+evals/results/semantic-regression/
+
 
 # Codebase memory database
 .codebase-memory
