@@ -288,6 +288,16 @@ def parse_and_sort_chronological_entries(entries: list[str]) -> str:
     return "\n\n".join([str(entry["content"]) for entry in parsed_entries])
 
 
+def format_experience_headers(entries: list[str]) -> str:
+    """Expose role headers and dates without supplying unselected achievement text to the drafter."""
+    headers: list[str] = []
+    for entry in entries:
+        header_match = re.search(r"^--- CAREER ENTRY:.*?---$", entry, re.MULTILINE)
+        if header_match:
+            headers.append(header_match.group(0))
+    return "\n".join(headers)
+
+
 def invoke_drafter_llm_with_fallback(llm: Any, system_prompt: str, prompt: str) -> Any:
     """Invoke LLM for drafting, with retry for transient Windows socket errors and fallback for rate limits."""
     messages = [

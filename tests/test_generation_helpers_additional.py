@@ -30,6 +30,7 @@ from generation.helpers import (
     robust_json_loads,
     score_by_keywords,
 )
+from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.pruning import _compress_and_wrap_experiences
 from langchain_core.messages import AIMessage
 
@@ -107,12 +108,32 @@ class TestGenerationHelpersAdditional:
             "title": "Staff Software Engineer",
             "organization": "[[google-cloud]]",
             "dates": {"start": "2020-01-01", "end": "Present"},
-            "tracks": ["Engineering", "Leadership"]
+            "tracks": ["Engineering", "Leadership"],
+            "sources": ["raw/career-history.md"],
         }
         res = _prune_recent_frontmatter(fm, "Permanent")
         assert "Staff Software Engineer" in res
         assert "google-cloud" in res
         assert "Permanent" in res
+        assert "raw/career-history.md" in res
+
+    def test_prune_recent_experience_preserves_source_attribution(self) -> None:
+        """Pruned role entries keep their raw source paths for later evidence validation."""
+        content = """---
+title: Software Engineer
+organization: Copper Fern Systems
+dates:
+  start: 2018-02-01
+  end: 2022-03-31
+sources:
+  - raw/rowan-career-history.md
+---
+- Reworked three PostgreSQL queries, reducing p95 response time from 820 milliseconds to 510 milliseconds.
+"""
+
+        pruned = prune_recent_experience(content, keywords=["PostgreSQL"], max_pages=2)
+
+        assert parse_experience_entry_to_dict(pruned)["source_files"] == ["raw/rowan-career-history.md"]
 
     def test_extract_and_clean_achievements(self):
         """Test _extract_and_clean_achievements splits bullet points and paragraphs."""

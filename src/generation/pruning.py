@@ -81,6 +81,7 @@ def _prune_recent_frontmatter(fm: dict[str, Any], employment_type: str = "Perman
         "dates",
         "skills",
         "employment_type",
+        "sources",
         "scope",
         "case_studies",
         "projects",

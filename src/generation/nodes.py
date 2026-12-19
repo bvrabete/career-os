@@ -31,7 +31,7 @@ from generation.helpers import (
     invoke_drafter_llm_with_fallback,
     llm_text,
     load_prompt,
-    parse_and_sort_chronological_entries,
+    format_experience_headers,
     resolve_regional_strategy,
     resolve_track_strategy,
     retrieve_and_deduplicate_education,
@@ -310,7 +310,7 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     if refiner_feedback:
         feedback_instruction += f"\nCRITICAL DENSITY/LENGTH FEEDBACK: {refiner_feedback}"
 
-    chronological_entries_text = parse_and_sort_chronological_entries(entries)
+    chronological_entries_text = format_experience_headers(entries)
 
     manifest = state.get("selection_manifest")
     selection_manifest_text = "None"

@@ -71,7 +71,7 @@ class TestGenerationAdditional:
         with (
             patch("generation.nodes.get_model_for_step") as mock_get_model,
             patch("generation.nodes.load_prompt") as mock_load_prompt,
-            patch("generation.nodes.parse_and_sort_chronological_entries") as mock_parse,
+            patch("generation.nodes.format_experience_headers") as mock_parse,
             patch("generation.nodes.invoke_drafter_llm_with_fallback") as mock_invoke,
         ):
             mock_llm = MagicMock()

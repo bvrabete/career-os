@@ -1,0 +1,40 @@
+# Dedicated generation setup for the optional semantic regression suite.
+# Keep model IDs and fallback behavior explicit; do not inherit config.yaml.
+MODELS:
+  openai: "gpt-4.1"
+
+STEPS:
+  ANALYSIS:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini"
+  REQUIREMENT_MAPPING:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini"
+  RETRIEVAL:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini"
+  DRAFTING:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1"
+  REFINEMENT:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini"
+  COMPRESSION:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1-mini"
+  AUDIT:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-4.1"
+
+PATHS:
+  WIKI_DIR: "evals/fixtures/fictional_llm_wiki"
+  OUTPUT_DIR: "evals/results/semantic-regression"
+
+DEFAULTS:
+  STRATEGY: "emea"
+  TRACK: "Corporate"
+  GENERATE_PDF: false
+  GENERATE_DOCX: false
+
+GENERATION:
+  ENABLE_COVERAGE_SELECTION: true
