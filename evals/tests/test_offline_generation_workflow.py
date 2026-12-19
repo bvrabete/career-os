@@ -12,6 +12,7 @@ import pytest
 import generation.drafter as drafter
 import generation.evidence_mapping as evidence_mapping
 import generation.nodes as nodes
+import generation.selection_nodes as selection_nodes
 import kb_config
 from generation.graph import build_graph
 from schemas.cv_models import CVRoleEntry, StructuredCVDocument
@@ -32,6 +33,25 @@ class FakeModel:
             self.seen.setdefault(schema.__name__, []).append(str(messages[-1].content))
             if schema.__name__ in self.seen.get("fail_schemas", []):
                 raise ConnectionError("fake provider unavailable")
+            if schema.__name__ == "RoleEvidenceMappingOutput":
+                ev_ids = sorted(set(re.findall(r"ev_[0-9a-f]+", str(messages[-1].content))))
+                return schema.model_validate({
+                    "role_relevance_score": 90,
+                    "bullet_mappings": [
+                        {
+                            "evidence_id": ev_id,
+                            "supports": [
+                                {
+                                    "requirement_id": "recovery",
+                                    "relevance_score": 0.9,
+                                    "support_strength": "primary",
+                                    "rationale": "Incident response evidence.",
+                                }
+                            ],
+                        }
+                        for ev_id in ev_ids
+                    ],
+                })
             outputs: dict[str, dict[str, Any]] = {
                 "ExperienceScoreOutput": {"score": 90, "justification": "Relevant experience"},
                 "SkillBridgingOutput": {"mappings": {}},
@@ -82,6 +102,7 @@ def test_compiled_graph_preserves_selected_evidence_at_handoffs(monkeypatch: pyt
     monkeypatch.setattr(nodes, "get_model_for_step", factory)
     monkeypatch.setattr(drafter, "get_model_for_step", factory)
     monkeypatch.setattr(evidence_mapping, "get_model_for_step", factory)
+    monkeypatch.setattr(selection_nodes, "get_model_for_step", factory)
 
     state = build_graph().invoke({
         "job_description": "Platform Reliability Engineer: incident response and service recovery.",
@@ -102,7 +123,7 @@ def test_compiled_graph_preserves_selected_evidence_at_handoffs(monkeypatch: pyt
 
 def test_compiled_graph_stops_after_model_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """A failed retrieval model call must not reach drafting or auditing."""
-    seen: dict[str, list[str]] = {"fail_schemas": ["ExperienceScoreOutput"]}
+    seen: dict[str, list[str]] = {"fail_schemas": ["SkillBridgingOutput"]}
 
     def factory(step: str, **kwargs: Any) -> FakeModel:
         _ = kwargs
@@ -113,6 +134,7 @@ def test_compiled_graph_stops_after_model_failure(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(nodes, "get_model_for_step", factory)
     monkeypatch.setattr(drafter, "get_model_for_step", factory)
     monkeypatch.setattr(evidence_mapping, "get_model_for_step", factory)
+    monkeypatch.setattr(selection_nodes, "get_model_for_step", factory)
 
     with pytest.raises(RuntimeError, match="Structured LLM invocation failed") as exc:
         build_graph().invoke({
@@ -121,6 +143,6 @@ def test_compiled_graph_stops_after_model_failure(monkeypatch: pytest.MonkeyPatc
             "compression_count": 0, "interactive": False,
         })
     assert isinstance(exc.value.__cause__, ConnectionError)
-    assert len(seen["ExperienceScoreOutput"]) == 1
+    assert len(seen["SkillBridgingOutput"]) == 1
     assert "DRAFTING" not in seen
     assert "AUDIT" not in seen

@@ -1,5 +1,6 @@
 """Candidate evidence normalization and requirement support mapping for CV generation."""
 
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import re
 from typing import Any
@@ -10,7 +11,7 @@ from generation.formatting import invoke_structured_llm
 from generation.helpers import _parse_yaml_frontmatter_from_text, load_prompt, strip_wikilinks
 from generation.state import EvidenceItem, JobRequirement, RequirementSupport
 from kb_config import get_model_for_step
-from schemas.cv_models import RequirementMapperOutput
+from schemas.cv_models import RequirementMapperOutput, RoleEvidenceMappingOutput
 
 
 def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
@@ -350,6 +351,100 @@ def compute_requirement_supports(
         item.supports = supports
         if supports:
             item.keyword_relevance = max(s.relevance_score for s in supports)
+
+
+def _extract_role_slug_from_source_ref(source_ref: str) -> str:
+    """Extract canonical role slug from a wiki/experiences/<slug>#... reference."""
+    match = re.match(r"^wiki/experiences/([^/#]+)(?:#|$)", source_ref)
+    return match.group(1) if match else source_ref
+
+
+def _map_single_role(
+    llm: Any,
+    role_slug: str,
+    role_items: list[EvidenceItem],
+    role_meta: dict[str, str],
+    requirements_text: str,
+    valid_req_ids: set[str],
+    prompt_template: str,
+) -> tuple[float, dict[str, list[RequirementSupport]]]:
+    """Map all raw bullets of a single role to job requirements in one LLM call."""
+    bullets_text = "\n".join(f"- [{item.id}] {item.text}" for item in role_items)
+    prompt = (
+        prompt_template.replace("{ROLE_SLUG}", role_slug)
+        .replace("{ROLE_TITLE}", role_meta.get("title", role_items[0].role_or_project))
+        .replace("{ROLE_ORGANIZATION}", role_meta.get("organization", ""))
+        .replace("{ROLE_DATES}", role_meta.get("dates_display", ""))
+        .replace("{REQUIREMENTS_TEXT}", requirements_text)
+        .replace("{BULLETS_TEXT}", bullets_text)
+    )
+    parsed: RoleEvidenceMappingOutput = invoke_structured_llm(
+        llm, RoleEvidenceMappingOutput, [HumanMessage(content=prompt)]
+    )
+    role_score = round(max(0.0, min(1.0, parsed.role_relevance_score / 100.0)), 4)
+    allowed_ev_ids = {item.id for item in role_items}
+    mapped_supports: dict[str, list[RequirementSupport]] = {}
+    for match in parsed.bullet_mappings:
+        if match.evidence_id not in allowed_ev_ids:
+            continue
+        supports = [
+            RequirementSupport(
+                requirement_id=link.requirement_id,
+                relevance_score=link.relevance_score,
+                support_strength=link.support_strength,
+                rationale=link.rationale,
+            )
+            for link in match.supports
+            if link.requirement_id in valid_req_ids and link.relevance_score > 0.0
+        ]
+        if supports:
+            mapped_supports[match.evidence_id] = supports
+    return role_score, mapped_supports
+
+
+def map_roles_to_requirements(
+    llm: Any,
+    requirements: list[JobRequirement],
+    evidence_items: list[EvidenceItem],
+    role_catalog: dict[str, dict[str, str]],
+) -> None:
+    """Run parallel per-role semantic mapping, updating experience EvidenceItem supports and role scores in-place."""
+    if not requirements:
+        return
+    role_groups: dict[str, list[EvidenceItem]] = {}
+    for item in evidence_items:
+        if item.source_type == "experience":
+            slug = _extract_role_slug_from_source_ref(item.source_ref)
+            role_groups.setdefault(slug, []).append(item)
+    if not role_groups:
+        return
+
+    requirements_text = "\n".join(
+        f"- [{req.id}] ({req.priority}, weight={req.weight}) {req.text} | Keywords: {', '.join(req.keywords)}"
+        for req in requirements
+    )
+    valid_req_ids = {req.id for req in requirements}
+    prompt_template = load_prompt("role_evidence_mapper.txt")
+
+    with ThreadPoolExecutor(max_workers=min(4, len(role_groups))) as executor:
+        futures = {
+            slug: executor.submit(
+                _map_single_role,
+                llm,
+                slug,
+                items,
+                role_catalog.get(slug, {}),
+                requirements_text,
+                valid_req_ids,
+                prompt_template,
+            )
+            for slug, items in role_groups.items()
+        }
+        for slug, future in futures.items():
+            role_score, mapped_supports = future.result()
+            for item in role_groups[slug]:
+                item.existing_role_score = role_score
+                item.supports = mapped_supports.get(item.id, [])
 
 
 def assign_redundancy_groups(evidence_items: list[EvidenceItem]) -> None:

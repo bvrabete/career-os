@@ -32,12 +32,12 @@ from generation.helpers import (
     resolve_track_strategy,
     retrieve_and_deduplicate_education,
     retrieve_and_score_case_studies,
-    retrieve_and_score_experiences,
     retrieve_and_score_notes,
     retrieve_and_score_patents,
     retrieve_and_score_projects,
     retrieve_few_shots,
     retrieve_languages,
+    retrieve_raw_experiences,
     retrieve_voice_guide,
     robust_json_loads,
 )
@@ -166,8 +166,6 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     logger.info("--- NODE B: RETRIEVER ---")
     llm = get_model_for_step("RETRIEVAL", format="json")
 
-    jd = state.get("job_description", "")
-    persona = state.get("target_persona", "")
     keywords = state.get("primary_keywords", [])
     region = state.get("target_region", get_strategy_default())
     track = state.get("target_track", "engineering-management")
@@ -181,13 +179,8 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     strategy_obj = RegionalStrategy.from_markdown(strategy_text)
     track_obj = TrackStrategy.from_markdown(track_strategy_text)
 
-    selected_content, retrieved_exp_slugs = retrieve_and_score_experiences(
-        llm,
-        keywords,
-        persona,
-        jd,
-        max_pages=strategy_obj.max_pages,
-        target_track=track,
+    selected_content, retrieved_exp_slugs = retrieve_raw_experiences(
+        wiki_dir=wiki_dir,
         org_culture=track_obj.org_culture,
         parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
     )
