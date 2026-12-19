@@ -91,62 +91,89 @@ def _canonicalize_role(
     )
 
 
+_ClaimKey = tuple[str, frozenset[str]]
+
+
 def validate_compression_manifest(before: StructuredCVDocument, after: StructuredCVDocument) -> None:
     """Require the compression report to account for every input and output role bullet."""
-    input_bullets = _role_bullets(before)
-    input_refs = _role_bullet_evidence(before)
-    output_refs = _role_bullet_evidence(after)
-    output_bullets = set(output_refs)
-    reported_inputs: list[str] = []
-    reported_outputs: set[str] = set()
+    input_entries = _collect_bullet_entries(before)
+    output_entries = _collect_bullet_entries(after)
+    input_by_text = _index_entries_by_text(input_entries)
+    output_keys = set(output_entries)
+
+    reported_inputs: list[_ClaimKey] = []
+    reported_outputs: set[_ClaimKey] = set()
     for decision in after.compression_manifest:
-        reported_inputs.extend(decision.original_claims)
-        _validate_compression_decision_evidence(decision, input_refs, output_refs)
+        matched_inputs = _match_decision_inputs(decision, input_entries, input_by_text)
+        reported_inputs.extend(matched_inputs)
         if decision.action == "omitted":
             if decision.resulting_claim:
                 raise ValueError("An omitted compression claim cannot include a resulting claim.")
             if not decision.reason.strip():
                 raise ValueError("Every omitted compression claim must include a reason.")
-        else:
-            if not decision.resulting_claim.strip():
-                raise ValueError("Retained or combined compression decisions require a resulting claim.")
-            reported_outputs.add(decision.resulting_claim)
-    if sorted(input_bullets) != sorted(reported_inputs):
+            continue
+        if not decision.resulting_claim.strip():
+            raise ValueError("Retained or combined compression decisions require a resulting claim.")
+        out_key: _ClaimKey = (decision.resulting_claim, frozenset(decision.evidence_ids))
+        if out_key not in output_entries:
+            raise ValueError("Compression decision evidence IDs do not match its resulting claim.")
+        reported_outputs.add(out_key)
+
+    if sorted(reported_inputs, key=_sort_claim_key) != sorted(input_entries, key=_sort_claim_key):
         raise ValueError("Compression manifest does not account for every input achievement bullet exactly once.")
-    if output_bullets != reported_outputs:
+    if output_keys != reported_outputs:
         raise ValueError("Compression manifest does not account for every output achievement bullet.")
 
 
-def _role_bullets(cv: StructuredCVDocument) -> list[str]:
-    """Flatten role bullet text for manifest reconciliation."""
-    roles = [*cv.experience_roles, *cv.earlier_career_roles]
-    return [bullet for role in roles for bullet in role.bullets]
+def _sort_claim_key(key: _ClaimKey) -> tuple[str, tuple[str, ...]]:
+    """Deterministic sort key for claim identity tuples."""
+    return (key[0], tuple(sorted(key[1])))
 
 
-def _role_bullet_evidence(cv: StructuredCVDocument) -> dict[str, set[str]]:
-    """Collect role-bullet evidence IDs by exact claim text."""
-    refs: dict[str, set[str]] = {}
+def _collect_bullet_entries(cv: StructuredCVDocument) -> dict[_ClaimKey, frozenset[str]]:
+    """Collect role bullets keyed by (claim_text, frozenset(evidence_ids))."""
+    entries: dict[_ClaimKey, frozenset[str]] = {}
+    seen_texts: set[str] = set()
     roles = [*cv.experience_roles, *cv.earlier_career_roles]
     for role in roles:
         for index, bullet in enumerate(role.bullets):
-            evidence_ids = role.bullet_evidence_ids[index] if index < len(role.bullet_evidence_ids) else []
-            if bullet in refs:
+            raw_ids = role.bullet_evidence_ids[index] if index < len(role.bullet_evidence_ids) else []
+            ev_ids = frozenset(raw_ids)
+            key: _ClaimKey = (bullet, ev_ids)
+            if key in entries or (bullet in seen_texts and not ev_ids):
                 raise ValueError("Compression manifest contains ambiguous duplicate role claims.")
-            refs[bullet] = set(evidence_ids)
-    return refs
+            seen_texts.add(bullet)
+            entries[key] = ev_ids
+    return entries
 
 
-def _validate_compression_decision_evidence(
+def _index_entries_by_text(entries: dict[_ClaimKey, frozenset[str]]) -> dict[str, list[_ClaimKey]]:
+    """Group claim keys by text for combined-claim lookup."""
+    by_text: dict[str, list[_ClaimKey]] = {}
+    for key in entries:
+        by_text.setdefault(key[0], []).append(key)
+    return by_text
+
+
+def _match_decision_inputs(
     decision: CompressionDecision,
-    input_refs: dict[str, set[str]],
-    output_refs: dict[str, set[str]],
-) -> None:
-    """Ensure compression decisions preserve evidence IDs for retained and omitted claims."""
-    input_ids = set().union(*(input_refs.get(claim, set()) for claim in decision.original_claims))
-    if set(decision.evidence_ids) != input_ids:
+    input_entries: dict[_ClaimKey, frozenset[str]],
+    input_by_text: dict[str, list[_ClaimKey]],
+) -> list[_ClaimKey]:
+    """Resolve the exact input claim keys covered by one CompressionDecision."""
+    decision_ids = frozenset(decision.evidence_ids)
+    matched: list[_ClaimKey] = []
+    for claim in decision.original_claims:
+        exact_key: _ClaimKey = (claim, decision_ids)
+        if exact_key in input_entries:
+            matched.append(exact_key)
+            continue
+        candidates = input_by_text.get(claim, [])
+        if len(candidates) > 1:
+            raise ValueError("Compression manifest contains ambiguous duplicate role claims.")
+        if len(candidates) == 1:
+            matched.append(candidates[0])
+    combined_ids = frozenset().union(*(input_entries[key] for key in matched)) if matched else frozenset()
+    if len(matched) != len(decision.original_claims) or combined_ids != decision_ids:
         raise ValueError("Compression decision evidence IDs do not match its original claims.")
-    if decision.action == "omitted":
-        return
-    output_ids = output_refs.get(decision.resulting_claim, set())
-    if output_ids != input_ids:
-        raise ValueError("Compression decision evidence IDs do not match its resulting claim.")
+    return matched

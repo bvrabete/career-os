@@ -245,6 +245,8 @@ class EvidenceItem(BaseModel):
     estimated_words: int = 0
     supports: list[RequirementSupport] = Field(default_factory=list)
     redundancy_group: str = ""
+    is_sole_requirement_support: bool = False
+    priority_score: float = 0.0
     selection_status: Literal["selected", "marginal_pass", "excluded"] = "excluded"
     selection_reason: str = ""
     exclusion_reason: str = ""
@@ -273,6 +275,7 @@ class SelectionManifest(BaseModel):
     selected_evidence: list[EvidenceItem] = Field(default_factory=list)
     uncovered_requirements: list[JobRequirement] = Field(default_factory=list)
     excluded_evidence: list[EvidenceItem] = Field(default_factory=list)
+    sole_support_evidence_ids: list[str] = Field(default_factory=list)
     coverage_summary: dict[str, float] = Field(default_factory=dict)
     selection_config: SelectionConfig = Field(default_factory=SelectionConfig)
 
@@ -324,6 +327,7 @@ class CVPipelineState(TypedDict, total=False):
     ats_scorecard: dict[str, Any]
     total_words: int
     total_bullet_lines: int
+    budget_overflow_warning: str
     strategy_override: str
     track_override: str
     projects_entries: list[str]

@@ -1,5 +1,7 @@
 """Typed models for evidence selection and long-form CV matching drafts."""
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -10,6 +12,8 @@ class SynthesizedBullet(BaseModel):
     covered_requirement_ids: list[str] = Field(default_factory=list)
     source_refs: list[str] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
+    is_sole_requirement_support: bool = False
+    priority_score: float = 0.0
 
 
 class SynthesizedRole(BaseModel):
@@ -35,3 +39,4 @@ class TailoredLongDraft(BaseModel):
     synthesized_roles: list[SynthesizedRole] = Field(default_factory=list)
     standalone_projects: list[str] = Field(default_factory=list)
     standalone_patents_publications: list[str] = Field(default_factory=list)
+    selected_non_role_entities: list[dict[str, Any]] = Field(default_factory=list)
