@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Routed OpenAI structured outputs through JSON mode to avoid the non-strict function-tool auto-parsing failure observed in semantic evaluation traces; typed requirement outputs now reject unknown fields.
 
 ### Changed
+- Aligned the testing strategy and coding-agent instructions with test-driven development, fail-fast model handling, and the current semantic evaluation status.
 - Updated LangChain, LangChain Core, LangGraph, LangSmith, and active model-provider integrations as one coordinated dependency refresh; tightened their compatible major-version ranges. Removed unused `langchain-community` and `langchain-docling` requirements, plus the redundant direct Transformers declaration. Transformers remains available transitively for optional Docling ingestion.
 
 ### Added
