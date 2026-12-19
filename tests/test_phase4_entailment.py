@@ -61,10 +61,10 @@ def test_evidence_validator_rejects_altered_metric_in_bullet() -> None:
 
 
 def test_evidence_validator_allows_condensed_phrasing_with_preserved_metrics() -> None:
-    """Light condensing that preserves exact source metrics must pass entailment."""
+    """Light condensing that preserves exact source metrics (including 2,000,000 -> 2M) must pass."""
     state = _base_state(
-        bullets=["Cut PostgreSQL p95 latency by 40%."],
-        source_text="Reduced PostgreSQL p95 query latency by 40% across core billing APIs.",
+        bullets=["Cut PostgreSQL p95 latency by 40% and secured EUR 2M funding."],
+        source_text="Reduced PostgreSQL p95 query latency by 40% and secured EUR 2,000,000 in capital funding.",
     )
     result = node_evidence_validator(state)
     assert result["evidence_validation"]["status"] == "role_bullet_provenance_passed"

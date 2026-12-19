@@ -2,10 +2,12 @@
 
 from pathlib import Path
 
+from generation.cv_renderer import render_ats_markdown
 from generation.drafter import _assemble_cv_from_long_draft
 from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.node_helpers import retrieve_typed_education, retrieve_typed_languages
-from schemas.cv_models import DraftNarrativeOutput
+from kb_cleanup import _normalize_single_file_frontmatter
+from schemas.cv_models import CVRoleEntry, DraftNarrativeOutput, StructuredCVDocument
 
 
 def test_parse_experience_entry_excludes_narrative_and_reflections_section() -> None:
@@ -123,3 +125,60 @@ def test_draft_narrative_output_accepts_dict_bullet_phrasings() -> None:
     assert len(parsed.bullet_phrasings) == 1
     assert parsed.bullet_phrasings[0].evidence_id == "ev_1"
     assert parsed.bullet_phrasings[0].text == "Cut latency by 40%."
+
+
+def test_render_ats_markdown_sorts_roles_reverse_chronologically_and_formats_iso_dates() -> None:
+    """Renderer must sort experience_roles reverse-chronologically and format ISO dates cleanly."""
+    cv = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="Head of Engineering",
+                organization="Everyangle",
+                location="Dublin",
+                dates_display="2023-09-01 - 2024-03-01",
+                employment_type="full_time",
+                bullets=["Led 50+ engineers."],
+            ),
+            CVRoleEntry(
+                title="Senior Software Engineer",
+                organization="Tecnomen",
+                location="Shannon",
+                dates_display="2007-01-01 - 2007-09-30",
+                employment_type="contract",
+                bullets=["Redesigned charging."],
+            ),
+            CVRoleEntry(
+                title="Senior Engineering Manager",
+                organization="Virgin Media",
+                location="Limerick",
+                dates_display="2024-04-01 - Present",
+                employment_type="full_time",
+                bullets=["Directed modernization."],
+            ),
+        ]
+    )
+    rendered = render_ats_markdown(cv)
+    vm_idx = rendered.index("Virgin Media")
+    ea_idx = rendered.index("Everyangle")
+    tec_idx = rendered.index("Tecnomen")
+    assert vm_idx < ea_idx < tec_idx
+    assert "Apr 2024 - Present" in rendered
+    assert "Sep 2023 - Mar 2024" in rendered
+    assert "Jan 2007 - Sep 2007" in rendered
+    assert "2023 - 09 - 01" not in rendered
+    assert "full_time" not in rendered
+    assert "| contract" in rendered
+
+
+def test_employment_type_is_canonicalized_in_mapper_and_kb_cleanup(tmp_path: Path) -> None:
+    """Both parse_experience_entry_to_dict and kb_cleanup canonicalize employment_type aliases."""
+    parsed = parse_experience_entry_to_dict(
+        "--- CAREER ENTRY: role.md ---\n---\ntitle: CTO\nemployment_type: co_founder\n---\n- Built platform.\n"
+    )
+    assert parsed["employment_type"] == "Startup / Co-Founder"
+
+    md = tmp_path / "role.md"
+    md.write_text("---\ntitle: Manager\nemployment_type: full_time\n---\nBody.\n", encoding="utf-8")
+    modified, _ = _normalize_single_file_frontmatter(md, dry_run=False)
+    assert modified is True
+    assert "employment_type: Permanent" in md.read_text(encoding="utf-8")

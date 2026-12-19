@@ -3,6 +3,7 @@
 import logging
 from typing import Any
 
+from generation.cv_renderer import _extract_role_year_bounds
 from generation.evidence_mapping import (
     assign_redundancy_groups,
     build_role_catalog,
@@ -129,6 +130,7 @@ def _build_tailored_long_draft(
         )
         for role_name, achs in grouped.items()
     ]
+    roles.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
     long_draft = TailoredLongDraft(
         hiring_thesis=str(state.get("target_persona") or ""),
         executive_summary_draft=str(state.get("target_persona") or ""),

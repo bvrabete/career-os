@@ -12,6 +12,7 @@ from generation.helpers import _parse_yaml_frontmatter_from_text, load_prompt, s
 from generation.state import EvidenceItem, JobRequirement, RequirementSupport
 from kb_config import get_model_for_step
 from schemas.cv_models import RequirementMapperOutput, RoleEvidenceMappingOutput
+from schemas.wiki_models import _normalize_employment_type
 
 
 def _strip_narrative_reflections(body: str) -> str:
@@ -79,7 +80,7 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
         "organization": org_clean,
         "location": str(fm.get("location") or "").strip(),
         "dates_display": dates_display,
-        "employment_type": str(fm.get("employment_type") or "Permanent").strip(),
+        "employment_type": _normalize_employment_type(fm.get("employment_type")),
         "score": min(1.0, max(0.1, score)),
         "achievements": bullets or [strip_wikilinks(entry_str.strip())],
     }
