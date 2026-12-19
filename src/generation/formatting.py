@@ -5,7 +5,6 @@ import logging
 from pathlib import Path
 import re
 import sys
-import time
 from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -22,13 +21,6 @@ def _get_model_for_step(step: str) -> Any:
     if helpers and hasattr(helpers, "get_model_for_step"):
         return helpers.get_model_for_step(step)
     return kb_config.get_model_for_step(step)
-
-
-def _get_fallback_model_for_step(step: str) -> Any:
-    helpers = sys.modules.get("generation.helpers")
-    if helpers and hasattr(helpers, "get_fallback_model_for_step"):
-        return helpers.get_fallback_model_for_step(step)
-    return kb_config.get_fallback_model_for_step(step)
 
 
 def _resolve_prompt(filename: str) -> str:
@@ -129,38 +121,20 @@ def _extract_compressed_summary(raw_response: str) -> str:
     """Validate and extract clean summary text via CompressedSummaryOutput Pydantic schema."""
     cleaned = raw_response.strip()
     if "{" in cleaned and "}" in cleaned:
-        try:
-            data = robust_json_loads(cleaned)
-            if isinstance(data, dict) and isinstance(data.get("summary"), list):
-                joined = " ".join(str(x).lstrip("-*• \t").strip() for x in data["summary"] if str(x).strip())
-                if joined:
-                    cleaned = joined
-            else:
-                parsed = CompressedSummaryOutput.model_validate(data)
-                if parsed.summary.strip():
-                    cleaned = parsed.summary.strip()
-        except Exception:
-            pass
+        data = robust_json_loads(cleaned)
+        if isinstance(data, dict) and isinstance(data.get("summary"), list):
+            joined = " ".join(str(x).lstrip("-*• \t").strip() for x in data["summary"] if str(x).strip())
+            if not joined:
+                raise ValueError("Compressed summary list is empty.")
+            cleaned = joined
+        else:
+            parsed = CompressedSummaryOutput.model_validate(data)
+            if not parsed.summary.strip():
+                raise ValueError("Compressed summary is empty.")
+            cleaned = parsed.summary.strip()
     cleaned = re.sub(r"^---\n.*?\n---\s*", "", cleaned, flags=re.DOTALL).strip()
     cleaned = re.sub(r"^(?:\*\*|\[)?[^*\n]{2,80}\*\*:\s*", "", cleaned).strip()
     return strip_wikilinks(cleaned)
-
-
-def _deterministic_one_liner_fallback(content: str, keywords: list[str] | None = None) -> str:
-    """Deterministic fallback that extracts the highest-matching single bullet when LLM socket fails."""
-    body = re.sub(r"^---\n.*?\n---\s*", "", content, flags=re.DOTALL).strip()
-    bullets = [
-        strip_wikilinks(line.strip())
-        for line in body.splitlines()
-        if line.strip().startswith(("- ", "* ", "• "))
-    ]
-    if bullets:
-        if keywords:
-            kw_low = [k.lower() for k in keywords if k]
-            bullets.sort(key=lambda b: sum(1 for k in kw_low if k in b.lower()), reverse=True)
-        return bullets[0]
-    first_para = next((p.strip() for p in body.split("\n\n") if p.strip() and not p.strip().startswith("#")), "")
-    return strip_wikilinks(first_para[:220]) if first_para else content
 
 
 def compress_experience_llm(content: str, keywords: list[str] | None = None, llm: Any = None) -> str:
@@ -177,8 +151,7 @@ def compress_experience_llm(content: str, keywords: list[str] | None = None, llm
         response = model.invoke([HumanMessage(content=prompt)])
         return _extract_compressed_summary(llm_text(response.content))
     except Exception as e:
-        logger.warning(f"Failed to compress experience via LLM: {e}")
-        return content
+        raise RuntimeError("Experience compression failed") from e
 
 
 def compress_experience_to_one_liner_llm(content: str, keywords: list[str] | None = None, llm: Any = None) -> str:
@@ -195,8 +168,7 @@ def compress_experience_to_one_liner_llm(content: str, keywords: list[str] | Non
         response = model.invoke([HumanMessage(content=prompt)])
         return _extract_compressed_summary(llm_text(response.content))
     except Exception as e:
-        logger.warning(f"Failed to compress experience to one-liner via LLM: {e}")
-        return _deterministic_one_liner_fallback(content, keywords=keywords)
+        raise RuntimeError("Experience one-line compression failed") from e
 
 
 def compress_grouped_experience_llm(content: str, keywords: list[str] | None = None, llm: Any = None) -> str:
@@ -210,37 +182,21 @@ def compress_grouped_experience_llm(content: str, keywords: list[str] | None = N
         response = model.invoke([HumanMessage(content=prompt)])
         return _extract_compressed_summary(llm_text(response.content))
     except Exception as e:
-        logger.warning(f"Failed to compress grouped experience via LLM: {e}")
-        return content
+        raise RuntimeError("Grouped experience compression failed") from e
 
 
 def invoke_structured_llm(llm: Any, schema: type[Any], messages: list[Any]) -> Any:
-    """Invoke an LLM and validate the response into the target Pydantic schema."""
-    is_mock = type(llm).__module__.startswith("unittest.mock")
-    has_explicit_mock_structured = is_mock and "with_structured_output" in getattr(llm, "__dict__", {})
-    if (not is_mock or has_explicit_mock_structured) and hasattr(llm, "with_structured_output"):
-        try:
-            structured_llm = (
-                llm.with_structured_output(schema, method="function_calling")
-                if isinstance(llm, ChatOpenAI)
-                else llm.with_structured_output(schema)
-            )
-            res = structured_llm.invoke(messages)
-            if isinstance(res, schema):
-                return res
-            if isinstance(res, dict):
-                return schema.model_validate(res)
-        except Exception as e:
-            logger.debug("with_structured_output fallback triggered for %s: %s", getattr(schema, "__name__", schema), e)
-
-    response = llm.invoke(messages)
-    if isinstance(response, schema):
-        return response
-    if isinstance(response, dict):
-        return schema.model_validate(response)
-    raw_text = llm_text(response.content)
-    data = robust_json_loads(raw_text)
-    return schema.model_validate(data)
+    """Invoke a model with structured output and validate the resulting schema."""
+    try:
+        structured_llm = (
+            llm.with_structured_output(schema, method="json_mode")
+            if isinstance(llm, ChatOpenAI)
+            else llm.with_structured_output(schema)
+        )
+        result = structured_llm.invoke(messages)
+        return result if isinstance(result, schema) else schema.model_validate(result)
+    except Exception as exc:
+        raise RuntimeError(f"Structured LLM invocation failed for {schema.__name__}") from exc
 
 
 def _parse_start_date(entry_str: str) -> tuple[int, int]:
@@ -288,54 +244,22 @@ def parse_and_sort_chronological_entries(entries: list[str]) -> str:
     return "\n\n".join([str(entry["content"]) for entry in parsed_entries])
 
 
+def format_experience_headers(entries: list[str]) -> str:
+    """Expose role headers and dates without supplying unselected achievement text to the drafter."""
+    headers: list[str] = []
+    for entry in entries:
+        header_match = re.search(r"^--- CAREER ENTRY:.*?---$", entry, re.MULTILINE)
+        if header_match:
+            headers.append(header_match.group(0))
+    return "\n".join(headers)
+
+
 def invoke_drafter_llm_with_fallback(llm: Any, system_prompt: str, prompt: str) -> Any:
-    """Invoke LLM for drafting, with retry for transient Windows socket errors and fallback for rate limits."""
-    messages = [
-        SystemMessage(content=system_prompt),
-        HumanMessage(content=prompt),
-    ]
-    last_err: Exception | None = None
-    for attempt in range(3):
-        try:
-            return llm.invoke(messages)
-        except Exception as e:
-            last_err = e
-            err_msg = str(e).lower()
-            is_socket_err = "10013" in err_msg or "connecterror" in err_msg or "socket" in err_msg
-            if is_socket_err and attempt < 2:
-                logger.warning("Transient socket error on drafting attempt %d/3 (%s); retrying in 1.5s...", attempt + 1, e)
-                time.sleep(1.5)
-                continue
-            break
-
-    assert last_err is not None
-    err_msg = str(last_err).lower()
-    is_rate_limit = any(
-        keyword in err_msg
-        for keyword in ["rate_limit", "rate limit", "limit_exceeded", "429"]
-    )
-    if not is_rate_limit:
-        raise last_err
-
-    fallback_llm = _get_fallback_model_for_step("DRAFTING")
-    if fallback_llm is None:
-        logger.warning(
-            f"DRAFTING LLM invocation failed due to rate limit: {last_err}. "
-            "No valid fallback model configured or credentials missing. Re-raising error."
-        )
-        raise last_err
-
-    logger.warning(
-        f"DRAFTING LLM invocation failed due to rate limit: {last_err}. "
-        "Attempting configured fallback model..."
-    )
+    """Invoke the configured drafting model once and surface failures."""
     try:
-        return fallback_llm.invoke(messages)
-    except Exception:
-        logger.exception(
-            "Configured fallback model failed. Re-raising original rate limit error."
-        )
-        raise last_err
+        return llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=prompt)])
+    except Exception as exc:
+        raise RuntimeError("Drafting model invocation failed") from exc
 
 
 def check_typesetting_budget(draft: str, max_pages: int) -> tuple[bool, str, int, int]:

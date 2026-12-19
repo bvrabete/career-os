@@ -1,14 +1,9 @@
 """Unit tests for typesetting budget, refiner guard, and fast compressor."""
+
 from unittest.mock import MagicMock, patch
 import pytest
 
-from generation.nodes import (
-    check_typesetting_budget,
-    node_refiner,
-    node_compressor,
-    node_auditor,
-    _resolve_max_pages
-)
+from generation.nodes import check_typesetting_budget, node_refiner, node_compressor, node_auditor, _resolve_max_pages
 from generation.state import CVPipelineState, RegionalStrategy
 
 
@@ -55,43 +50,48 @@ class TestTypesettingAndCompressor:
 
     def test_node_refiner_guard(self):
         # Over budget draft
-        draft = ("word " * 1200)
-        state = CVPipelineState(
-            draft_cv=draft,
-            strategy_metadata=RegionalStrategy(max_pages=2)
-        )
+        draft = "word " * 1200
+        state = CVPipelineState(draft_cv=draft, strategy_metadata=RegionalStrategy(max_pages=2))
         res = node_refiner(state)
         res_dict = res.update if (hasattr(res, "update") and isinstance(res.update, dict)) else res
         assert bool(res_dict["refiner_feedback"])
         assert "DENSITY OVERFLOW" in res_dict["refiner_feedback"]
 
         # Under budget draft
-        ok_draft = ("word " * 400)
-        state_ok = CVPipelineState(
-            draft_cv=ok_draft,
-            strategy_metadata=RegionalStrategy(max_pages=2)
-        )
+        ok_draft = "word " * 400
+        state_ok = CVPipelineState(draft_cv=ok_draft, strategy_metadata=RegionalStrategy(max_pages=2))
         res_ok = node_refiner(state_ok)
         res_ok_dict = res_ok.update if (hasattr(res_ok, "update") and isinstance(res_ok.update, dict)) else res_ok
         assert res_ok_dict["refiner_feedback"] == ""
 
     @patch("generation.nodes.get_model_for_step")
     def test_node_compressor(self, mock_get_model):
-        from schemas.cv_models import CVRoleEntry, ContactHeader, StructuredCVDocument
+        from schemas.cv_models import CompressionPlanOutput, CVRoleEntry, ContactHeader, StructuredCVDocument
 
         mock_llm = MagicMock()
-        mock_response = MagicMock()
         doc = StructuredCVDocument(
             contact=ContactHeader(full_name="Candidate Name"),
             professional_summary="Compressed summary",
-            experience_roles=[CVRoleEntry(title="Lead", organization="Acme", bullets=["Impact 1"])],
+            experience_roles=[
+                CVRoleEntry(
+                    title="Lead",
+                    organization="Acme",
+                    bullets=["Impact 1"],
+                    bullet_evidence_ids=[["ev_impact_1"]],
+                )
+            ],
         )
-        mock_response.content = doc.model_dump_json()
-        mock_llm.invoke.return_value = mock_response
+        plan = CompressionPlanOutput(professional_summary="Compressed summary")
+        mock_llm.with_structured_output.return_value.invoke.return_value = plan
         mock_get_model.return_value = mock_llm
 
         state = CVPipelineState(
             draft_cv="# Bloated CV\n" + ("word " * 1200),
+            structured_cv={
+                **doc.model_dump(exclude={"compression_manifest"}),
+                "compression_manifest": [],
+            },
+            selection_manifest={"selected_evidence": [{"id": "ev_impact_1"}]},
             job_description="Target role: Principal Engineer",
             strategy_metadata=RegionalStrategy(max_pages=2),
             compression_count=0,
@@ -111,11 +111,7 @@ class TestTypesettingAndCompressor:
         mock_get_model.return_value = mock_llm
 
         state = CVPipelineState(
-            job_description="JD",
-            draft_cv="# Draft",
-            skills_entries=["Python"],
-            strategy_info="emea",
-            iteration_count=0
+            job_description="JD", draft_cv="# Draft", skills_entries=["Python"], strategy_info="emea", iteration_count=0
         )
         result = node_auditor(state)
         res_dict = result.update if (hasattr(result, "update") and isinstance(result.update, dict)) else result
@@ -127,7 +123,9 @@ class TestTypesettingAndCompressor:
     def test_node_auditor_fail(self, mock_get_model):
         mock_llm = MagicMock()
         mock_response = MagicMock()
-        mock_response.content = '{"pass": false, "ats_score": {"total_score": 68}, "rewrite_checklist": ["Add metrics"]}'
+        mock_response.content = (
+            '{"pass": false, "ats_score": {"total_score": 68}, "rewrite_checklist": ["Add metrics"]}'
+        )
         mock_llm.invoke.return_value = mock_response
         mock_get_model.return_value = mock_llm
 
@@ -137,33 +135,32 @@ class TestTypesettingAndCompressor:
             skills_entries=["Python"],
             strategy_info="emea",
             iteration_count=0,
-            interactive=False
+            interactive=False,
         )
         result = node_auditor(state)
         res_dict = result.update if (hasattr(result, "update") and isinstance(result.update, dict)) else result
-        assert "REWRITE REQUIRED" in res_dict["audit_feedback"]
-        assert "Add metrics" in res_dict["audit_feedback"]
+        assert res_dict["hr_review_status"] == "review_required"
+        assert "Add metrics" in res_dict["hr_review_critique"]
         assert res_dict["ats_scorecard"]["total_score"] == 68
 
     @patch("generation.nodes.get_model_for_step")
     def test_node_compressor_returns_typed_structured_cv(self, mock_get_model):
-        from schemas.cv_models import ContactHeader, StructuredCVDocument
+        from schemas.cv_models import CompressionPlanOutput, ContactHeader, StructuredCVDocument
 
         mock_llm = MagicMock()
         doc = StructuredCVDocument(
             contact=ContactHeader(full_name="Jane Doe", email="jane@example.com"),
-            professional_summary="Concise compressed executive summary.",
+            professional_summary="Long summary...",
         )
-        mock_response = MagicMock()
-        mock_response.content = doc.model_dump_json()
-        mock_llm.invoke.return_value = mock_response
+        plan = CompressionPlanOutput(professional_summary="Concise compressed executive summary.")
         mock_structured_llm = MagicMock()
-        mock_structured_llm.invoke.return_value = doc
+        mock_structured_llm.invoke.return_value = plan
         mock_llm.with_structured_output.return_value = mock_structured_llm
         mock_get_model.return_value = mock_llm
 
         state = CVPipelineState(
             draft_cv="# Jane Doe\n\n## Professional Summary\nLong summary...",
+            structured_cv=doc.model_dump(),
             job_description="Platform Engineer",
             target_region="emea",
             compression_count=0,
@@ -175,7 +172,7 @@ class TestTypesettingAndCompressor:
         assert result["compression_count"] == 1
 
     @patch("generation.nodes.get_model_for_step")
-    def test_node_compressor_deterministic_fallback_when_llm_fails(self, mock_get_model):
+    def test_node_compressor_propagates_llm_failure_without_model_substitution(self, mock_get_model):
         from schemas.cv_models import CVRoleEntry, ContactHeader, StructuredCVDocument
 
         mock_llm = MagicMock()
@@ -205,5 +202,8 @@ class TestTypesettingAndCompressor:
             compression_count=0,
             strategy_info="1 page",
         )
-        with pytest.raises(RuntimeError, match="Compressor LLM failed"):
+        with pytest.raises(RuntimeError, match="Structured LLM invocation failed") as exc:
             node_compressor(state)
+        assert str(exc.value.__cause__) == "Compressor LLM failed"
+        mock_llm.invoke.assert_not_called()
+        mock_get_model.assert_called_once_with("COMPRESSION")

@@ -46,13 +46,14 @@ def score_by_keywords(text: str, keywords: list[str]) -> int:
 
 def _parse_yaml_frontmatter_from_text(content: str) -> dict[str, Any]:
     """Extract and parse YAML frontmatter mapping from raw or wrapped markdown content."""
-    for fm_match in re.finditer(r'(?:^|\n)---\n(.*?)\n---', content, re.DOTALL):
+    for fm_match in re.finditer(r'(?:^|\n)---\n(.*?)\n---(?:\n|$)', content, re.DOTALL):
         try:
             parsed = yaml.safe_load(fm_match.group(1))
             if isinstance(parsed, dict):
                 return parsed
-        except Exception:
-            continue
+            raise ValueError("YAML frontmatter must be a mapping.")
+        except yaml.YAMLError as exc:
+            raise ValueError("Invalid YAML frontmatter.") from exc
     return {}
 
 
@@ -60,27 +61,21 @@ def get_subject_info(wiki_dir: Path) -> str:
     """Retrieve subject personal/contact info from wiki/profile.md, falling back to entities."""
     profile_path = wiki_dir / "wiki" / "profile.md"
     if profile_path.exists():
-        try:
-            return profile_path.read_text(encoding="utf-8")
-        except Exception as e:
-            logger.error("Failed to read profile.md: %s", e)
+        return profile_path.read_text(encoding="utf-8")
 
     entities_dir = wiki_dir / "wiki" / "entities"
     if entities_dir.exists():
         for ent in entities_dir.glob("*.md"):
-            try:
-                c = ent.read_text(encoding="utf-8")
-                if c.startswith("---"):
-                    fm = _parse_yaml_frontmatter_from_text(c)
-                    if fm:
-                        category = str(fm.get("category", "")).lower()
-                        tags = [str(t).lower() for t in fm.get("tags", []) if t]
-                        if category == "person" or "person" in tags:
-                            return c
-                if any(x in c for x in ['tags: ["person"', 'tags: ["person",', '- "person"', '- person']):
-                    return c
-            except Exception:
-                pass
+            c = ent.read_text(encoding="utf-8")
+            if c.startswith("---"):
+                fm = _parse_yaml_frontmatter_from_text(c)
+                if fm:
+                    category = str(fm.get("category", "")).lower()
+                    tags = [str(t).lower() for t in fm.get("tags", []) if t]
+                    if category == "person" or "person" in tags:
+                        return c
+            if any(x in c for x in ['tags: ["person"', 'tags: ["person",', '- "person"', '- person']):
+                return c
     return ""
 
 
@@ -89,57 +84,48 @@ def generate_skill_bridging_map(llm: Any, skills: list[str], keywords: list[str]
     to sibling/equivalent candidate skills."""
     skills_summary = "\n".join(skills)
 
-    try:
-        system_template = _resolve_prompt("skill_bridging_map.txt")
-        prompt = (
-            system_template
-            .replace("{KEYWORDS}", ", ".join(keywords))
-            .replace("{SKILLS_SUMMARY}", skills_summary)
-        )
-
-        parsed: SkillBridgingOutput = invoke_structured_llm(
-            llm, SkillBridgingOutput, [HumanMessage(content=prompt)]
-        )
-        return parsed.mappings
-    except Exception as e:
-        logger.warning(f"Failed to generate skill bridging map: {e}")
-
-    return {}
+    system_template = _resolve_prompt("skill_bridging_map.txt")
+    prompt = (
+        system_template
+        .replace("{KEYWORDS}", ", ".join(keywords))
+        .replace("{SKILLS_SUMMARY}", skills_summary)
+    )
+    parsed: SkillBridgingOutput = invoke_structured_llm(
+        llm, SkillBridgingOutput, [HumanMessage(content=prompt)]
+    )
+    return parsed.mappings
 
 
 def _parse_education_candidate(f: Path) -> dict[str, Any] | None:
     """Parse a single education candidate file."""
-    try:
-        edu_text = f.read_text(encoding="utf-8")
-        inst = ""
-        start_year = ""
-        status = ""
-        fm = _parse_yaml_frontmatter_from_text(edu_text)
-        if fm:
-            inst_raw = str(fm.get("institution", ""))
-            inst_match = BRACKET_LINK_PATTERN.search(inst_raw)
-            inst = inst_match.group(1) if inst_match else inst_raw.strip().lower()
+    edu_text = f.read_text(encoding="utf-8")
+    inst = ""
+    start_year = ""
+    status = ""
+    fm = _parse_yaml_frontmatter_from_text(edu_text)
+    if fm:
+        inst_raw = str(fm.get("institution", ""))
+        inst_match = BRACKET_LINK_PATTERN.search(inst_raw)
+        inst = inst_match.group(1) if inst_match else inst_raw.strip().lower()
 
-            dates = fm.get("dates", {})
-            if isinstance(dates, dict):
-                start_date_val = str(dates.get("start", ""))
-                if start_date_val:
-                    start_year = start_date_val[:4]
-            status = str(fm.get("status", ""))
+        dates = fm.get("dates", {})
+        if isinstance(dates, dict):
+            start_date_val = str(dates.get("start", ""))
+            if start_date_val:
+                start_year = start_date_val[:4]
+        status = str(fm.get("status", ""))
 
-        if not inst:
-            inst = f.name.replace(".md", "").split("-")[0]
+    if not inst:
+        inst = f.name.replace(".md", "").split("-")[0]
 
-        return {
-            "path": f,
-            "content": edu_text,
-            "inst": inst,
-            "start_year": start_year,
-            "status": status,
-            "size": len(edu_text)
-        }
-    except Exception:
-        return None
+    return {
+        "path": f,
+        "content": edu_text,
+        "inst": inst,
+        "start_year": start_year,
+        "status": status,
+        "size": len(edu_text)
+    }
 
 
 def retrieve_and_deduplicate_education(wiki_dir: Path) -> list[str]:
@@ -204,23 +190,20 @@ def retrieve_and_score_projects(
         return []
 
     for f in projects_dir.glob("*.md"):
-        try:
-            p_content = f.read_text(encoding="utf-8")
-            fm = _parse_yaml_frontmatter_from_text(p_content)
-            if fm.get("cv_exclude") is True:
-                continue
-            base_score = float(score_by_keywords(p_content, keywords))
-            for slug in retrieved_exp_slugs:
-                if f"[[{slug}]]" in p_content or f": '{slug}'" in p_content or f": {slug}" in p_content:
-                    base_score += 5.0
-            if fm.get("project_nature") in ["open_source", "side_project", "research_prototype"]:
-                base_score += 2.0
+        p_content = f.read_text(encoding="utf-8")
+        fm = _parse_yaml_frontmatter_from_text(p_content)
+        if fm.get("cv_exclude") is True:
+            continue
+        base_score = float(score_by_keywords(p_content, keywords))
+        for slug in retrieved_exp_slugs:
+            if f"[[{slug}]]" in p_content or f": '{slug}'" in p_content or f": {slug}" in p_content:
+                base_score += 5.0
+        if fm.get("project_nature") in ["open_source", "side_project", "research_prototype"]:
+            base_score += 2.0
 
-            recency_factor = _calculate_project_recency_factor(fm)
-            final_score = round(base_score * recency_factor, 2)
-            scored_projects.append((final_score, f.name, p_content))
-        except Exception:
-            pass
+        recency_factor = _calculate_project_recency_factor(fm)
+        final_score = round(base_score * recency_factor, 2)
+        scored_projects.append((final_score, f.name, p_content))
 
     scored_projects.sort(key=lambda x: x[0], reverse=True)
     projects_entries: list[str] = []
@@ -243,15 +226,12 @@ def retrieve_and_score_patents(
         return []
 
     for f in patents_dir.glob("*.md"):
-        try:
-            pat_content = f.read_text(encoding="utf-8")
-            score = score_by_keywords(pat_content, keywords)
-            for slug in retrieved_exp_slugs:
-                if f"[[{slug}]]" in pat_content or f": '{slug}'" in pat_content or f": {slug}" in pat_content:
-                    score += 5
-            scored_patents.append((score, f.name, pat_content))
-        except Exception:
-            pass
+        pat_content = f.read_text(encoding="utf-8")
+        score = score_by_keywords(pat_content, keywords)
+        for slug in retrieved_exp_slugs:
+            if f"[[{slug}]]" in pat_content or f": '{slug}'" in pat_content or f": {slug}" in pat_content:
+                score += 5
+        scored_patents.append((score, f.name, pat_content))
 
     scored_patents.sort(key=lambda x: x[0], reverse=True)
     patents_entries: list[str] = []
@@ -274,18 +254,15 @@ def retrieve_and_score_notes(
         return []
 
     for f in notes_dir.glob("*.md"):
-        try:
-            note_content = f.read_text(encoding="utf-8")
-            has_review_tag = "performance-review" in note_content.lower()
-            has_relation = any(f"[[{slug}]]" in note_content for slug in retrieved_exp_slugs)
+        note_content = f.read_text(encoding="utf-8")
+        has_review_tag = "performance-review" in note_content.lower()
+        has_relation = any(f"[[{slug}]]" in note_content for slug in retrieved_exp_slugs)
 
-            if has_review_tag or has_relation:
-                score = score_by_keywords(note_content, keywords)
-                if has_review_tag:
-                    score += 5
-                scored_notes.append((score, f.name, note_content))
-        except Exception:
-            pass
+        if has_review_tag or has_relation:
+            score = score_by_keywords(note_content, keywords)
+            if has_review_tag:
+                score += 5
+            scored_notes.append((score, f.name, note_content))
 
     scored_notes.sort(key=lambda x: x[0], reverse=True)
     notes_entries: list[str] = []
@@ -308,15 +285,12 @@ def retrieve_and_score_case_studies(
         return []
 
     for f in case_studies_dir.glob("*.md"):
-        try:
-            cs_content = f.read_text(encoding="utf-8")
-            score = score_by_keywords(cs_content, keywords)
-            for slug in retrieved_exp_slugs:
-                if f"[[{slug}]]" in cs_content:
-                    score += 5
-            scored_case_studies.append((score, f.name, cs_content))
-        except Exception:
-            pass
+        cs_content = f.read_text(encoding="utf-8")
+        score = score_by_keywords(cs_content, keywords)
+        for slug in retrieved_exp_slugs:
+            if f"[[{slug}]]" in cs_content:
+                score += 5
+        scored_case_studies.append((score, f.name, cs_content))
 
     scored_case_studies.sort(key=lambda x: x[0], reverse=True)
     case_studies_entries: list[str] = []
@@ -337,12 +311,9 @@ def retrieve_few_shots(wiki_dir: Path, keywords: list[str]) -> list[str]:
     ]
     scored_examples: list[tuple[int, str, str]] = []
     for f in candidate_files:
-        try:
-            cv_content = f.read_text(encoding="utf-8")
-            if re.search(r'status:\s*["\']?(Offer|Technical-Interview)["\']?', cv_content, re.IGNORECASE):
-                scored_examples.append((score_by_keywords(cv_content, keywords), f.name, cv_content))
-        except Exception:
-            pass
+        cv_content = f.read_text(encoding="utf-8")
+        if re.search(r'status:\s*["\']?(Offer|Technical-Interview)["\']?', cv_content, re.IGNORECASE):
+            scored_examples.append((score_by_keywords(cv_content, keywords), f.name, cv_content))
 
     scored_examples.sort(key=lambda x: x[0], reverse=True)
     few_shot_examples: list[str] = []
@@ -368,20 +339,17 @@ def retrieve_languages(wiki_dir: Path) -> list[str]:
 
     languages_content = []
     for f in sorted(languages_dir.glob("*.md")):
-        try:
-            content = f.read_text(encoding="utf-8")
-            fm = _parse_yaml_frontmatter_from_text(content)
-            title = fm.get("title", f.stem.replace("lang-", "").capitalize())
-            proficiency = fm.get("proficiency", "")
-            cefr = fm.get("cefr", "")
+        content = f.read_text(encoding="utf-8")
+        fm = _parse_yaml_frontmatter_from_text(content)
+        title = fm.get("title", f.stem.replace("lang-", "").capitalize())
+        proficiency = fm.get("proficiency", "")
+        cefr = fm.get("cefr", "")
 
-            detail = f" ({cefr})" if cefr else ""
-            if proficiency:
-                languages_content.append(f"- **{title}**: {proficiency}{detail}")
-            else:
-                languages_content.append(f"- **{title}**")
-        except Exception as e:
-            logger.error("Error parsing language file %s: %s", f.name, e)
+        detail = f" ({cefr})" if cefr else ""
+        if proficiency:
+            languages_content.append(f"- **{title}**: {proficiency}{detail}")
+        else:
+            languages_content.append(f"- **{title}**")
 
     return languages_content
 
@@ -394,10 +362,7 @@ def retrieve_voice_guide(wiki_dir: Path) -> str:
     ]
     for path in candidates:
         if path.exists():
-            try:
-                return path.read_text(encoding="utf-8").strip()
-            except Exception as e:
-                logger.warning("Failed to read voice guide at %s: %s", path, e)
+            return path.read_text(encoding="utf-8").strip()
     return ""
 
 
@@ -408,19 +373,16 @@ def retrieve_company_entity(wiki_dir: Path, org_slug: str) -> str:
     entity_path = wiki_dir / "wiki" / "entities" / f"{org_slug}.md"
     if not entity_path.exists():
         return ""
-    try:
-        content = entity_path.read_text(encoding="utf-8")
-        fm = _parse_yaml_frontmatter_from_text(content)
-        summary = str(fm.get("summary") or fm.get("description") or "").strip()
-        if summary:
-            return summary
-        body = re.sub(r"^---\n.*?\n---", "", content, flags=re.DOTALL).strip()
-        for line in body.splitlines():
-            clean = line.strip()
-            if clean and not clean.startswith("#"):
-                return strip_wikilinks(clean)[:240]
-    except Exception as e:
-        logger.debug("Failed to read company entity %s: %s", org_slug, e)
+    content = entity_path.read_text(encoding="utf-8")
+    fm = _parse_yaml_frontmatter_from_text(content)
+    summary = str(fm.get("summary") or fm.get("description") or "").strip()
+    if summary:
+        return summary
+    body = re.sub(r"^---\n.*?\n---", "", content, flags=re.DOTALL).strip()
+    for line in body.splitlines():
+        clean = line.strip()
+        if clean and not clean.startswith("#"):
+            return strip_wikilinks(clean)[:240]
     return ""
 
 
@@ -435,12 +397,9 @@ def _read_linked_markdown_bodies(directory: Path, slugs: list[str]) -> list[str]
             continue
         file_path = directory / f"{clean_slug}.md"
         if file_path.exists():
-            try:
-                raw = file_path.read_text(encoding="utf-8")
-                body = re.sub(r"^---\n.*?\n---", "", raw, flags=re.DOTALL).strip()
-                results.append(strip_wikilinks(body or raw))
-            except Exception:
-                pass
+            raw = file_path.read_text(encoding="utf-8")
+            body = re.sub(r"^---\n.*?\n---", "", raw, flags=re.DOTALL).strip()
+            results.append(strip_wikilinks(body or raw))
     return results
 
 

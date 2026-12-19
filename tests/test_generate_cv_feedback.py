@@ -87,6 +87,7 @@ class TestGenerateCVFeedback:
         state = {
             "ats_scorecard": {"total_score": 92},
             "audit_feedback": "PASS - Great fit",
+            "hr_review_status": "pass",
             "iteration_count": 1,
         }
         with patch("generate_cv.logger.info") as mock_info:
@@ -94,16 +95,16 @@ class TestGenerateCVFeedback:
             mock_info.assert_called_once()
             args = mock_info.call_args[0]
             assert 92 in args
-            assert "PASS" in args
+            assert "pass" in args
 
     def test_auditor_feedback_rewrite(self) -> None:
         state = {
             "ats_scorecard": {"total_score": 65},
             "audit_feedback": "REWRITE - Missing keywords",
+            "hr_review_status": "review_required",
             "iteration_count": 1,
         }
-        with patch("generate_cv.logger.info") as mock_info, \
-             patch("generate_cv.logger.warning") as mock_warning:
+        with patch("generate_cv.logger.info") as mock_info, patch("generate_cv.logger.warning") as mock_warning:
             _print_node_feedback("auditor", state)
             mock_info.assert_called_once()
-            mock_warning.assert_called_once()
+            mock_warning.assert_not_called()

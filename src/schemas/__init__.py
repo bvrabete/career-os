@@ -35,6 +35,7 @@ from schemas.cv_models import (
     StructuredCVDocument,
     SupplementalExtractionOutput,
 )
+from schemas.evidence_models import SynthesizedBullet, SynthesizedRole, TailoredLongDraft
 from schemas.wiki_models import (
     AnalyzerOutput,
     ATSScorecard,
@@ -56,9 +57,6 @@ from schemas.wiki_models import (
     RoleEvidenceBundle,
     SkillFrontmatter,
     StrictWikiLinkSlug,
-    SynthesizedBullet,
-    SynthesizedRole,
-    TailoredLongDraft,
     VALID_EMPLOYMENT_TYPES,
     VALID_SKILL_CATEGORIES,
     WikiLinkSlugList,

@@ -10,12 +10,16 @@ class AnalyzerOutput(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="allow")
 
     persona: str = "Experienced Professional"
-    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client"] = "direct_employer"
+    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client"] = (
+        "direct_employer"
+    )
     recruitment_agency_name: str | None = None
     target_employer_name: str = "unknown-company"
     target_organization_slug: str = "unknown-company"
     target_role: str = "unknown-role"
-    career_stream: Literal["professional_ic", "people_management", "executive", "operations_support"] = "professional_ic"
+    career_stream: Literal["professional_ic", "people_management", "executive", "operations_support"] = (
+        "professional_ic"
+    )
     career_level: Literal["entry", "mid", "senior", "lead_principal", "manager", "director_vp", "c_level"] = "senior"
     work_mode: Literal["onsite", "hybrid", "remote", "unspecified"] = "unspecified"
     employment_contract: Literal[
@@ -69,10 +73,32 @@ class SkillBridgingOutput(BaseModel):
     @classmethod
     def _coerce_flat_dict(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            if "mappings" in data and isinstance(data["mappings"], dict):
-                return {"mappings": {str(k): str(v) for k, v in data["mappings"].items() if k and v}}
-            return {"mappings": {str(k): str(v) for k, v in data.items() if k and v}}
-        return {"mappings": {}}
+            if "mappings" in data:
+                return data
+            return {"mappings": data}
+        return data
+
+
+class RequirementMapping(BaseModel):
+    """One typed job requirement extracted from a job description."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    id: str = ""
+    text: str = ""
+    category: Literal[
+        "core_technical",
+        "system_architecture",
+        "leadership_management",
+        "domain_specialization",
+        "delivery_methodology",
+        "business_impact",
+        "cultural_soft_skill",
+    ] = "core_technical"
+    priority: Literal["essential", "important", "supporting"] = "important"
+    weight: float = Field(default=1.0, ge=0.1, le=2.0)
+    keywords: list[str] = Field(default_factory=list)
+    source_text: str = ""
 
 
 class RequirementMapperOutput(BaseModel):
@@ -80,7 +106,36 @@ class RequirementMapperOutput(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
-    requirements: list[dict[str, Any]] = Field(default_factory=list)
+    requirements: list[RequirementMapping] = Field(default_factory=list)
+
+
+class BulletSupportLink(BaseModel):
+    """Semantic support link between one role bullet and a job requirement."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    requirement_id: str
+    relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    support_strength: Literal["primary", "secondary", "supporting"] = "supporting"
+    rationale: str = ""
+
+
+class BulletRequirementMatch(BaseModel):
+    """Semantic requirement mappings for one candidate evidence bullet."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    evidence_id: str
+    supports: list[BulletSupportLink] = Field(default_factory=list)
+
+
+class RoleEvidenceMappingOutput(BaseModel):
+    """Structured LLM output for per-role semantic requirement mapping."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    role_relevance_score: int = Field(default=50, ge=0, le=100)
+    bullet_mappings: list[BulletRequirementMatch] = Field(default_factory=list)
 
 
 class ContactHeader(BaseModel):
@@ -127,6 +182,7 @@ class CVRoleEntry(BaseModel):
     employment_type: str = "Permanent"
     scope_summary: str = ""
     bullets: list[str] = Field(default_factory=list)
+    bullet_evidence_ids: list[list[str]] = Field(default_factory=list)
     technologies: list[str] = Field(default_factory=list)
 
     @field_validator("bullets", mode="before")
@@ -202,6 +258,98 @@ class LanguageItem(BaseModel):
     cefr: str = ""
 
 
+class CompressionDecision(BaseModel):
+    """Auditable disposition for one or more achievement claims during compression."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    action: Literal["retained", "combined", "omitted"]
+    original_claims: list[str] = Field(default_factory=list)
+    resulting_claim: str = ""
+    evidence_ids: list[str] = Field(default_factory=list)
+    reason: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        normalized = dict(data)
+        if "action" not in normalized and "decision" in normalized:
+            normalized["action"] = normalized["decision"]
+        if "original_claims" not in normalized:
+            if "original_claim" in normalized:
+                normalized["original_claims"] = [normalized["original_claim"]]
+            elif "claim" in normalized:
+                normalized["original_claims"] = [normalized["claim"]]
+        return normalized
+
+
+class BulletPhrasing(BaseModel):
+    """Lightly phrased achievement text keyed strictly to one selected evidence ID."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    evidence_id: str
+    text: str
+
+
+class DraftNarrativeOutput(BaseModel):
+    """Structured narrative & bullet-phrasing output when roles and evidence IDs are pre-locked."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    contact: ContactHeader = Field(default_factory=ContactHeader)
+    professional_summary: str = ""
+    skill_categories: list[SkillCategory] = Field(default_factory=list)
+    bullet_phrasings: list[BulletPhrasing] = Field(default_factory=list)
+    education: list[EducationItem] = Field(default_factory=list)
+    patents_and_publications: list[PatentOrPublicationItem] = Field(default_factory=list)
+    selected_projects: list[ProjectItem] = Field(default_factory=list)
+    languages: list[LanguageItem] = Field(default_factory=list)
+
+    @field_validator("bullet_phrasings", mode="before")
+    @classmethod
+    def _coerce_bullet_phrasings(cls, val: Any) -> Any:
+        if isinstance(val, dict):
+            return [
+                {"evidence_id": str(ev_id), "text": str(text)}
+                for ev_id, text in val.items()
+                if ev_id and text
+            ]
+        return val
+
+
+class OmittedClaim(BaseModel):
+    """One achievement omitted during compression, keyed by its evidence ID."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    evidence_id: str
+    reason: str = "Lower relevance to target role."
+
+
+class CompressionPlanOutput(BaseModel):
+    """Compact compression plan keyed by evidence_id; Python builds the exact StructuredCVDocument and manifest."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    professional_summary: str = ""
+    omissions: list[OmittedClaim] = Field(default_factory=list)
+    rewrites: list[BulletPhrasing] = Field(default_factory=list)
+
+    @field_validator("rewrites", mode="before")
+    @classmethod
+    def _coerce_rewrites(cls, val: Any) -> Any:
+        if isinstance(val, dict):
+            return [
+                {"evidence_id": str(ev_id), "text": str(text)}
+                for ev_id, text in val.items()
+                if ev_id and text
+            ]
+        return val
+
+
 class StructuredCVDocument(BaseModel):
     """Complete, strongly-typed CV document produced by Drafter/Compressor before final deterministic rendering."""
 
@@ -216,6 +364,7 @@ class StructuredCVDocument(BaseModel):
     patents_and_publications: list[PatentOrPublicationItem] = Field(default_factory=list)
     selected_projects: list[ProjectItem] = Field(default_factory=list)
     languages: list[LanguageItem] = Field(default_factory=list)
+    compression_manifest: list[CompressionDecision] = Field(default_factory=list)
 
 
 class ClassifierOutput(BaseModel):

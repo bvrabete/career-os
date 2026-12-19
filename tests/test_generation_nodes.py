@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch, MagicMock
+import pytest
 from langchain_core.messages import AIMessage
 
 # Ensure src is in python path
@@ -17,6 +18,7 @@ from generation.nodes import (
     node_refiner,
     node_auditor,
 )
+from generation.evidence_nodes import node_evidence_validator
 from generation.state import CVPipelineState
 
 
@@ -26,11 +28,11 @@ class TestGenerationNodes:
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_success(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir
-    ):
+    def test_node_analyzer_success(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
         """Test node_analyzer successfully analyzes job description and suggest strategy."""
-        mock_load_prompt.return_value = "System template with {AVAILABLE_STRATEGIES}, {DEFAULT_STRATEGY}, and {JOB_DESCRIPTION}"
+        mock_load_prompt.return_value = (
+            "System template with {AVAILABLE_STRATEGIES}, {DEFAULT_STRATEGY}, and {JOB_DESCRIPTION}"
+        )
         mock_wiki = MagicMock()
         mock_strategy_dir = MagicMock()
         mock_strategy_dir.exists.return_value = True
@@ -90,9 +92,7 @@ class TestGenerationNodes:
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_with_track(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir
-    ):
+    def test_node_analyzer_with_track(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
         """Test node_analyzer parses suggested_track and honors track_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
@@ -146,15 +146,11 @@ class TestGenerationNodes:
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_fallback(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_default
-    ):
+    def test_node_analyzer_fallback(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_default):
         """Test node_analyzer falls back to default on JSON parsing failure."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
-        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = (
-            False
-        )
+        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = False
         mock_get_wiki_dir.return_value = mock_wiki
 
         mock_llm = MagicMock()
@@ -189,31 +185,22 @@ class TestGenerationNodes:
             "languages_entries": [],
         }
 
-        result = node_analyzer(state)
-        assert result["target_persona"] == "invalid-json-text"
-        assert result["primary_keywords"] == []
-        assert result["target_region"] == "emea"  # strategy_default: emea
-        assert result["target_locations"] == []
-        assert result["cv_expectations"] == "Standard professional CV"
+        with pytest.raises(ValueError, match="Analyzer output or strategy reconciliation failed") as exc:
+            node_analyzer(state)
+        assert exc.value.__cause__ is not None
 
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_strategy_override(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir
-    ):
+    def test_node_analyzer_strategy_override(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
         """Test node_analyzer honors strategy_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
-        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = (
-            False
-        )
+        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = False
         mock_get_wiki_dir.return_value = mock_wiki
 
         mock_llm = MagicMock()
-        mock_llm.invoke.return_value = AIMessage(
-            content='{"persona": "Staff", "suggested_region": "us"}'
-        )
+        mock_llm.invoke.return_value = AIMessage(content='{"persona": "Staff", "suggested_region": "us"}')
         mock_get_model.return_value = mock_llm
 
         state: CVPipelineState = {
@@ -251,7 +238,7 @@ class TestGenerationNodes:
     @patch("generation.skills_helper.get_compact_skills_list")
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.retrieve_and_score_experiences")
+    @patch("generation.nodes.retrieve_raw_experiences")
     @patch("generation.nodes.retrieve_and_deduplicate_education")
     @patch("generation.nodes.retrieve_and_score_projects")
     @patch("generation.nodes.retrieve_and_score_patents")
@@ -340,10 +327,10 @@ class TestGenerationNodes:
             assert "Name: John Doe" in result["strategy_info"]
             assert "strategy detail text" in result["strategy_info"]
 
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.load_prompt")
-    @patch("generation.nodes.invoke_drafter_llm_with_fallback")
-    @patch("generation.nodes.parse_and_sort_chronological_entries")
+    @patch("generation.drafter.get_model_for_step")
+    @patch("generation.drafter.load_prompt")
+    @patch("generation.drafter.invoke_drafter_llm_with_fallback")
+    @patch("generation.drafter.format_experience_headers")
     def test_node_drafter_success(
         self,
         mock_sort_entries,
@@ -359,7 +346,9 @@ class TestGenerationNodes:
         ]
 
         mock_sort_entries.return_value = "Sorted experiences list"
-        mock_invoke_fallback.return_value = AIMessage(content="DRAFTED_RESUME_CONTENT")
+        from schemas.cv_models import StructuredCVDocument
+
+        mock_invoke_fallback.return_value = AIMessage(content=StructuredCVDocument().model_dump_json())
 
         state: CVPipelineState = {
             "job_description": "Python dev",
@@ -390,7 +379,42 @@ class TestGenerationNodes:
         }
 
         result = node_drafter(state)
-        assert result["draft_cv"] == "DRAFTED_RESUME_CONTENT"
+        assert result["draft_cv"].endswith("\n")
+        assert result["structured_cv"] == StructuredCVDocument().model_dump()
+
+    def test_node_evidence_validator_records_verified_references(self):
+        from schemas.cv_models import CVRoleEntry, StructuredCVDocument
+
+        cv = StructuredCVDocument(
+            experience_roles=[
+                CVRoleEntry(
+                    title="Engineer",
+                    bullets=["Reduced latency."],
+                    bullet_evidence_ids=[["ev_latency"]],
+                )
+            ]
+        )
+        state = CVPipelineState(
+            structured_cv=cv.model_dump(),
+            selected_entries=["--- CAREER ENTRY: engineer.md ---\n---\ntitle: Engineer\n---\n- Reduced latency.\n"],
+            selection_manifest={
+                "selected_evidence": [
+                    {
+                        "id": "ev_latency",
+                        "source_ref": "wiki/experiences/engineer#achievement-1",
+                        "source_files": ["review.pdf"],
+                    }
+                ]
+            },
+        )
+        result = node_evidence_validator(state)
+        assert result["evidence_validation"] == {
+            "status": "role_bullet_provenance_passed",
+            "scope": "experience and earlier-career bullet IDs, numeric entailment, and selected non-role projects/patents",
+            "selected_evidence_count": 1,
+            "role_bullet_count": 1,
+            "checked_reference_count": 1,
+        }
 
     def test_node_refiner_long(self):
         """Test node_refiner sets feedback when CV is too long."""
@@ -463,7 +487,7 @@ class TestGenerationNodes:
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
     def test_node_auditor_success(self, mock_load_prompt, mock_get_model):
-        """Test node_auditor invokes audit LLM and increments iteration count."""
+        """Test node_auditor retains the full advisory critique and increments its review count."""
         mock_load_prompt.return_value = "auditor template {job_description} {draft_cv}"
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = AIMessage(content="AUDIT FEEDBACK TEXT")
@@ -500,6 +524,8 @@ class TestGenerationNodes:
         result = node_auditor(state)
         res_dict = result.update if (hasattr(result, "update") and isinstance(result.update, dict)) else result
         assert res_dict["audit_feedback"] == "AUDIT FEEDBACK TEXT"
+        assert res_dict["hr_review_critique"] == "AUDIT FEEDBACK TEXT"
+        assert res_dict["hr_review_status"] == "review_required"
         assert res_dict["iteration_count"] == 2
 
     def test_reconcile_location_and_track_strategies(self) -> None:
@@ -547,10 +573,7 @@ class TestGenerationNodes:
             reconcile_track_strategy("engineering-management", "Staff Platform Engineer", avail_tracks)
             == "staff-principal"
         )
-        assert (
-            reconcile_track_strategy("engineering-management", "Unit Lead Cloud Unit", avail_tracks)
-            == "executive"
-        )
+        assert reconcile_track_strategy("engineering-management", "Unit Lead Cloud Unit", avail_tracks) == "executive"
         assert (
             reconcile_track_strategy("general-engineering", "Senior Engineering Manager", avail_tracks)
             == "engineering-management"

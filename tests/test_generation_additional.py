@@ -68,19 +68,23 @@ class TestGenerationAdditional:
             "languages_entries": ["English (Fluent)", "French (Conversational)"],
         }
 
-        with patch("generation.nodes.get_model_for_step") as mock_get_model, \
-             patch("generation.nodes.load_prompt") as mock_load_prompt, \
-             patch("generation.nodes.parse_and_sort_chronological_entries") as mock_parse, \
-             patch("generation.nodes.invoke_drafter_llm_with_fallback") as mock_invoke:
-
+        with (
+            patch("generation.drafter.get_model_for_step") as mock_get_model,
+            patch("generation.drafter.load_prompt") as mock_load_prompt,
+            patch("generation.drafter.format_experience_headers") as mock_parse,
+            patch("generation.drafter.invoke_drafter_llm_with_fallback") as mock_invoke,
+        ):
             mock_llm = MagicMock()
             mock_get_model.return_value = mock_llm
             mock_load_prompt.return_value = "System template with {job_description} {skills_text}"
             mock_parse.return_value = "Sorted experience entries"
-            mock_invoke.return_value = AIMessage(content="Drafted CV Content")
+            from schemas.cv_models import StructuredCVDocument
+
+            mock_invoke.return_value = AIMessage(content=StructuredCVDocument().model_dump_json())
 
             result = node_drafter(state)
-            assert result["draft_cv"] == "Drafted CV Content"
+            assert result["draft_cv"].endswith("\n")
+            assert result["structured_cv"] == StructuredCVDocument().model_dump()
 
     def test_node_refiner_dynamic_character_limits(self):
         """Test node_refiner limits for different page strategies (1, 3, 4+ pages)."""
@@ -114,14 +118,18 @@ class TestGenerationAdditional:
 
         # 1-page strategy over budget
         res_1_page = node_refiner(base_state)
-        res_1_dict = res_1_page.update if (hasattr(res_1_page, "update") and isinstance(res_1_page.update, dict)) else res_1_page
+        res_1_dict = (
+            res_1_page.update if (hasattr(res_1_page, "update") and isinstance(res_1_page.update, dict)) else res_1_page
+        )
         assert "DENSITY ERROR" in res_1_dict["refiner_feedback"]
 
         # 3-page strategy within budget
         state_3_page = base_state.copy()
         state_3_page["strategy_metadata"] = RegionalStrategy(max_pages=3)
         res_3_page = node_refiner(state_3_page)
-        res_3_dict = res_3_page.update if (hasattr(res_3_page, "update") and isinstance(res_3_page.update, dict)) else res_3_page
+        res_3_dict = (
+            res_3_page.update if (hasattr(res_3_page, "update") and isinstance(res_3_page.update, dict)) else res_3_page
+        )
         assert res_3_dict["refiner_feedback"] == ""
 
         # 4-page strategy within budget
@@ -129,7 +137,9 @@ class TestGenerationAdditional:
         state_4_page["draft_cv"] = "A" * 15000  # limit is 12500 + 4000 = 16500
         state_4_page["strategy_metadata"] = RegionalStrategy(max_pages=4)
         res_4_page = node_refiner(state_4_page)
-        res_4_dict = res_4_page.update if (hasattr(res_4_page, "update") and isinstance(res_4_page.update, dict)) else res_4_page
+        res_4_dict = (
+            res_4_page.update if (hasattr(res_4_page, "update") and isinstance(res_4_page.update, dict)) else res_4_page
+        )
         assert res_4_dict["refiner_feedback"] == ""
 
     def test_node_auditor_scorecard_parsing_variations(self):
@@ -163,8 +173,10 @@ class TestGenerationAdditional:
         }
 
         # Test valid markdown-wrapped JSON feedback
-        with patch("generation.nodes.get_model_for_step") as mock_get_model, \
-             patch("generation.nodes.load_prompt") as mock_load_prompt:
+        with (
+            patch("generation.nodes.get_model_for_step") as mock_get_model,
+            patch("generation.nodes.load_prompt") as mock_load_prompt,
+        ):
             mock_llm = MagicMock()
             mock_get_model.return_value = mock_llm
             mock_load_prompt.return_value = "Auditor template"
@@ -189,8 +201,10 @@ class TestGenerationAdditional:
             assert res_dict["iteration_count"] == 2
 
         # Test fallback on invalid JSON format
-        with patch("generation.nodes.get_model_for_step") as mock_get_model, \
-             patch("generation.nodes.load_prompt") as mock_load_prompt:
+        with (
+            patch("generation.nodes.get_model_for_step") as mock_get_model,
+            patch("generation.nodes.load_prompt") as mock_load_prompt,
+        ):
             mock_llm = MagicMock()
             mock_get_model.return_value = mock_llm
             mock_load_prompt.return_value = "Auditor template"

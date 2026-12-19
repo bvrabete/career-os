@@ -57,8 +57,8 @@ class TestGenerationHelpersCoverage:
     def test_generate_skill_bridging_map_failure(self, mock_load: MagicMock) -> None:
         mock_load.side_effect = Exception("Prompt load error")
         mock_llm = MagicMock()
-        res = generate_skill_bridging_map(mock_llm, ["python"], ["python"])
-        assert res == {}
+        with pytest.raises(Exception, match="Prompt load error"):
+            generate_skill_bridging_map(mock_llm, ["python"], ["python"])
 
     def test_load_prompt_missing(self) -> None:
         with pytest.raises(FileNotFoundError):
@@ -91,11 +91,10 @@ class TestGenerationHelpersCoverage:
 
     @patch("generation.helpers.get_model_for_step")
     def test_compress_experience_llm_failure(self, mock_model: MagicMock) -> None:
-        # Let it raise an exception
         mock_model.side_effect = Exception("No RETRIEVAL model")
-        res = compress_experience_llm("Original heavy content")
-        # Should fallback to returning original content
-        assert res == "Original heavy content"
+        with pytest.raises(RuntimeError, match="Experience compression failed") as exc:
+            compress_experience_llm("Original heavy content")
+        assert str(exc.value.__cause__) == "No RETRIEVAL model"
 
     def test_sanitize_slug(self) -> None:
         assert sanitize_slug("hello-world-123") == "hello-world-123"
