@@ -111,6 +111,8 @@ def _build_tailored_long_draft(
                 covered_requirement_ids=[s.requirement_id for s in item.supports],
                 source_refs=[item.source_ref],
                 evidence_ids=[item.id],
+                is_sole_requirement_support=item.is_sole_requirement_support,
+                priority_score=item.priority_score,
             )
         )
 
@@ -133,6 +135,9 @@ def _build_tailored_long_draft(
         synthesized_roles=roles,
         standalone_projects=[i.text for i in selected_items if i.source_type == "project"][:5],
         standalone_patents_publications=[i.text for i in selected_items if i.source_type == "patent"][:5],
+        selected_non_role_entities=[
+            item.model_dump() for item in selected_items if item.source_type != "experience"
+        ],
     )
     return long_draft.model_dump()
 

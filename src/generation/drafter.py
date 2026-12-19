@@ -72,18 +72,63 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
 
 
+def _format_non_role_entities(entities: list[dict[str, Any]], source_type: str) -> str:
+    """Format selected typed non-role entities for one section."""
+    lines = [
+        f"- [Evidence ID: {item.get('id', '')}; Source: {item.get('source_ref', '')}; "
+        f"Title: {item.get('role_or_project', '')}] {item.get('text', '')}"
+        for item in entities
+        if item.get("source_type") == source_type
+    ]
+    return "\n".join(lines) if lines else "None"
+
+
+def _format_long_draft_roles(long_draft: dict[str, Any], entries: list[str]) -> str:
+    """Format canonical role headers from typed TailoredLongDraft when available."""
+    roles = long_draft.get("synthesized_roles")
+    if not isinstance(roles, list) or not roles:
+        return format_experience_headers(entries)
+    lines: list[str] = []
+    for role in roles:
+        if not isinstance(role, dict):
+            continue
+        lines.append(
+            f"- Role: {role.get('title', '')} | Organization: {role.get('organization', '')} | "
+            f"Location: {role.get('location', '')} | Dates: {role.get('dates_display', '')}"
+        )
+    return "\n".join(lines) if lines else format_experience_headers(entries)
+
+
 def _build_drafter_prompt(
     state: CVPipelineState,
     entries: list[str],
     selected_evidence: list[dict[str, Any]],
 ) -> str:
-    """Render prompt inputs from pipeline state and the selected evidence manifest."""
+    """Render prompt inputs from pipeline state, typed TailoredLongDraft, and selected evidence."""
     lines = [
         f"- [Evidence ID: {item.get('id', '')}; Source: {item.get('source_ref', '')}; "
         f"Source files: {', '.join(item.get('source_files', []))}; "
-        f"Role/project: {item.get('role_or_project', 'Evidence')}] {item.get('text', '')}"
+        f"Role/project: {item.get('role_or_project', 'Evidence')}"
+        f"{'; PROTECTED_SOLE_JD_EVIDENCE' if item.get('is_sole_requirement_support') else ''}] "
+        f"{item.get('text', '')}"
         for item in selected_evidence
     ]
+    long_draft = state.get("long_draft")
+    if isinstance(long_draft, dict):
+        non_role_raw = long_draft.get("selected_non_role_entities", [])
+        non_role = [item for item in non_role_raw if isinstance(item, dict)]
+        chronological_text = _format_long_draft_roles(long_draft, entries)
+        projects_text = _format_non_role_entities(non_role, "project")
+        patents_text = _format_non_role_entities(non_role, "patent")
+        notes_text = _format_non_role_entities(non_role, "note")
+        case_studies_text = _format_non_role_entities(non_role, "case_study")
+    else:
+        chronological_text = format_experience_headers(entries)
+        projects_text = "\n\n".join(state.get("projects_entries", []))
+        patents_text = "\n\n".join(state.get("patents_entries", []))
+        notes_text = "\n\n".join(state.get("notes_entries", []))
+        case_studies_text = "\n\n".join(state.get("case_studies_entries", []))
+
     return load_prompt("drafter_user.txt").format(
         job_description=state.get("job_description", ""),
         feedback_instruction=_format_drafter_feedback(state),
@@ -93,24 +138,21 @@ def _build_drafter_prompt(
         if state.get("skill_bridging_map")
         else "None",
         few_shots_text="\n\n".join(state.get("few_shot_examples", [])),
-        chronological_entries_text=format_experience_headers(entries),
-        projects_text="\n\n".join(state.get("projects_entries", [])),
-        patents_text="\n\n".join(state.get("patents_entries", [])),
-        notes_text="\n\n".join(state.get("notes_entries", [])),
-        case_studies_text="\n\n".join(state.get("case_studies_entries", [])),
+        chronological_entries_text=chronological_text,
+        projects_text=projects_text,
+        patents_text=patents_text,
+        notes_text=notes_text,
+        case_studies_text=case_studies_text,
         education_text="\n\n".join(state.get("education_entries", [])),
         skills_text=_format_skills(state),
     )
 
 
 def _format_drafter_feedback(state: CVPipelineState) -> str:
-    """Combine explicit audit and length feedback instructions."""
-    feedback = ""
-    if state.get("audit_feedback"):
-        feedback += f"\nCRITICAL AUDIT FEEDBACK TO INCORPORATE: {state['audit_feedback']}"
+    """Include explicit refiner density/length feedback instructions."""
     if state.get("refiner_feedback"):
-        feedback += f"\nCRITICAL DENSITY/LENGTH FEEDBACK: {state['refiner_feedback']}"
-    return feedback
+        return f"\nCRITICAL DENSITY/LENGTH FEEDBACK: {state['refiner_feedback']}"
+    return ""
 
 
 def _format_skills(state: CVPipelineState) -> str:

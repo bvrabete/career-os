@@ -251,6 +251,11 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "evide
         goto_node: Literal["compressor", "evidence_validator"] = (
             "compressor" if compression_count < 2 else "evidence_validator"
         )
+        overflow_warning = (
+            f"Page budget ({max_pages}p) still exceeded after 2 compression passes ({words} words, {bullets} bullets)."
+            if goto_node == "evidence_validator"
+            else ""
+        )
         if goto_node == "compressor":
             logger.warning(
                 "Refiner guard triggered fast compressor (pass %d/2) due to page budget overflow.",
@@ -262,6 +267,7 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "evide
                 "refiner_feedback": feedback,
                 "total_words": words,
                 "total_bullet_lines": bullets,
+                "budget_overflow_warning": overflow_warning,
             },
             goto=goto_node,
         )
@@ -272,9 +278,27 @@ def node_refiner(state: CVPipelineState) -> Command[Literal["compressor", "evide
             "refiner_feedback": "",
             "total_words": words,
             "total_bullet_lines": bullets,
+            "budget_overflow_warning": "",
         },
         goto="evidence_validator",
     )
+
+
+def _format_compression_priority_guidance(manifest: dict[str, Any]) -> str:
+    """Format protected sole-support evidence IDs and bullet utility priorities for compressor."""
+    sole_ids = [str(eid) for eid in manifest.get("sole_support_evidence_ids", []) if eid]
+    selected = [item for item in manifest.get("selected_evidence", []) if isinstance(item, dict)]
+    lines: list[str] = []
+    if sole_ids:
+        lines.append("PROTECTED sole essential-requirement evidence IDs (do not omit): " + ", ".join(sole_ids))
+    if selected:
+        scored = sorted(
+            selected,
+            key=lambda item: float(item.get("priority_score") or item.get("existing_role_score") or 0.0),
+        )
+        lowest = [f"{item.get('id', '')} ({item.get('role_or_project', '')})" for item in scored[:5]]
+        lines.append("Lowest-priority evidence candidates for trimming/condensing first: " + ", ".join(lowest))
+    return "\n".join(lines) if lines else "None"
 
 
 def node_compressor(state: CVPipelineState) -> dict[str, Any]:
@@ -294,6 +318,9 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     refiner_feedback = state.get("refiner_feedback", "")
     cv_input = _resolve_compressor_input(state, draft)
 
+    manifest = state.get("selection_manifest") or {}
+    priority_guidance = _format_compression_priority_guidance(manifest)
+
     compressor_template = load_prompt("compressor.txt")
     prompt = (
         compressor_template.replace("{max_pages}", str(max_pages))
@@ -301,6 +328,7 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
         .replace("{target_bullet_lines}", str(bullet_limit))
         .replace("{current_metrics}", current_metrics)
         .replace("{refiner_feedback}", refiner_feedback)
+        .replace("{priority_guidance}", priority_guidance)
         .replace("{structured_cv_json}", cv_input)
         .replace("{job_description}", jd)
     )
@@ -310,7 +338,6 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     before_doc = StructuredCVDocument.model_validate(state.get("structured_cv") or {})
     cv_doc = _resolve_compressed_cv_doc(llm, prompt, state, max_pages)
     validate_compression_manifest(before_doc, cv_doc)
-    manifest = state.get("selection_manifest") or {}
     selected_ids = {
         str(item.get("id"))
         for item in manifest.get("selected_evidence", [])
