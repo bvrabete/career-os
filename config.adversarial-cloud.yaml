@@ -51,9 +51,6 @@ STEPS:
   DRAFTING:
     TYPE: "openai"
     MODEL_NAME: "gpt-4.1" # Benchmark-validated fast, grounded, metric-rich executive & IC drafting
-    FALLBACK:
-      TYPE: "gemini"
-      MODEL_NAME: "gemini-2.5-pro" # 1M-context cross-provider fallback if OpenAI hits quota/429 limits
 
   AUDIT:
     TYPE: "gemini"

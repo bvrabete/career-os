@@ -109,7 +109,7 @@ To maintain structural integrity and high ingestion speeds, `kb-ingest` employs:
 To ensure a perfectly structured, compact, and compliant CV, the generation pipeline utilizes:
 
 * **Industry-Universal 4-Axis HR Job Architecture**: Classifies any job description (tech or non-tech) into strongly-typed Mercer/WTW/Radford/ESCO dimensions (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) and matches them dynamically against `<LLM_WIKI_DIR>/wiki/strategies/` frontmatter.
-* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: The drafter and compressor exchange `StructuredCVDocument`; rendering happens after the structured pipeline. Role achievement bullets carry stable evidence IDs derived from their wiki page and text. A deterministic validator blocks export if a role bullet references an unknown ID or its selected wiki record lacks a source file. Role titles and employment metadata are restored from the canonical experience record identified by cited evidence, and one corrective drafting attempt is allowed when provenance validation fails. The current validator covers experience and earlier-career achievement bullets; summary, skills, credentials, and contact-field claim provenance remain future work. The separate HR/ATS review is advisory and does not rewrite the CV. See [Architecture Decision Records](docs/adr/README.md) for the design rationale.
+* **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: The drafter and compressor exchange `StructuredCVDocument`; rendering happens after the structured pipeline. Role achievement bullets carry stable evidence IDs derived from their wiki page and text. A deterministic validator blocks export if a role bullet references an unknown ID or its selected wiki record lacks a source file. Role titles and employment metadata are restored from the canonical experience record identified by cited evidence; the final gate rejects subsequent metadata changes. Invalid drafting output stops the run. The current validator covers experience and earlier-career achievement bullets; summary, skills, credentials, and contact-field claim provenance remain future work. The separate HR/ATS review is advisory and does not rewrite the CV. See [Architecture Decision Records](docs/adr/README.md) for the design rationale.
 * **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Under `strict_single_timeline` (enterprise/corporate targets), automatically demotes concurrent side-ventures overlapping recent permanent roles, clamps gap-bridging ventures to non-overlapping windows, suppresses subsumed low-relevance short contracts, and protects multi-year high-relevance corporate tenures from 1-line compression.
 * **Dynamic 10-Year Boundary Calculation**: Old roles are dynamically determined based on `current_year - 10` (e.g., 2016 or earlier when running in 2026), replacing any hardcoded year limits.
 * **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., multi-role tenures at the same employer) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
@@ -166,6 +166,7 @@ uv run kb-init --wiki-dir /path/to/my-external-wiki
 ```
 
 CareerOS automatically sets up:
+
 * All 14 standard wiki folders (`experiences`, `education`, `projects`, `skills`, `patents`, `notes`, etc.).
 * A clean, candidate-anonymous `schema.md` blueprint.
 * A clean `mappings.md` template for entity resolving and organization aliases.
@@ -376,6 +377,7 @@ SCORING:
 ```
 
 #### Track Frontmatter Overrides
+
 Any career track strategy file under `<LLM_WIKI_DIR>/wiki/strategies/tracks/<track>.md` can declare its universal `career_stream` and target `org_culture`:
 
 ```yaml
@@ -449,8 +451,8 @@ CareerOS treats your professional history as a queryable graph. By defining the 
 
 ### Structured Vault Layout (under `<LLM_WIKI_DIR>/`)
 
-- **Vault Root**: `schema.md`, `mappings.md`, `purpose.md`, `log.md`, `catalog.json`, `templates/*.css`, and `applications/` (`applications.yaml` CRM registry + nested `{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers).
-- **Canonical Knowledge Graph (`<LLM_WIKI_DIR>/wiki/`)**:
+* **Vault Root**: `schema.md`, `mappings.md`, `purpose.md`, `log.md`, `catalog.json`, `templates/*.css`, and `applications/` (`applications.yaml` CRM registry + nested `{company}/{YYYY-MM-DD}-{role}/cv.md` dossiers).
+* **Canonical Knowledge Graph (`<LLM_WIKI_DIR>/wiki/`)**:
   1. **Experiences (`wiki/experiences/`)**: Canonical, structured records of professional roles (The Source of Truth).
   2. **Projects & Patents (`wiki/projects/`, `wiki/patents/`)**: Standalone, reusable accomplishments, cross-linked back to experiences via frontmatter (e.g., `organization: "[[acme-corp]]"`).
   3. **Skills & Languages (`wiki/skills/`, `wiki/languages/`)**: Deep capabilities and spoken languages, referencing specific experience nodes where they were demonstrated.
@@ -459,7 +461,9 @@ CareerOS treats your professional history as a queryable graph. By defining the 
   6. **Cover Letters (`wiki/cover-letters/`)**: Historical applications archived for style and tone consistency.
 
 ### 🌐 Visualizing Your Knowledge Graph
+
 CareerOS adheres strictly to **Andrej Karpathy's LLM-Wiki standard** (100% plain Markdown + YAML frontmatter + `[[wikilinks]]`). You can open and visualize your graph interchangeably using:
+
 * **VS Code / Cursor (Foam)**: In-editor interactive graph view and link autocompletion.
 * **Logseq**: 100% open-source privacy-first local desktop outliner.
 * **Obsidian**: Interactive 2D/3D knowledge graph with pre-configured semantic color coding.

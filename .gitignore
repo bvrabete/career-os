@@ -35,8 +35,9 @@ scratch/
 .coverage
 coverage.xml
 
-# Config file
+# Config files
 config.yaml
+config_.yaml
 
 # Generated files
 ai-generated-cvs/*

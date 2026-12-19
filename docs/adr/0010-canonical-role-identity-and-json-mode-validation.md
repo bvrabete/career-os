@@ -10,7 +10,7 @@ The semantic regression traces showed the drafter returning a generic or incorre
 
 ## Decision
 
-Keep the evidence gate fail-closed. For each drafted role, resolve cited experience evidence IDs to one source experience and replace title, employer, location, dates, and employment type with that record's metadata before rendering. If validation fails, permit one corrective drafting attempt with the validation error and prior JSON; reject a second failure. Do not invent missing references or role metadata.
+Keep the evidence gate fail-closed. For each drafted role, resolve cited experience evidence IDs to one source experience and replace title, employer, location, dates, and employment type with that record's metadata before rendering. If validation fails, stop and surface the error; do not make an automatic corrective model call. At the final evidence gate, reject role metadata that no longer matches the cited source. Do not invent missing references or role metadata.
 
 Use OpenAI JSON mode for Pydantic structured outputs rather than function-call auto-parsing. Keep requirement-mapping items explicitly typed and reject unknown fields so malformed mappings fail at the schema boundary.
 
