@@ -124,27 +124,7 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
         if track == "startup-founding-engineer" or employer_archetype == "early_stage_startup":
             parallel_venture_policy = "highlight_entrepreneurial"
     except Exception as e:
-        logger.warning("Failed to parse JSON from Analyzer, falling back to heuristics: %s", e)
-        persona = content
-        keywords = []
-        locations = []
-        expectations = "Standard professional CV"
-        region = default_strategy
-        track = ""
-        org_type = "direct_employer"
-        agency_name = ""
-        employer_name = ""
-        target_org = "unknown-company"
-        target_role = "unknown-role"
-        career_stream = "professional_ic"
-        career_level = "senior"
-        work_mode = "unspecified"
-        employment_contract = "unspecified"
-        host_country = None
-        job_family = ""
-        industry_domain = ""
-        employer_archetype = "enterprise_corporate"
-        parallel_venture_policy = "strict_single_timeline"
+        raise ValueError("Analyzer output or strategy reconciliation failed") from e
 
     strategy_override = state.get("strategy_override", "")
     if strategy_override:

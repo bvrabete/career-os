@@ -42,6 +42,8 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
             exp_dicts.append(entry)
         elif isinstance(entry, str):
             exp_dicts.append(parse_experience_entry_to_dict(entry))
+        else:
+            raise ValueError("Requirement mapper received an invalid experience entry")
 
     projects_raw = state.get("projects_entries") or []
     patents_raw = state.get("patents_entries") or []
@@ -134,11 +136,10 @@ def _build_tailored_long_draft(
 def node_evidence_selector(state: CVPipelineState) -> dict[str, Any]:
     """Node: Optimize marginal coverage, generate SelectionManifest, and prepare TailoredLongDraft for Drafter."""
     logging.info("--- NODE S2: EVIDENCE SELECTOR ---")
-    req_dicts = state.get("requirements") or []
-    cand_dicts = state.get("candidate_evidence") or []
-
-    req_models = [JobRequirement.model_validate(r) for r in req_dicts if isinstance(r, dict)]
-    cand_models = [EvidenceItem.model_validate(c) for c in cand_dicts if isinstance(c, dict)]
+    if "requirements" not in state or "candidate_evidence" not in state:
+        raise ValueError("Evidence selector requires requirements and candidate evidence")
+    req_models = [JobRequirement.model_validate(r) for r in state["requirements"]]
+    cand_models = [EvidenceItem.model_validate(c) for c in state["candidate_evidence"]]
 
     raw_config = get_coverage_selection_config()
     strategy_meta = state.get("strategy_metadata")
