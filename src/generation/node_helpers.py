@@ -2,8 +2,10 @@
 
 from pathlib import Path
 import re
+from typing import Any
 
 import kb_config
+from generation.formatting import strip_wikilinks
 from generation.grouping import (
     _detect_employment_type,
     _extract_start_date_normalized,
@@ -16,8 +18,12 @@ from generation.pruning import (
     _get_wiki_dir,
     calculate_experience_weight,
 )
-from generation.retrieval import _parse_yaml_frontmatter_from_text
+from generation.retrieval import (
+    _parse_yaml_frontmatter_from_text,
+    retrieve_and_deduplicate_education,
+)
 from generation.state import CVPipelineState
+from schemas.cv_models import EducationItem, LanguageItem
 
 
 def resolve_max_pages(state: CVPipelineState) -> int:
@@ -97,3 +103,53 @@ def retrieve_raw_experiences(
         entries.append(wrapped)
 
     return entries, slugs
+
+
+def _humanize_institution(raw_inst: Any) -> str:
+    """Strip wikilinks and convert kebab-case institution slugs into readable titles."""
+    text = str(raw_inst or "").strip()
+    if not text:
+        return ""
+    if "[[" in text:
+        cleaned = strip_wikilinks(text)
+        return cleaned.replace("-", " ").title() if "-" in cleaned and " " not in cleaned else cleaned
+    return text
+
+
+def retrieve_typed_education(wiki_dir: Path) -> list[EducationItem]:
+    """Retrieve and deduplicate canonical education entries as typed EducationItem models."""
+    raw_entries = retrieve_and_deduplicate_education(wiki_dir)
+    items: list[EducationItem] = []
+    for entry in raw_entries:
+        fm = _parse_yaml_frontmatter_from_text(entry)
+        degree = str(fm.get("title") or fm.get("degree") or "").strip()
+        if not degree:
+            continue
+        institution = _humanize_institution(fm.get("institution"))
+        location = str(fm.get("location") or "").strip()
+        dates = fm.get("dates")
+        end_raw = (
+            str(dates.get("end") or dates.get("start") or "")
+            if isinstance(dates, dict)
+            else str(fm.get("year") or "")
+        )
+        year = end_raw.strip()[:4] if end_raw.strip() else ""
+        items.append(EducationItem(degree=degree, institution=institution, location=location, year=year))
+    return items
+
+
+def retrieve_typed_languages(wiki_dir: Path) -> list[LanguageItem]:
+    """Retrieve spoken languages from wiki/languages as typed LanguageItem models."""
+    languages_dir = wiki_dir / "wiki" / "languages"
+    if not languages_dir.exists():
+        return []
+    items: list[LanguageItem] = []
+    for f in sorted(languages_dir.glob("*.md")):
+        content = f.read_text(encoding="utf-8")
+        fm = _parse_yaml_frontmatter_from_text(content)
+        title = str(fm.get("title") or f.stem.replace("lang-", "").capitalize()).strip()
+        proficiency = str(fm.get("proficiency") or "").strip()
+        cefr = str(fm.get("cefr") or "").strip()
+        if title:
+            items.append(LanguageItem(language=title, proficiency=proficiency, cefr=cefr))
+    return items
