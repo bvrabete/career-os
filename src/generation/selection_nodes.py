@@ -9,6 +9,7 @@ from generation.evidence_mapping import (
     compute_requirement_supports,
     extract_candidate_evidence_items,
     extract_requirements_from_jd,
+    map_roles_to_requirements,
     parse_asset_entry_to_dict,
     parse_experience_entry_to_dict,
 )
@@ -22,7 +23,7 @@ from generation.state import (
     SynthesizedRole,
     TailoredLongDraft,
 )
-from kb_config import get_coverage_selection_config
+from kb_config import get_coverage_selection_config, get_model_for_step
 
 
 def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
@@ -64,8 +65,15 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
         notes_raw=note_dicts,
     )
 
-    # Compute supports and redundancy groups
-    compute_requirement_supports(req_models, candidates)
+    # Compute supports: deterministic lexical for non-role assets, parallel per-role LLM semantic for experiences
+    non_role_candidates = [item for item in candidates if item.source_type != "experience"]
+    if non_role_candidates:
+        compute_requirement_supports(req_models, non_role_candidates)
+    experience_candidates = [item for item in candidates if item.source_type == "experience"]
+    if experience_candidates and req_models:
+        role_catalog = build_role_catalog(experiences_raw)
+        llm = get_model_for_step("REQUIREMENT_MAPPING", format="json")
+        map_roles_to_requirements(llm, req_models, experience_candidates, role_catalog)
     assign_redundancy_groups(candidates)
 
     candidate_dicts = [item.model_dump() for item in candidates]

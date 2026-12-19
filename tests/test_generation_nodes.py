@@ -238,7 +238,7 @@ class TestGenerationNodes:
     @patch("generation.skills_helper.get_compact_skills_list")
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.retrieve_and_score_experiences")
+    @patch("generation.nodes.retrieve_raw_experiences")
     @patch("generation.nodes.retrieve_and_deduplicate_education")
     @patch("generation.nodes.retrieve_and_score_projects")
     @patch("generation.nodes.retrieve_and_score_patents")

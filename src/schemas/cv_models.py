@@ -109,6 +109,35 @@ class RequirementMapperOutput(BaseModel):
     requirements: list[RequirementMapping] = Field(default_factory=list)
 
 
+class BulletSupportLink(BaseModel):
+    """Semantic support link between one role bullet and a job requirement."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    requirement_id: str
+    relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    support_strength: Literal["primary", "secondary", "supporting"] = "supporting"
+    rationale: str = ""
+
+
+class BulletRequirementMatch(BaseModel):
+    """Semantic requirement mappings for one candidate evidence bullet."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    evidence_id: str
+    supports: list[BulletSupportLink] = Field(default_factory=list)
+
+
+class RoleEvidenceMappingOutput(BaseModel):
+    """Structured LLM output for per-role semantic requirement mapping."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    role_relevance_score: int = Field(default=50, ge=0, le=100)
+    bullet_mappings: list[BulletRequirementMatch] = Field(default_factory=list)
+
+
 class ContactHeader(BaseModel):
     """Candidate contact header fields for deterministic top-of-CV rendering."""
 

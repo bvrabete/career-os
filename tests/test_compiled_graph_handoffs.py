@@ -18,14 +18,18 @@ import generation.evidence_nodes as evidence_nodes_module
 import generation.graph as graph_module
 import generation.nodes as nodes_module
 import generation.pruning as pruning_module
+import generation.selection_nodes as selection_nodes_module
 from schemas.cv_models import (
     AnalyzerOutput,
+    BulletRequirementMatch,
+    BulletSupportLink,
     CompressionDecision,
     ContactHeader,
     CVRoleEntry,
     ExperienceScoreOutput,
     RequirementMapperOutput,
     RequirementMapping,
+    RoleEvidenceMappingOutput,
     SkillBridgingOutput,
     SkillCategory,
     StructuredCVDocument,
@@ -142,12 +146,46 @@ def _patch_graph_dependencies(
     monkeypatch.setattr(nodes_module, "get_wiki_dir", lambda: wiki_dir)
     monkeypatch.setattr(pruning_module, "_get_wiki_dir", lambda: wiki_dir)
     monkeypatch.setattr(nodes_module, "get_strategy_default", lambda: "emea")
-    for module in (nodes_module, drafter_module, evidence_mapping_module):
+    for module in (nodes_module, drafter_module, evidence_mapping_module, selection_nodes_module):
         monkeypatch.setattr(
             module,
             "get_model_for_step",
             lambda step, **kwargs: step_models[step],
         )
+
+
+def _mapper(messages: list[BaseMessage], schema: Any | None) -> str:
+    """Deterministic REQUIREMENT_MAPPING responder for both JD extraction and per-role mapping."""
+    if schema is RoleEvidenceMappingOutput:
+        ev_ids = sorted(set(re.findall(r"ev_[0-9a-f]+", str(messages[-1].content))))
+        return RoleEvidenceMappingOutput(
+            role_relevance_score=90,
+            bullet_mappings=[
+                BulletRequirementMatch(
+                    evidence_id=ev_id,
+                    supports=[
+                        BulletSupportLink(
+                            requirement_id="req_pg",
+                            relevance_score=0.9,
+                            support_strength="primary",
+                            rationale="Direct PostgreSQL optimization evidence.",
+                        )
+                    ],
+                )
+                for ev_id in ev_ids
+            ],
+        ).model_dump_json()
+    return RequirementMapperOutput(
+        requirements=[
+            RequirementMapping(
+                id="req_pg",
+                text="PostgreSQL query optimization",
+                priority="essential",
+                weight=1.5,
+                keywords=["PostgreSQL"],
+            )
+        ]
+    ).model_dump_json()
 
 
 def test_compiled_graph_happy_path_handoffs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -173,20 +211,6 @@ def test_compiled_graph_happy_path_handoffs(monkeypatch: pytest.MonkeyPatch, tmp
         if schema is ExperienceScoreOutput:
             return ExperienceScoreOutput(score=90, justification="Strong PostgreSQL match").model_dump_json()
         return SkillBridgingOutput(mappings={"PostgreSQL": "PostgreSQL"}).model_dump_json()
-
-    def _mapper(messages: list[BaseMessage], schema: Any | None) -> str:
-        _ = messages, schema
-        return RequirementMapperOutput(
-            requirements=[
-                RequirementMapping(
-                    id="req_pg",
-                    text="PostgreSQL query optimization",
-                    priority="essential",
-                    weight=1.5,
-                    keywords=["PostgreSQL"],
-                )
-            ]
-        ).model_dump_json()
 
     def _drafter(messages: list[BaseMessage], schema: Any | None) -> str:
         _ = schema
@@ -318,13 +342,7 @@ def test_compiled_graph_overflow_routes_through_compressor(
                 else SkillBridgingOutput(mappings={}).model_dump_json()
             )
         ),
-        "REQUIREMENT_MAPPING": FaithfulStructuredModel(
-            responder=lambda *_: RequirementMapperOutput(
-                requirements=[
-                    RequirementMapping(id="req_pg", text="PostgreSQL", priority="essential", keywords=["PostgreSQL"])
-                ]
-            ).model_dump_json()
-        ),
+        "REQUIREMENT_MAPPING": FaithfulStructuredModel(responder=_mapper),
         "DRAFTING": FaithfulStructuredModel(responder=_drafter),
         "COMPRESSION": FaithfulStructuredModel(responder=_compressor),
         "AUDIT": FaithfulStructuredModel(
@@ -373,13 +391,7 @@ def test_compiled_graph_stops_on_drafter_failure_with_no_downstream_calls(
                 else SkillBridgingOutput(mappings={}).model_dump_json()
             )
         ),
-        "REQUIREMENT_MAPPING": FaithfulStructuredModel(
-            responder=lambda *_: RequirementMapperOutput(
-                requirements=[
-                    RequirementMapping(id="req_pg", text="PostgreSQL", priority="essential", keywords=["PostgreSQL"])
-                ]
-            ).model_dump_json()
-        ),
+        "REQUIREMENT_MAPPING": FaithfulStructuredModel(responder=_mapper),
         "DRAFTING": FaithfulStructuredModel(responder=_failing_drafter),
         "COMPRESSION": FaithfulStructuredModel(responder=lambda *_: "{}"),
         "AUDIT": FaithfulStructuredModel(responder=lambda *_: "{}"),

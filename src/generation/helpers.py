@@ -94,6 +94,7 @@ from generation.pruning import (
     prune_recent_experience,
     retrieve_and_score_experiences,
 )
+from generation.node_helpers import retrieve_raw_experiences
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +174,7 @@ __all__ = [
     "calculate_experience_weight",
     "prune_recent_experience",
     "retrieve_and_score_experiences",
+    "retrieve_raw_experiences",
     "get_model_for_step",
     "get_wiki_dir",
     "get_strategy_default",
