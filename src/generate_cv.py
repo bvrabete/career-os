@@ -8,6 +8,7 @@ import sys
 from typing import Any
 
 from generation import build_graph
+from generation.jd_normalizer import build_normalized_jd_markdown, extract_distilled_jd_body
 from ingestion.bootstrapping import is_wiki_initialized
 from kb_config import get_wiki_dir, set_wiki_dir
 from tools.crm import record_application
@@ -249,7 +250,14 @@ updated: {today_str}
     try:
         dossier_dir = validate_path(synthesis_path.parent)
         dossier_dir.mkdir(parents=True, exist_ok=True)
-        (dossier_dir / "jd.md").write_text(str(final_state.get("job_description", "")), encoding="utf-8")
+        (dossier_dir / "jd.md").write_text(
+            build_normalized_jd_markdown(
+                str(final_state.get("job_description_raw") or final_state.get("job_description", "")),
+                final_state,
+                source_file=str(args.jd),
+            ),
+            encoding="utf-8",
+        )
         if args.generate_docx:
             docx_template = args.template or final_state.get("docx_template", "base")
             generate_docx(draft, str(dossier_dir / "cv.docx"), template=docx_template)
@@ -395,7 +403,7 @@ def main() -> None:
     app = build_graph()
 
     inputs = {
-        "job_description": jd_content,
+        "job_description": extract_distilled_jd_body(jd_content),
         "job_description_raw": jd_content,
         "iteration_count": 0,
         "compression_count": 0,

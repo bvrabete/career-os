@@ -20,6 +20,12 @@ All notable changes to this project will be documented in this file.
 - Updated LangChain, LangChain Core, LangGraph, LangSmith, and active model-provider integrations as one coordinated dependency refresh; tightened their compatible major-version ranges. Removed unused `langchain-community` and `langchain-docling` requirements, plus the redundant direct Transformers declaration. Transformers remains available transitively for optional Docling ingestion.
 
 ### Added
+- Normalized job descriptions into frontmattered Markdown (`jd.md` in application dossiers and `<cv-name>_jd.md` beside exported CVs) with structured YAML metadata, extracted requirements, and verbatim `## Raw Job Description` archival; `cv-gen` automatically extracts distilled sections when given a frontmattered `.md` JD.
+- Added locked-role `DraftNarrativeOutput` drafting keyed by `evidence_id` when `TailoredLongDraft` is present, preventing the drafter LLM from inventing unbacked role bullets from the job description.
+- Added deterministic numeric factual entailment checks and non-role project/patent provenance validation in `node_evidence_validator`.
+- Added parallel per-role semantic requirement mapping (`map_roles_to_requirements`) and lossless raw canonical retrieval (`retrieve_raw_experiences`), retiring pre-selection bullet dropping and LLM compression from `node_retriever`.
+- Added sole-requirement evidence protection (`sole_support_evidence_ids`) in `node_evidence_selector` / `node_compressor` and explicit `budget_overflow_warning` reporting in `node_refiner`.
+- Added identity-keyed compression manifest validation supporting identical bullet text across distinct roles when disambiguated by `evidence_ids`.
 - Configured the remote `langsmith` MCP server (`https://api.smith.langchain.com/mcp`) in `.mcp.json` and `.agents/plugins/langsmith/` with generic agent usage instructions in `AGENTS.md`.
 - Added a deterministic fictional-profile ingestion fidelity check that detects omitted, duplicated, or added experience achievements relative to the raw source.
 - Added a privacy-safe fictional LLM-Wiki snapshot and offline evaluation cases for source parsing, stable evidence references, labeled relevant-evidence support-mapping recall, deterministic relevant-evidence selection versus a distractor, role-bullet provenance, and compression accounting/evidence preservation for retained, combined, and omitted claims. Adversarial JD/source samples define future model-backed prompt-injection regression coverage.
