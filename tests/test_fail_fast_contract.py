@@ -432,3 +432,40 @@ def test_keyword_matching_rejects_substrings() -> None:
                             text="Worked on PostgreSQLish mock data for a presentation.")
     compute_requirement_supports([requirement], [evidence])
     assert not evidence.supports
+
+
+def test_openai_reasoning_model_omits_temperature_unless_reasoning_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GPT-6/reasoning models must omit temperature unless reasoning_effort is explicitly 'none'."""
+    constructor = MagicMock()
+    monkeypatch.setattr(kb_config, "ChatOpenAI", constructor)
+
+    kb_config._build_openai_model("gpt-6.1-terra", 0, None)
+    assert "temperature" not in constructor.call_args.kwargs
+
+    kb_config._build_openai_model("gpt-6-luna", 0, None, reasoning_effort="low")
+    assert constructor.call_args.kwargs["reasoning_effort"] == "low"
+    assert "temperature" not in constructor.call_args.kwargs
+
+    kb_config._build_openai_model("gpt-6.1-terra", 0, None, reasoning_effort="none")
+    assert constructor.call_args.kwargs["reasoning_effort"] == "none"
+    assert constructor.call_args.kwargs["temperature"] == 0
+
+    kb_config._build_openai_model("gpt-4.1", 0, None)
+    assert constructor.call_args.kwargs["temperature"] == 0
+    assert "reasoning_effort" not in constructor.call_args.kwargs
+
+
+def test_step_model_config_validates_reasoning_effort() -> None:
+    """StepModelConfig accepts valid REASONING_EFFORT values and rejects unknown ones."""
+    cfg = StepModelConfig.model_validate({
+        "TYPE": "openai",
+        "MODEL_NAME": "gpt-6.1-terra",
+        "REASONING_EFFORT": "low",
+    })
+    assert cfg.REASONING_EFFORT == "low"
+    with pytest.raises(ValidationError):
+        StepModelConfig.model_validate({
+            "TYPE": "openai",
+            "MODEL_NAME": "gpt-6.1-terra",
+            "REASONING_EFFORT": "bogus",
+        })
