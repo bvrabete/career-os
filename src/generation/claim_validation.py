@@ -94,6 +94,67 @@ def _canonicalize_role(
 _ClaimKey = tuple[str, frozenset[str]]
 
 
+def _extract_metric_tokens(text: str) -> set[str]:
+    """Extract normalized numeric/percentage/currency tokens from claim text."""
+    raw_tokens = re.findall(r"(?<!\w)\$?\d+(?:[.,]\d+)*%?[kKmMbB]?(?!\w)", text)
+    return {token.replace(",", "").lower() for token in raw_tokens}
+
+
+def validate_bullet_factual_entailment(
+    cv: StructuredCVDocument,
+    selected_evidence: list[dict[str, Any]],
+) -> None:
+    """Ensure role bullets do not introduce numeric metrics absent from their cited EvidenceItems."""
+    evidence_text_by_id = {
+        str(item.get("id")): str(item.get("text") or "")
+        for item in selected_evidence
+        if item.get("id") and item.get("text")
+    }
+    if not evidence_text_by_id:
+        return
+    roles = [*cv.experience_roles, *cv.earlier_career_roles]
+    for role in roles:
+        for index, bullet in enumerate(role.bullets):
+            cited_ids = role.bullet_evidence_ids[index] if index < len(role.bullet_evidence_ids) else []
+            source_texts = [evidence_text_by_id[eid] for eid in cited_ids if eid in evidence_text_by_id]
+            if not source_texts:
+                continue
+            source_metrics = _extract_metric_tokens(" ".join(source_texts))
+            bullet_metrics = _extract_metric_tokens(bullet)
+            ungrounded = sorted(bullet_metrics - source_metrics)
+            if ungrounded:
+                raise ValueError(
+                    f"Role '{role.title}' bullet {index + 1} introduces ungrounded numeric metrics: "
+                    f"{', '.join(ungrounded)}."
+                )
+
+
+def validate_non_role_provenance(
+    cv: StructuredCVDocument,
+    long_draft: dict[str, Any] | None,
+) -> None:
+    """Verify selected projects and patents match selected_non_role_entities when long_draft is present."""
+    if not isinstance(long_draft, dict) or "selected_non_role_entities" not in long_draft:
+        return
+    entities = [item for item in long_draft.get("selected_non_role_entities", []) if isinstance(item, dict)]
+    allowed_projects = {
+        str(item.get("role_or_project") or "").strip().lower()
+        for item in entities
+        if item.get("source_type") == "project"
+    }
+    allowed_patents = {
+        str(item.get("role_or_project") or "").strip().lower()
+        for item in entities
+        if item.get("source_type") == "patent"
+    }
+    for proj in cv.selected_projects:
+        if proj.title.strip().lower() not in allowed_projects:
+            raise ValueError(f"Project '{proj.title}' is not present in selected wiki evidence.")
+    for pat in cv.patents_and_publications:
+        if pat.title.strip().lower() not in allowed_patents:
+            raise ValueError(f"Patent/publication '{pat.title}' is not present in selected wiki evidence.")
+
+
 def validate_compression_manifest(before: StructuredCVDocument, after: StructuredCVDocument) -> None:
     """Require the compression report to account for every input and output role bullet."""
     input_entries = _collect_bullet_entries(before)

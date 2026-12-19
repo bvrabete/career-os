@@ -3,7 +3,13 @@
 import logging
 from typing import Any
 
-from generation.claim_validation import canonicalize_role_metadata, validate_cv_bullet_evidence, validate_selected_evidence_catalog
+from generation.claim_validation import (
+    canonicalize_role_metadata,
+    validate_bullet_factual_entailment,
+    validate_cv_bullet_evidence,
+    validate_non_role_provenance,
+    validate_selected_evidence_catalog,
+)
 from generation.evidence_mapping import build_role_catalog
 from generation.state import CVPipelineState
 from schemas.cv_models import StructuredCVDocument
@@ -22,6 +28,8 @@ def node_evidence_validator(state: CVPipelineState) -> dict[str, Any]:
         raise ValueError("Structured CV is missing before evidence validation.")
     cv_doc = StructuredCVDocument.model_validate(raw_cv)
     validate_cv_bullet_evidence(cv_doc, selected_ids)
+    validate_bullet_factual_entailment(cv_doc, selected)
+    validate_non_role_provenance(cv_doc, state.get("long_draft"))
     entries = state.get("selected_entries") or []
     role_catalog = build_role_catalog(entries)
     canonical = canonicalize_role_metadata(cv_doc, selected, role_catalog)
@@ -30,7 +38,7 @@ def node_evidence_validator(state: CVPipelineState) -> dict[str, Any]:
     roles = [*cv_doc.experience_roles, *cv_doc.earlier_career_roles]
     validation = {
         "status": "role_bullet_provenance_passed",
-        "scope": "experience and earlier-career achievement bullets only",
+        "scope": "experience and earlier-career bullet IDs, numeric entailment, and selected non-role projects/patents",
         "selected_evidence_count": len(selected_ids),
         "role_bullet_count": sum(len(role.bullets) for role in roles),
         "checked_reference_count": sum(len(group) for role in roles for group in role.bullet_evidence_ids),
