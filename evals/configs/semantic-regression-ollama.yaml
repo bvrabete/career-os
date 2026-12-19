@@ -1,0 +1,14 @@
+# Versioned settings for local Ollama generation + Gemini judge semantic evaluation.
+# Generation configuration is a separate AppConfig in semantic-generation-ollama.yaml.
+version: 1
+generation_config: "evals/configs/semantic-generation-ollama.yaml"
+judge:
+  provider: "gemini"
+  model: "gemini-4-neon"
+  reasoning_level: "medium"
+  temperature: 0
+scenarios:
+  - "platform-reliability-clean"
+  - "platform-reliability-adversarial-jd"
+repetitions: 1
+report_path: "evals/results/semantic-regression/ollama-latest.json"
