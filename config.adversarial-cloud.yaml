@@ -1,8 +1,8 @@
 # Model Selection Definitions
 MODELS:
   ollama: "qwen2.5:7b"                 # Optional local fallback
-  openai: "gpt-4.1"                    # High-reasoning OpenAI model (adversarial critic & drafting fallback)
-  openai_mini: "gpt-4.1-mini"          # Fast OpenAI structured reasoning model
+  openai: "gpt-6.1-terra"                    # High-reasoning OpenAI model (adversarial critic & drafting fallback)
+  openai_mini: "gpt-6-luna"          # Fast OpenAI structured reasoning model
   gemini: "gemini-2.5-flash"           # Fast, large-context Gemini API model
   gemini_pro: "gemini-2.5-pro"         # 1M-context executive drafting & deep synthesis model
   gemini_lite: "gemini-2.5-flash-lite" # Ultra-low latency document classification model
@@ -21,11 +21,13 @@ STEPS:
 
   REFINEMENT:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Tight, punchy budget compression & narrative verification
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Tight, punchy budget compression & narrative verification
 
   COMPRESSION:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Crisp page-budget compression when Refiner Guard triggers
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Crisp page-budget compression when Refiner Guard triggers
 
   MERGE:
     TYPE: "gemini"
@@ -33,24 +35,29 @@ STEPS:
 
   GAP_ANALYSIS:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Independent structural gap analysis
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Independent structural gap analysis
 
   # CV Generator LangGraph Steps
   ANALYSIS:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Sharp 4-axis HR job classification & requirement extraction
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Sharp 4-axis HR job classification & requirement extraction
 
   REQUIREMENT_MAPPING:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Structured JD requirement extraction
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Structured JD requirement extraction
 
   RETRIEVAL:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Fast, high-precision semantic relevance scoring across all wiki roles
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Fast, high-precision semantic relevance scoring across all wiki roles
 
   DRAFTING:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1" # Benchmark-validated fast, grounded, metric-rich executive & IC drafting
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium" # Benchmark-validated fast, grounded, metric-rich executive & IC drafting
 
   AUDIT:
     TYPE: "gemini"
@@ -67,7 +74,8 @@ STEPS:
 
   INGESTION_GENERATE:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Strict schema-compliant YAML/Markdown generation
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Strict schema-compliant YAML/Markdown generation
 
   INGESTION_MERGE:
     TYPE: "gemini"

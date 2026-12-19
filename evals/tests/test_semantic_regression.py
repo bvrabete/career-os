@@ -39,7 +39,7 @@ def test_semantic_run_configuration_is_pinned_and_separate() -> None:
 
     generation_config = AppConfig.model_validate(yaml.safe_load(GENERATION_CONFIG.read_text(encoding="utf-8")))
     assert generation_config.STEPS["DRAFTING"].TYPE == "openai"
-    assert generation_config.STEPS["DRAFTING"].MODEL_NAME == "gpt-4.1"
+    assert generation_config.STEPS["DRAFTING"].MODEL_NAME == "gpt-6.1-terra"
     assert all(step.FALLBACK is None for step in generation_config.STEPS.values())
     assert set(run_config.scenarios) == {
         "platform-reliability-clean",

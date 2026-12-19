@@ -44,6 +44,7 @@ class StepModelConfig(BaseModel):
 
     TYPE: ProviderType | None = Field(default=None, validation_alias=AliasChoices("TYPE", "PROVIDER"))
     MODEL_NAME: str | None = None
+    REASONING_EFFORT: Literal["none", "minimal", "low", "medium", "high"] | None = None
     FALLBACK: FallbackModelConfig | None = None
 
     @model_validator(mode="after")

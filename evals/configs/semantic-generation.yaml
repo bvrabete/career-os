@@ -1,30 +1,37 @@
 # Dedicated generation setup for the optional semantic regression suite.
 # Keep model IDs and fallback behavior explicit; do not inherit config.yaml.
 MODELS:
-  openai: "gpt-4.1"
+  openai: "gpt-6.1-terra"
 
 STEPS:
   ANALYSIS:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini"
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low"
   REQUIREMENT_MAPPING:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini"
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low"
   RETRIEVAL:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini"
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low"
   DRAFTING:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1"
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium"
   REFINEMENT:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini"
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low"
   COMPRESSION:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini"
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low"
   AUDIT:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1"
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium"
 
 PATHS:
   WIKI_DIR: "evals/fixtures/fictional_llm_wiki"

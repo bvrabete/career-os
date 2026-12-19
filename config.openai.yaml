@@ -1,7 +1,7 @@
 # Model Selection Definitions
 MODELS:
   ollama: "qwen2.5:7b"      # Default fast local model (100% GPU offload under 6GB VRAM)
-  openai: "gpt-4.1"
+  openai: "gpt-6.1-terra"
 
 # Pipeline Step Configurations (Pure OpenAI-Assisted Setup)
 # Optimized to run exclusively using an OpenAI API Key, leveraging the absolute latest models.
@@ -9,61 +9,75 @@ MODELS:
 STEPS:
   EXTRACTION:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Blazing fast, ultra-cheap schema parsing
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Blazing fast, ultra-cheap schema parsing
 
   REFINEMENT:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Cost-efficient narrative verification
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Cost-efficient narrative verification
 
   COMPRESSION:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Fast page-budget compression when Refiner Guard triggers
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Fast page-budget compression when Refiner Guard triggers
 
   MERGE:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1" # Deep logical reasoning for timeline merging and deduplication
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium" # Deep logical reasoning for timeline merging and deduplication
 
   GAP_ANALYSIS:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Quick structural mismatch analysis
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Quick structural mismatch analysis
 
   # CV Generator LangGraph Steps
   ANALYSIS:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Rapid region and intent analyzer
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Rapid region and intent analyzer
 
   REQUIREMENT_MAPPING:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Structured JD requirement extraction for coverage-aware selection
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Structured JD requirement extraction for coverage-aware selection
 
   RETRIEVAL:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Fast semantic relevance scoring per experience
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Fast semantic relevance scoring per experience
 
   DRAFTING:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1" # High-capacity, structured reasoning resume generator
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium" # High-capacity, structured reasoning resume generator
 
   AUDIT:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1" # Brutally honest reasoning-model critic for ATS audit
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium" # Brutally honest reasoning-model critic for ATS audit
 
   # Ingestion pipeline steps
   INGESTION_CLASSIFY:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Fast document classification
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Fast document classification
 
   INGESTION_EXTRACT:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1-mini" # Rapid extraction of candidate raw data
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Rapid extraction of candidate raw data
 
   INGESTION_GENERATE:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1" # Perfect schema compliance for frontmatter generation
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium" # Perfect schema compliance for frontmatter generation
 
   INGESTION_MERGE:
     TYPE: "openai"
-    MODEL_NAME: "gpt-4.1" # Flawless deduplication of new experiences using logical reasoning
+    MODEL_NAME: "gpt-6.1-terra"
+    REASONING_EFFORT: "medium" # Flawless deduplication of new experiences using logical reasoning
 
 OLLAMA_BASE_URL: "http://localhost:11434"
 OLLAMA_NUM_CTX: 12288

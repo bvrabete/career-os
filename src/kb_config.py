@@ -103,11 +103,24 @@ def get_ollama_base_url() -> str:
     return load_typed_config().OLLAMA_BASE_URL
 
 
-def _build_openai_model(model_name: str, temperature: float, format: str | None) -> Any:
+def _is_openai_reasoning_model(model_name: str) -> bool:
+    """Return True for OpenAI reasoning model families where temperature is disallowed unless reasoning is 'none'."""
+    lowered = model_name.strip().lower()
+    return lowered.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6"))
+
+
+def _build_openai_model(
+    model_name: str,
+    temperature: float,
+    format: str | None,
+    reasoning_effort: str | None = None,
+) -> Any:
     kwargs: dict[str, Any] = {"max_retries": 0}
     if format == "json":
         kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
-    if model_name.startswith("o1") or model_name.startswith("o3"):
+    if reasoning_effort is not None:
+        kwargs["reasoning_effort"] = reasoning_effort
+    if _is_openai_reasoning_model(model_name) and reasoning_effort != "none":
         return ChatOpenAI(model=model_name, **kwargs)
     return ChatOpenAI(model=model_name, temperature=temperature, **kwargs)
 
@@ -165,7 +178,12 @@ def get_model_for_step(step_name: str, temperature: float = 0, format: str | Non
         )
 
     if model_type == "openai":
-        return _build_openai_model(model_name, temperature, format)
+        return _build_openai_model(
+            model_name,
+            temperature,
+            format,
+            reasoning_effort=step_config.REASONING_EFFORT,
+        )
     if model_type == "ollama":
         return _build_ollama_model(model_name, cfg.OLLAMA_BASE_URL, temperature, format, num_ctx=cfg.OLLAMA_NUM_CTX)
     if model_type == "gemini":
