@@ -1,0 +1,40 @@
+# Dedicated local Ollama generation setup for optional semantic regression evaluation.
+# Keep model IDs and fallback behavior explicit; do not inherit config.yaml.
+MODELS:
+  ollama: "qwen2.5:7b"
+
+STEPS:
+  ANALYSIS:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+  REQUIREMENT_MAPPING:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+  RETRIEVAL:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+  DRAFTING:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+  REFINEMENT:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+  COMPRESSION:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+  AUDIT:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+
+PATHS:
+  WIKI_DIR: "evals/fixtures/fictional_llm_wiki"
+  OUTPUT_DIR: "evals/results/semantic-regression"
+
+DEFAULTS:
+  STRATEGY: "emea"
+  TRACK: "Corporate"
+  GENERATE_PDF: false
+  GENERATE_DOCX: false
+
+GENERATION:
+  ENABLE_COVERAGE_SELECTION: true
