@@ -57,12 +57,24 @@ def optimize_evidence_selection(
 
         # Accept best_item
         best_item.selection_status = "selected"
+        best_item.priority_score = round(best_utility, 4)
         best_item.selection_reason = f"Selected for marginal coverage utility {best_utility:.3f}"
         selected.append(best_item)
         remaining_candidates.pop(best_idx)
 
         current_words += best_item.estimated_words
         _update_coverage_state(best_item, requirement_coverage_counts, group_counts)
+
+    essential_sole_reqs = {
+        req.id
+        for req in requirements
+        if req.priority == "essential" and requirement_coverage_counts.get(req.id, 0) == 1
+    }
+    sole_support_ids: list[str] = []
+    for item in selected:
+        if any(s.requirement_id in essential_sole_reqs for s in item.supports):
+            item.is_sole_requirement_support = True
+            sole_support_ids.append(item.id)
 
     # Process remaining unselected candidates
     for item in remaining_candidates:
@@ -85,6 +97,7 @@ def optimize_evidence_selection(
         selected_evidence=selected,
         uncovered_requirements=uncovered,
         excluded_evidence=excluded,
+        sole_support_evidence_ids=sole_support_ids,
         coverage_summary=coverage_summary,
         selection_config=config,
     )
