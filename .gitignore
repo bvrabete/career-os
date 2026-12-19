@@ -41,8 +41,6 @@ config_.yaml
 
 # Generated files
 ai-generated-cvs/*
-plans/*
-conductor/
 
 # Test sandbox wiki 
 test-sandbox-wiki/
@@ -54,6 +52,7 @@ output
 
 # AI agent discussion folder
 conductor/*
+!conductor/.gitkeep
 
 # Optional model-backed evaluation reports
 evals/results/semantic-regression/
