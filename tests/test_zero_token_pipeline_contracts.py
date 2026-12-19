@@ -14,7 +14,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 
 import generation.formatting as formatting
-from generation.evidence_mapping import parse_experience_entry_to_dict
+from generation.evidence_mapping import compute_requirement_supports, parse_experience_entry_to_dict
 from generation.formatting import invoke_structured_llm
 from generation.grouping import _is_old_role
 from generation.nodes import node_analyzer, node_auditor, node_drafter
@@ -206,7 +206,14 @@ class TestZeroTokenPipelineContracts:
             "selected_entries": [wrapped_entry],
             "strategy_metadata": RegionalStrategy(max_pages=1),
         }
-        mapped = node_requirement_mapper(state)
+        with (
+            patch("generation.selection_nodes.get_model_for_step", return_value=object()),
+            patch(
+                "generation.selection_nodes.map_roles_to_requirements",
+                side_effect=lambda _llm, reqs, cands, _cat: compute_requirement_supports(reqs, cands),
+            ),
+        ):
+            mapped = node_requirement_mapper(state)
         assert len(mapped["candidate_evidence"]) == 2
 
         state["requirements"] = mapped["requirements"]
