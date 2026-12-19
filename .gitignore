@@ -60,3 +60,6 @@ evals/results/semantic-regression/
 
 # Codebase memory database
 .codebase-memory
+
+# Sonarlint settings
+.sonarlint/connectedMode.json
