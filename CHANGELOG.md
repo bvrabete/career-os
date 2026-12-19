@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Surface analyzer, structured model, requirement mapping, drafting, and retrieval compression failures instead of substituting guessed outputs or another drafting model. Reject malformed selector inputs.
 - Restored CV role titles and employment metadata from the canonical experience records identified by selected evidence IDs, and added one corrective drafting attempt when generated role/evidence provenance fails validation.
 - Routed OpenAI structured outputs through JSON mode to avoid the non-strict function-tool auto-parsing failure observed in semantic evaluation traces; typed requirement outputs now reject unknown fields.
 

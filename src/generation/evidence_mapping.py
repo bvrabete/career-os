@@ -1,6 +1,5 @@
 """Candidate evidence normalization and requirement support mapping for CV generation."""
 
-import logging
 from hashlib import sha256
 import re
 from typing import Any
@@ -140,35 +139,9 @@ def extract_requirements_from_jd(jd: str, target_persona: str = "") -> list[JobR
             )
         if requirements:
             return requirements
-    except (KeyError, FileNotFoundError):
-        raise
+        raise ValueError("Requirement mapping returned no requirements for a nonempty job description")
     except Exception as e:
-        logging.warning(f"Failed to extract requirements via LLM, falling back to heuristic parsing: {e}")
-
-    return _fallback_extract_requirements(jd)
-
-
-def _fallback_extract_requirements(jd: str) -> list[JobRequirement]:
-    """Deterministic fallback heuristic to extract requirements from JD text."""
-    lines = [line.strip("- *• \t") for line in jd.splitlines() if len(line.strip()) > 15]
-    requirements: list[JobRequirement] = []
-
-    for idx, line in enumerate(lines[:12], start=1):
-        words = re.findall(r"\b[A-Za-z0-9+#.-]{3,}\b", line)
-        priority = "essential" if idx <= 4 else ("important" if idx <= 8 else "supporting")
-        weight = 1.5 if priority == "essential" else (1.0 if priority == "important" else 0.7)
-        requirements.append(
-            JobRequirement(
-                id=f"req-{idx}",
-                text=line[:150],
-                category="core_technical",
-                priority=priority,  # type: ignore[arg-type]
-                weight=weight,
-                keywords=words[:6],
-                source_text=line[:100],
-            )
-        )
-    return requirements
+        raise RuntimeError("Requirement mapping failed") from e
 
 
 def extract_candidate_evidence_items(
