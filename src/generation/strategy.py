@@ -87,9 +87,14 @@ def _parse_yaml_frontmatter(content: str) -> dict[str, Any]:
     if not fm_match:
         return {}
     try:
-        return yaml.safe_load(fm_match.group(1)) or {}
-    except Exception:
+        parsed = yaml.safe_load(fm_match.group(1))
+    except yaml.YAMLError as exc:
+        raise ValueError("Invalid strategy YAML frontmatter.") from exc
+    if parsed is None:
         return {}
+    if not isinstance(parsed, dict):
+        raise ValueError("Strategy YAML frontmatter must be a mapping.")
+    return parsed
 
 
 def discover_available_strategies(wiki_dir: Path) -> tuple[list[str], list[str]]:
@@ -98,44 +103,32 @@ def discover_available_strategies(wiki_dir: Path) -> tuple[list[str], list[str]]
     available_locations: list[str] = []
     available_tracks: list[str] = []
 
-    try:
-        dir_exists = strategies_dir.exists()
-        if isinstance(dir_exists, bool) and not dir_exists:
-            return available_locations, available_tracks
-    except Exception:
+    dir_exists = strategies_dir.exists()
+    if isinstance(dir_exists, bool) and not dir_exists:
         return available_locations, available_tracks
 
     loc_dir = strategies_dir / "locations"
-    try:
-        if isinstance(loc_dir.is_dir(), bool) and loc_dir.is_dir():
-            available_locations = [
-                f.stem.replace("strategy-", "")
-                for f in loc_dir.glob("*.md")
-                if not getattr(f, "name", "").startswith(".")
-            ]
-    except Exception:
-        pass
+    if isinstance(loc_dir.is_dir(), bool) and loc_dir.is_dir():
+        available_locations = [
+            f.stem.replace("strategy-", "")
+            for f in loc_dir.glob("*.md")
+            if not getattr(f, "name", "").startswith(".")
+        ]
 
     if not available_locations:
-        try:
-            available_locations = [
-                f.stem.replace("strategy-", "")
-                for f in strategies_dir.glob("strategy-*.md")
-                if not getattr(f, "name", "").startswith(".")
-            ]
-        except Exception:
-            pass
+        available_locations = [
+            f.stem.replace("strategy-", "")
+            for f in strategies_dir.glob("strategy-*.md")
+            if not getattr(f, "name", "").startswith(".")
+        ]
 
     track_dir = strategies_dir / "tracks"
-    try:
-        if isinstance(track_dir.is_dir(), bool) and track_dir.is_dir():
-            available_tracks = [
-                f.stem.replace("track-", "")
-                for f in track_dir.glob("*.md")
-                if not getattr(f, "name", "").startswith(".")
-            ]
-    except Exception:
-        pass
+    if isinstance(track_dir.is_dir(), bool) and track_dir.is_dir():
+        available_tracks = [
+            f.stem.replace("track-", "")
+            for f in track_dir.glob("*.md")
+            if not getattr(f, "name", "").startswith(".")
+        ]
 
     clean_locations = sorted(list(set(str(x) for x in available_locations if x)))
     clean_tracks = sorted(list(set(str(x) for x in available_tracks if x)))
@@ -151,12 +144,9 @@ def _find_location_strategy_file(wiki_dir: Path, name: str) -> Path | None:
         wiki_dir / "wiki" / "strategies" / f"{name}.md",
     ]
     for c in candidates:
-        try:
-            res = c.exists()
-            if isinstance(res, bool) and res:
-                return c
-        except Exception:
-            continue
+        res = c.exists()
+        if isinstance(res, bool) and res:
+            return c
     return None
 
 
@@ -215,12 +205,9 @@ def _find_track_strategy_file(wiki_dir: Path, name: str) -> Path | None:
         wiki_dir / "wiki" / "strategies" / f"{name}.md",
     ]
     for c in candidates:
-        try:
-            res = c.exists()
-            if isinstance(res, bool) and res:
-                return c
-        except Exception:
-            continue
+        res = c.exists()
+        if isinstance(res, bool) and res:
+            return c
     return None
 
 
@@ -254,16 +241,13 @@ def _load_strategy_frontmatters(wiki_dir: Path | None, subdir: str) -> dict[str,
     if wiki_dir is None:
         return result
     folder = wiki_dir / "wiki" / "strategies" / subdir
-    try:
-        if not (isinstance(folder.is_dir(), bool) and folder.is_dir()):
-            return result
-        for f in folder.glob("*.md"):
-            if f.name.startswith("."):
-                continue
-            slug = f.stem.replace("strategy-", "").replace("track-", "").lower()
-            result[slug] = _parse_yaml_frontmatter(f.read_text(encoding="utf-8"))
-    except Exception:
-        pass
+    if not (isinstance(folder.is_dir(), bool) and folder.is_dir()):
+        return result
+    for f in folder.glob("*.md"):
+        if f.name.startswith("."):
+            continue
+        slug = f.stem.replace("strategy-", "").replace("track-", "").lower()
+        result[slug] = _parse_yaml_frontmatter(f.read_text(encoding="utf-8"))
     return result
 
 

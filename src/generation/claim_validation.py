@@ -130,7 +130,9 @@ def _role_bullet_evidence(cv: StructuredCVDocument) -> dict[str, set[str]]:
     for role in roles:
         for index, bullet in enumerate(role.bullets):
             evidence_ids = role.bullet_evidence_ids[index] if index < len(role.bullet_evidence_ids) else []
-            refs.setdefault(bullet, set()).update(evidence_ids)
+            if bullet in refs:
+                raise ValueError("Compression manifest contains ambiguous duplicate role claims.")
+            refs[bullet] = set(evidence_ids)
     return refs
 
 

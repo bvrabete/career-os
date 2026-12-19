@@ -7,7 +7,7 @@ from typing import Any
 from generation.claim_validation import canonicalize_role_metadata, validate_cv_bullet_evidence
 from generation.cv_renderer import parse_and_render_structured_cv, render_ats_markdown
 from generation.evidence_mapping import build_role_catalog
-from generation.formatting import invoke_drafter_llm_with_fallback, llm_text, strip_wikilinks
+from generation.formatting import invoke_drafter_llm_with_fallback, llm_text
 from generation.helpers import format_experience_headers, load_prompt
 from generation.node_helpers import resolve_max_pages
 from generation.state import CVPipelineState
@@ -59,7 +59,7 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     role_catalog = build_role_catalog(entries)
     prompt = _build_drafter_prompt(state, entries, selected_evidence)
     response = invoke_drafter_llm_with_fallback(llm, load_prompt("drafter_system.txt"), prompt)
-    raw_content = strip_wikilinks(llm_text(response.content))
+    raw_content = llm_text(response.content)
     region = str(state.get("target_region") or "emea")
     max_pages = resolve_max_pages(state)
     strategy_meta = state.get("strategy_metadata")

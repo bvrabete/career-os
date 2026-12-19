@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Preserve nested evidence ID arrays when cleaning wiki links from structured draft output.
+- Propagate strategy discovery and lookup errors and reject invalid experience dates rather than treating them as current dates.
+- Reject ambiguous duplicate compression claims, invalid structured summaries, malformed wiki or strategy YAML frontmatter, and read failures for existing education, language, voice, company, person, or linked sources.
 - Propagate skill-bridging failures and disable automatic CV graph, drafter correction, and model-provider retries to make failures visible without extra model calls.
 - Preserve source role identity in long drafts, reject altered role metadata at the final gate, and count exact positive keyword mentions as supporting relevance while filtering nearby negations.
 - Stop on failed experience scoring, missing explicit configuration, or unreadable retrieved sources and selected strategies instead of silently substituting empty results.

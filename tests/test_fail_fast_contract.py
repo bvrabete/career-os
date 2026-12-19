@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from generation.formatting import invoke_drafter_llm_with_fallback, invoke_structured_llm
+from generation.formatting import _extract_compressed_summary, invoke_drafter_llm_with_fallback, invoke_structured_llm
 from generation.selection_nodes import _build_tailored_long_draft, node_evidence_selector
 from generation.retrieval import (
     generate_skill_bridging_map,
@@ -17,8 +17,15 @@ from generation.retrieval import (
     retrieve_and_score_case_studies,
     retrieve_few_shots,
     get_subject_info,
+    _parse_yaml_frontmatter_from_text,
+    retrieve_and_deduplicate_education,
+    retrieve_languages,
+    retrieve_voice_guide,
+    retrieve_company_entity,
+    _read_linked_markdown_bodies,
 )
-from generation.pruning import _score_single_experience
+from generation.pruning import _score_single_experience, calculate_experience_weight
+from generation.grouping import _extract_end_date_normalized, _extract_start_date_normalized
 from generation.state import EvidenceItem
 from generation.state import JobRequirement
 from generation.evidence_mapping import compute_requirement_supports
@@ -36,6 +43,29 @@ from generation.evidence_nodes import node_evidence_validator
 
 class ResponseSchema(BaseModel):
     value: str
+
+
+def test_invalid_structured_compression_summary_is_rejected() -> None:
+    with pytest.raises(ValueError):
+        _extract_compressed_summary('{"summary": 42}')
+
+
+def test_invalid_yaml_frontmatter_is_not_treated_as_missing() -> None:
+    with pytest.raises(ValueError, match="frontmatter"):
+        _parse_yaml_frontmatter_from_text("---\ntitle: [unterminated\n---\nbody")
+
+
+def test_invalid_strategy_frontmatter_is_not_treated_as_empty() -> None:
+    with pytest.raises(ValueError, match="frontmatter"):
+        strategy_module._parse_yaml_frontmatter("---\ntitle: [unterminated\n---\nbody")
+
+
+def test_invalid_strategy_file_is_not_discarded(tmp_path: Path) -> None:
+    folder = tmp_path / "wiki" / "strategies" / "tracks"
+    folder.mkdir(parents=True)
+    (folder / "track.md").write_text("---\ntitle: [unterminated\n---\nbody", encoding="utf-8")
+    with pytest.raises(ValueError, match="frontmatter"):
+        strategy_module._load_strategy_frontmatters(tmp_path, "tracks")
 
 
 def test_structured_failure_does_not_invoke_unstructured_model() -> None:
@@ -152,6 +182,23 @@ def test_experience_scoring_surfaces_provider_failure(tmp_path: Path) -> None:
     assert str(exc.value.__cause__) == "provider unavailable"
 
 
+@pytest.mark.parametrize("field", ["start", "end"])
+def test_invalid_experience_date_is_not_treated_as_today(field: str) -> None:
+    dates = {"start": "2020-01-01", "end": "2022-01-01"}
+    dates[field] = "2020-99-99"
+    with pytest.raises(ValueError):
+        calculate_experience_weight(90, {"dates": dates})
+
+
+@pytest.mark.parametrize("field,normalizer", [
+    ("start", _extract_start_date_normalized),
+    ("end", _extract_end_date_normalized),
+])
+def test_malformed_explicit_experience_date_is_not_replaced(field: str, normalizer: Any) -> None:
+    with pytest.raises(ValueError, match="date"):
+        normalizer({"dates": {field: "not-a-date"}})
+
+
 def test_project_retrieval_does_not_hide_unreadable_source(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -204,6 +251,51 @@ def test_unreadable_profile_is_not_treated_as_missing(
         get_subject_info(tmp_path)
 
 
+@pytest.mark.parametrize("kind", ["education", "language", "voice", "company"])
+def test_unreadable_optional_source_is_not_silently_discarded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    locations = {
+        "education": "wiki/education/course.md",
+        "language": "wiki/languages/language.md",
+        "voice": "wiki/voice/my-voice.md",
+        "company": "wiki/entities/company.md",
+    }
+    source = tmp_path / locations[kind]
+    source.parent.mkdir(parents=True)
+    source.write_text("content", encoding="utf-8")
+    monkeypatch.setattr(Path, "read_text", MagicMock(side_effect=PermissionError("unreadable")))
+    with pytest.raises(PermissionError, match="unreadable"):
+        if kind == "education":
+            retrieve_and_deduplicate_education(tmp_path)
+        elif kind == "language":
+            retrieve_languages(tmp_path)
+        elif kind == "voice":
+            retrieve_voice_guide(tmp_path)
+        else:
+            retrieve_company_entity(tmp_path, "company")
+
+
+def test_unreadable_person_entity_is_not_silently_discarded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    directory = tmp_path / "wiki" / "entities"
+    directory.mkdir(parents=True)
+    (directory / "person.md").write_text("content", encoding="utf-8")
+    monkeypatch.setattr(Path, "read_text", MagicMock(side_effect=PermissionError("unreadable")))
+    with pytest.raises(PermissionError, match="unreadable"):
+        get_subject_info(tmp_path)
+
+
+def test_unreadable_linked_source_is_not_silently_discarded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "linked.md").write_text("content", encoding="utf-8")
+    monkeypatch.setattr(Path, "read_text", MagicMock(side_effect=PermissionError("unreadable")))
+    with pytest.raises(PermissionError, match="unreadable"):
+        _read_linked_markdown_bodies(tmp_path, ["linked"])
+
+
 @pytest.mark.parametrize("kind", ["location", "track"])
 def test_unreadable_selected_strategy_stops_generation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
@@ -218,6 +310,26 @@ def test_unreadable_selected_strategy_stops_generation(
             strategy_module.resolve_regional_strategy(tmp_path, "region")
         else:
             strategy_module.resolve_track_strategy(tmp_path, "track")
+
+
+def test_strategy_discovery_propagates_filesystem_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(Path, "exists", MagicMock(side_effect=PermissionError("unreadable")))
+    with pytest.raises(PermissionError, match="unreadable"):
+        strategy_module.discover_available_strategies(tmp_path)
+
+
+@pytest.mark.parametrize("finder", [
+    strategy_module._find_location_strategy_file,
+    strategy_module._find_track_strategy_file,
+])
+def test_strategy_lookup_propagates_filesystem_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, finder: Any
+) -> None:
+    monkeypatch.setattr(Path, "exists", MagicMock(side_effect=PermissionError("unreadable")))
+    with pytest.raises(PermissionError, match="unreadable"):
+        finder(tmp_path, "region")
 
 
 def test_final_gate_rejects_role_metadata_changed_after_drafting() -> None:

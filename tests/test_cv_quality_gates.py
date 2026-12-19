@@ -197,6 +197,24 @@ def test_role_metadata_rejects_mixed_source_roles() -> None:
         canonicalize_role_metadata(cv, selected_evidence, {})
 
 
+def test_compression_rejects_ambiguous_duplicate_claims() -> None:
+    """Identical claims from distinct sources must not have their evidence silently merged."""
+    roles = [
+        CVRoleEntry(title="Engineer", organization=org, bullets=["Improved reliability."],
+                    bullet_evidence_ids=[[evidence]])
+        for org, evidence in [("First", "ev_a"), ("Second", "ev_b")]
+    ]
+    before = StructuredCVDocument(experience_roles=roles)
+    after = StructuredCVDocument(experience_roles=roles, compression_manifest=[
+        {"action": "retained", "original_claims": ["Improved reliability."],
+         "resulting_claim": "Improved reliability.", "evidence_ids": ["ev_a", "ev_b"]},
+        {"action": "retained", "original_claims": ["Improved reliability."],
+         "resulting_claim": "Improved reliability.", "evidence_ids": ["ev_a", "ev_b"]},
+    ])
+    with pytest.raises(ValueError, match="ambiguous duplicate"):
+        validate_compression_manifest(before, after)
+
+
 def test_compression_manifest_accounts_for_removed_claims() -> None:
     """Compression omissions remain reviewable and require an explicit reason."""
     before = StructuredCVDocument(
