@@ -173,10 +173,12 @@ def _compress_role_list(
     for role in roles:
         new_bullets: list[str] = []
         new_ids: list[list[str]] = []
+        remaining_count = len(role.bullets)
         for idx, bullet in enumerate(role.bullets):
             ev_ids = role.bullet_evidence_ids[idx] if idx < len(role.bullet_evidence_ids) else []
             primary_id = ev_ids[0] if ev_ids else ""
-            if primary_id and primary_id in omitted_by_id:
+            if primary_id and primary_id in omitted_by_id and remaining_count > 1:
+                remaining_count -= 1
                 manifest.append(
                     CompressionDecision(
                         action="omitted",

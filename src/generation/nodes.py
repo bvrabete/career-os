@@ -380,6 +380,16 @@ def node_auditor(state: CVPipelineState) -> dict[str, Any]:
     all_skills = state.get("all_candidate_skills", [])
     if all_skills:
         skills.append("All Verified Wiki Skills: " + ", ".join(all_skills))
+    manifest = state.get("selection_manifest") or {}
+    selected_evidence = [
+        item for item in manifest.get("selected_evidence", []) if isinstance(item, dict)
+    ]
+    if selected_evidence:
+        evidence_lines = [
+            f"- [{item.get('id', '')}] ({item.get('role_or_project', '')}) {item.get('text', '')}"
+            for item in selected_evidence
+        ]
+        skills.append("\nVerified Selected Career Evidence (source-backed claims):\n" + "\n".join(evidence_lines))
     skills_text = "\n".join(skills)
     skill_bridge = state.get("skill_bridging_map", {})
     skill_bridge_str = json.dumps(skill_bridge, indent=2) if skill_bridge else "None"
