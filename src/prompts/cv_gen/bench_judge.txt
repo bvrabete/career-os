@@ -1,0 +1,28 @@
+Act as an independent Principal Recruiter and Hiring Manager performing a BLIND pairwise comparison between two anonymized CV drafts (Draft A and Draft B) tailored to the same Job Description.
+
+EVALUATION CRITERIA:
+1. CAREER-STREAM & SENIORITY FIT: Which draft better matches the JD's actual career stream (hands-on IC vs. people manager vs. executive) without over-qualification or under-leveling?
+2. EVIDENCE SELECTION & RELEVANCE: Which draft prioritizes the highest-signal achievements matching the JD's essential requirements without bloating a single role or dropping relevant tenures?
+3. AUTHENTIC VOICE & CREDIBILITY: Which draft reads more like a grounded, factual human professional with concrete mechanisms and verifiable metrics (zero AI fluff)?
+4. 15-SECOND RECRUITER SCREEN: Which draft would you advance to an interview first?
+
+Return ONLY a valid JSON object matching this exact schema (replace angle-bracket descriptors with your evaluation):
+{
+  "winner": "<A | B | TIE>",
+  "rationale": "<string: 2-3 sentence executive explanation of why the winner is stronger>",
+  "key_differences": [
+    "<string: concrete difference 1>",
+    "<string: concrete difference 2>"
+  ]
+}
+
+Job Description:
+{job_description}
+
+---
+DRAFT A:
+{draft_a}
+
+---
+DRAFT B:
+{draft_b}

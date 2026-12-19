@@ -5,15 +5,18 @@
         "Affinda",
         "Agentic",
         "Calibri",
+        "cefr",
         "codacy",
         "DACH",
         "dotenv",
         "emea",
+        "evals",
         "genai",
         "mypy",
         "ollama",
         "oxml",
         "pycache",
+        "Pydantic",
         "pytest",
         "Pythoneer",
         "qube",
@@ -42,5 +45,10 @@
           "uv run mypy*",                                                                                                                                                     
           "uv run ruff*"                                                                                                                                                      
         ]                                                                                                                                                                     
-      }           
+    },
+    "gitlab.duoAgentPlatform.enabled": false,
+    "gitlab.duoCodeSuggestions.enabled": false,
+    "gitlab.duoChat.enabled": false,
+    "gitlab.real-timeSecurityScan.scanFileOnSave": false,
+    "search.useIgnoreFiles": false
 }
