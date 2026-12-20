@@ -7,6 +7,7 @@ is_fallback: false
 focus: [Directness, Competencies, ATS-Safety]
 pdf_template: "templates/nl_modern.css"
 max_pages: 3
+language_locale: "en-GB"
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
@@ -21,6 +22,7 @@ updated: 2026-11-30
 
 ## Professional Tone: "Directness Above All"
 
+- **Language / Spelling:** UK English (en-GB; e.g., modernised, organisation, optimise).
 - **Style**: Straightforward, factual, and achievement-focused.
 - **Avoid**: Vague adjectives and flowery descriptions.
 

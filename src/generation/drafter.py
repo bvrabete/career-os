@@ -38,6 +38,7 @@ def _validate_and_render_draft(
     cutoff_years: int,
     selected_evidence: list[dict[str, Any]],
     role_catalog: dict[str, dict[str, str]],
+    section_order: list[str] | None = None,
 ) -> tuple[StructuredCVDocument, str]:
     """Validate draft provenance, restore source role metadata, and render the canonical CV."""
     structured_dict, _ = parse_and_render_structured_cv(
@@ -56,6 +57,7 @@ def _validate_and_render_draft(
         strategy_region=region,
         earlier_career_mode=earlier_career_mode,
         cutoff_years=cutoff_years,
+        section_order=section_order,
     )
     return cv_doc, clean_draft
 
@@ -142,6 +144,7 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     policy = getattr(strategy_meta, "earlier_career_policy", None)
     earlier_mode = str(getattr(policy, "render_mode", "compact_bullets") or "compact_bullets")
     cutoff_years = int(getattr(policy, "cutoff_years_since_end", 15) or 15)
+    section_order = getattr(strategy_meta, "section_order", None)
 
     long_draft = state.get("long_draft")
     if isinstance(long_draft, dict) and long_draft.get("synthesized_roles"):
@@ -175,6 +178,7 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
             strategy_region=region,
             earlier_career_mode=earlier_mode,
             cutoff_years=cutoff_years,
+            section_order=section_order,
         )
         return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
 
@@ -182,7 +186,14 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     response = invoke_drafter_llm_with_fallback(llm, load_prompt("drafter_system.txt"), prompt)
     raw_content = llm_text(response.content)
     cv_doc, clean_draft = _validate_and_render_draft(
-        raw_content, region, max_pages, earlier_mode, cutoff_years, selected_evidence, role_catalog
+        raw_content,
+        region,
+        max_pages,
+        earlier_mode,
+        cutoff_years,
+        selected_evidence,
+        role_catalog,
+        section_order=section_order,
     )
     return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
 

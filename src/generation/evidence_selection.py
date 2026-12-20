@@ -31,6 +31,8 @@ def optimize_evidence_selection(
     remaining_candidates, excluded = _partition_supported_candidates(candidates)
     requirement_coverage_counts: dict[str, int] = {req.id: 0 for req in requirements}
     group_counts: dict[str, int] = {}
+    role_counts: dict[str, int] = {}
+    primary_role = config.primary_role_key or _infer_primary_role_key(remaining_candidates)
     current_words = 0
 
     while remaining_candidates and current_words < config.content_budget_words:
@@ -39,6 +41,8 @@ def optimize_evidence_selection(
             requirements,
             requirement_coverage_counts,
             group_counts,
+            role_counts,
+            primary_role,
             config,
         )
 
@@ -63,7 +67,7 @@ def optimize_evidence_selection(
         remaining_candidates.pop(best_idx)
 
         current_words += best_item.estimated_words
-        _update_coverage_state(best_item, requirement_coverage_counts, group_counts)
+        _update_coverage_state(best_item, requirement_coverage_counts, group_counts, role_counts)
 
     essential_sole_reqs = {
         req.id
@@ -119,19 +123,53 @@ def _partition_supported_candidates(
     return supported, excluded
 
 
+def _role_key(item: EvidenceItem) -> str:
+    """Return canonical role key for experience items, or empty string for non-role assets."""
+    if item.source_type != "experience":
+        return ""
+    return item.source_ref.partition("#")[0]
+
+
+def _infer_primary_role_key(candidates: list[EvidenceItem]) -> str:
+    """Infer the primary role key from the first experience candidate when not configured."""
+    for item in candidates:
+        key = _role_key(item)
+        if key:
+            return key
+    return ""
+
+
+def _is_role_capped(
+    item: EvidenceItem,
+    role_counts: dict[str, int],
+    primary_role: str,
+    config: SelectionConfig,
+) -> bool:
+    """Return True when an experience item's role has already reached its per-role bullet cap."""
+    key = _role_key(item)
+    if not key:
+        return False
+    cap = config.max_bullets_primary_role if key == primary_role else config.max_bullets_secondary_role
+    return cap is not None and role_counts.get(key, 0) >= cap
+
+
 def _find_best_candidate(
     candidates: list[EvidenceItem],
     requirements: list[JobRequirement],
     requirement_coverage_counts: dict[str, int],
     group_counts: dict[str, int],
+    role_counts: dict[str, int],
+    primary_role: str,
     config: SelectionConfig,
 ) -> tuple[EvidenceItem | None, float, int]:
-    """Identify candidate offering highest marginal utility density."""
+    """Identify candidate offering highest marginal utility density within per-role caps."""
     best_item: EvidenceItem | None = None
     best_utility = -1.0
     best_idx = -1
 
     for idx, item in enumerate(candidates):
+        if _is_role_capped(item, role_counts, primary_role, config):
+            continue
         utility = calculate_marginal_utility(
             item,
             requirements,
@@ -194,14 +232,19 @@ def _update_coverage_state(
     item: EvidenceItem,
     requirement_coverage_counts: dict[str, int],
     group_counts: dict[str, int],
+    role_counts: dict[str, int],
 ) -> None:
-    """Update requirement coverage counts and group counts after selecting an item."""
+    """Update requirement coverage counts, group counts, and per-role counts after selecting an item."""
     for support in item.supports:
         req_id = support.requirement_id
         requirement_coverage_counts[req_id] = requirement_coverage_counts.get(req_id, 0) + 1
 
     if item.redundancy_group:
         group_counts[item.redundancy_group] = group_counts.get(item.redundancy_group, 0) + 1
+
+    key = _role_key(item)
+    if key:
+        role_counts[key] = role_counts.get(key, 0) + 1
 
 
 def _compute_coverage_summary(

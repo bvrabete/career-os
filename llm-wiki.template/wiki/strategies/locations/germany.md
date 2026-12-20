@@ -7,6 +7,7 @@ is_fallback: false
 focus: [Rigor, Precision, Structured Roles, Qualifications]
 pdf_template: "templates/base.css"
 max_pages: 3
+language_locale: "en-GB"
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
@@ -20,6 +21,7 @@ updated: 2026-11-30
 # Germany / DACH Strategy
 
 ## Professional Tone
+- **Language / Spelling:** UK English (en-GB; e.g., modernised, organisation, optimise).
 - **Tone**: Rigorous, precise, structured, and fact-focused.
 - **Directives**: Clearly delineate domain responsibilities, operational scope, and formal qualifications without hyperbole.
 
