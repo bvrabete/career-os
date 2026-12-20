@@ -356,8 +356,13 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     ec_policy = getattr(state.get("strategy_metadata"), "earlier_career_policy", None)
     ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
     ec_cutoff = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
+    section_order = getattr(state.get("strategy_metadata"), "section_order", None)
     rendered_md = render_ats_markdown(
-        cv_doc, strategy_region=region, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff
+        cv_doc,
+        strategy_region=region,
+        earlier_career_mode=ec_mode,
+        cutoff_years=ec_cutoff,
+        section_order=section_order,
     )
     return {
         "structured_cv": cv_doc.model_dump(),

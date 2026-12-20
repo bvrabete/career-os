@@ -129,6 +129,10 @@ def parse_asset_entry_to_dict(entry: str, asset_type: str) -> dict[str, Any]:
     body = re.sub(r"^--- [A-Z ]+ ENTRY:.*?---\n", "", entry, flags=re.DOTALL)
     body = re.sub(r"--- END [A-Z ]+ ENTRY ---\s*$", "", body, flags=re.DOTALL)
     body = re.sub(r"^---\n.*?\n---\s*", "", body, flags=re.DOTALL).strip()
+    sources = _coerce_source_files(fm.get("sources"))
+    if not sources:
+        fallback_ref = fm.get("link") or fm.get("url") or fm.get("repo")
+        sources = _coerce_source_files(fallback_ref)
     return {
         "title": str(fm.get("title") or page_name.removesuffix(".md")),
         "description": body,
@@ -136,7 +140,7 @@ def parse_asset_entry_to_dict(entry: str, asset_type: str) -> dict[str, Any]:
         "abstract": body,
         "text": body,
         "source_ref": f"wiki/{folder}/{page_name}",
-        "sources": _coerce_source_files(fm.get("sources")),
+        "sources": sources,
     }
 
 

@@ -1,5 +1,6 @@
 """LangGraph pipeline nodes for Coverage-Aware Evidence Selection."""
 
+import datetime
 import logging
 from typing import Any
 
@@ -94,6 +95,21 @@ def _normalize_asset(asset: Any, asset_type: str) -> dict[str, Any]:
     return parsed
 
 
+def _is_old_non_anchor_role(
+    dates_display: str,
+    cutoff_years: int,
+    anchor_min_years: int,
+    current_year: int,
+) -> bool:
+    """Return True when a role ended >= cutoff_years ago and is shorter than anchor_min_years."""
+    end_yr, start_yr = _extract_role_year_bounds(dates_display)
+    if end_yr <= 0 or (current_year - end_yr) < cutoff_years:
+        return False
+    if start_yr > 0 and (end_yr - start_yr) >= anchor_min_years:
+        return False
+    return True
+
+
 def _build_tailored_long_draft(
     state: CVPipelineState,
     selected_items: list[EvidenceItem],
@@ -118,18 +134,25 @@ def _build_tailored_long_draft(
         )
 
     role_catalog = build_role_catalog(state.get("selected_entries") or [])
+    ec_policy = getattr(state.get("strategy_metadata"), "earlier_career_policy", None)
+    cutoff_years = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
+    anchor_min_years = int(getattr(ec_policy, "anchor_tenure_min_years", 5) or 5)
+    current_year = datetime.date.today().year
 
-    roles = [
-        SynthesizedRole(
-            role_slug=role_name,
-            title=role_catalog.get(role_name, {}).get("title") or titles[role_name],
-            organization=role_catalog.get(role_name, {}).get("organization", ""),
-            location=role_catalog.get(role_name, {}).get("location", ""),
-            dates_display=role_catalog.get(role_name, {}).get("dates_display", ""),
-            bullets=achs,
+    roles = []
+    for role_name, achs in grouped.items():
+        dates_display = role_catalog.get(role_name, {}).get("dates_display", "")
+        roles.append(
+            SynthesizedRole(
+                role_slug=role_name,
+                title=role_catalog.get(role_name, {}).get("title") or titles[role_name],
+                organization=role_catalog.get(role_name, {}).get("organization", ""),
+                location=role_catalog.get(role_name, {}).get("location", ""),
+                dates_display=dates_display,
+                is_old_role=_is_old_non_anchor_role(dates_display, cutoff_years, anchor_min_years, current_year),
+                bullets=achs,
+            )
         )
-        for role_name, achs in grouped.items()
-    ]
     roles.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
     long_draft = TailoredLongDraft(
         hiring_thesis=str(state.get("target_persona") or ""),
@@ -144,6 +167,94 @@ def _build_tailored_long_draft(
     return long_draft.model_dump()
 
 
+def _resolve_primary_role_key(role_catalog: dict[str, dict[str, str]]) -> str:
+    """Return the wiki/experiences/<slug> key for the most recent role in the catalog."""
+    best_slug = ""
+    best_bounds = (-1, -1)
+    for slug, meta in role_catalog.items():
+        bounds = _extract_role_year_bounds(meta.get("dates_display", ""))
+        if bounds > best_bounds:
+            best_bounds = bounds
+            best_slug = slug
+    return f"wiki/experiences/{best_slug}" if best_slug else ""
+
+
+def _ensure_recent_role_continuity(
+    manifest: Any,
+    cand_models: list[EvidenceItem],
+    role_catalog: dict[str, dict[str, str]],
+    cutoff_years: int = 15,
+) -> None:
+    """Ensure every retrieved recent role retains at least 1 bullet so no artificial timeline gap is created."""
+    selected_role_keys = {
+        item.source_ref.partition("#")[0]
+        for item in manifest.selected_evidence
+        if item.source_type == "experience"
+    }
+    current_year = datetime.date.today().year
+    for slug, meta in role_catalog.items():
+        role_key = f"wiki/experiences/{slug}"
+        if role_key in selected_role_keys:
+            continue
+        end_yr, _ = _extract_role_year_bounds(meta.get("dates_display", ""))
+        if end_yr > 0 and (current_year - end_yr) >= cutoff_years:
+            continue
+        role_cands = [
+            c for c in cand_models if c.source_type == "experience" and c.source_ref.partition("#")[0] == role_key
+        ]
+        if not role_cands:
+            continue
+        best = max(
+            role_cands,
+            key=lambda c: (len(c.supports), c.existing_role_score, c.impact_assessment),
+        )
+        best.selection_status = "selected"
+        best.selection_reason = "Retained for recent timeline continuity"
+        best.exclusion_reason = ""
+        manifest.selected_evidence.append(best)
+        manifest.excluded_evidence = [e for e in manifest.excluded_evidence if e.id != best.id]
+        manifest.estimated_selected_words += best.estimated_words
+        selected_role_keys.add(role_key)
+
+
+_NON_IC_MARKERS: tuple[str, ...] = (
+    "executive capital funding",
+    "capital funding",
+    "c-level",
+    "direct reports",
+    "vendor contractors",
+    "hiring practices",
+)
+_HANDS_ON_IC_MARKERS: tuple[str, ...] = (
+    "built ",
+    "implemented",
+    "developed",
+    "engineered",
+    "dead-letter",
+    "exponential backoff",
+    "secret scanning",
+    "ci/cd",
+    "kafka",
+    "microservice",
+)
+
+
+def _calibrate_candidates_for_career_stream(cand_models: list[EvidenceItem], career_stream: str) -> None:
+    """Calibrate candidate scores so IC roles prioritize hands-on delivery over executive funding/headcount."""
+    if career_stream != "professional_ic":
+        return
+    for item in cand_models:
+        if item.source_type != "experience":
+            continue
+        lower = item.text.lower()
+        if any(marker in lower for marker in _NON_IC_MARKERS):
+            item.existing_role_score = max(0.05, item.existing_role_score - 0.35)
+            for support in item.supports:
+                support.relevance_score = round(support.relevance_score * 0.7, 4)
+        elif any(marker in lower for marker in _HANDS_ON_IC_MARKERS):
+            item.existing_role_score = min(1.0, item.existing_role_score + 0.15)
+
+
 def node_evidence_selector(state: CVPipelineState) -> dict[str, Any]:
     """Node: Optimize marginal coverage, generate SelectionManifest, and prepare TailoredLongDraft for Drafter."""
     logging.info("--- NODE S2: EVIDENCE SELECTOR ---")
@@ -151,16 +262,23 @@ def node_evidence_selector(state: CVPipelineState) -> dict[str, Any]:
         raise ValueError("Evidence selector requires requirements and candidate evidence")
     req_models = [JobRequirement.model_validate(r) for r in state["requirements"]]
     cand_models = [EvidenceItem.model_validate(c) for c in state["candidate_evidence"]]
+    _calibrate_candidates_for_career_stream(cand_models, str(state.get("career_stream") or ""))
 
     raw_config = get_coverage_selection_config()
     strategy_meta = state.get("strategy_metadata")
     page_budget = int(getattr(strategy_meta, "max_pages", raw_config.get("TARGET_PAGE_BUDGET", 2)) or 2)
+    ec_policy = getattr(strategy_meta, "earlier_career_policy", None)
+    cutoff_years = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
     default_words = 380 if page_budget == 1 else (1150 if page_budget >= 3 else 700)
     content_budget = int(raw_config.get("CONTENT_BUDGET_WORDS", default_words))
     if page_budget == 1 and content_budget > 500:
         content_budget = 380
     elif page_budget >= 3 and content_budget < 900:
         content_budget = 1150
+
+    role_catalog = build_role_catalog(state.get("selected_entries") or [])
+    max_primary = 4 if page_budget == 1 else (6 if page_budget >= 3 else 5)
+    max_secondary = 3 if page_budget == 1 else 4
 
     selection_config = SelectionConfig(
         target_page_budget=max(1, min(3, page_budget)),
@@ -170,9 +288,13 @@ def node_evidence_selector(state: CVPipelineState) -> dict[str, Any]:
         gamma_role_calibration=float(raw_config.get("GAMMA_ROLE_CALIBRATION", 0.20)),
         redundancy_penalty_multiplier=float(raw_config.get("REDUNDANCY_PENALTY", 0.60)),
         min_essential_coverage_ratio=float(raw_config.get("MIN_ESSENTIAL_COVERAGE", 0.85)),
+        max_bullets_primary_role=max_primary,
+        max_bullets_secondary_role=max_secondary,
+        primary_role_key=_resolve_primary_role_key(role_catalog),
     )
 
     manifest = optimize_evidence_selection(req_models, cand_models, selection_config)
+    _ensure_recent_role_continuity(manifest, cand_models, role_catalog, cutoff_years=cutoff_years)
     manifest_dict = manifest.model_dump()
     long_draft_dict = _build_tailored_long_draft(state, manifest.selected_evidence)
 

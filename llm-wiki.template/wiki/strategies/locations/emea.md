@@ -7,6 +7,7 @@ is_fallback: true
 focus: [Remote Leadership, Scalability, Distributed Teams]
 pdf_template: "templates/emea_tech.css"
 max_pages: 2
+language_locale: "en-GB"
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
@@ -20,6 +21,7 @@ updated: 2026-11-30
 # EMEA / Remote Strategy
 
 ## Tone Preferences
+- **Language / Spelling:** UK English (en-GB; e.g., modernised, organisation, optimise).
 - **Tone**: Professional, collaborative, and achievement-oriented.
 - **Directives**: Focus on collaborating across distributed or remote teams and delivering scalable outcomes.
 

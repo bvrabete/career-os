@@ -7,6 +7,7 @@ is_fallback: false
 focus: [Local Alignment, Domain Depth]
 pdf_template: "templates/base.css"
 max_pages: 3
+language_locale: "en-GB"
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
@@ -22,6 +23,7 @@ updated: 2026-11-30
 ## CV Format Directives
 
 ### Structure & Length
+- Language / Spelling: UK English (en-GB; e.g., modernised, organisation, optimise).
 - 2-3 pages maximum.
 - Section order: Professional Summary -> Key Skills -> Work Experience -> Education -> Languages.
 

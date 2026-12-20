@@ -120,9 +120,20 @@ def _normalize_ats_date_range(dates: str) -> str:
     return " ".join(cleaned.split())
 
 
+def _strip_redundant_org_suffix(title: str, organization: str) -> str:
+    """Remove trailing ' at <Organization>' from a role title when it duplicates the company line."""
+    title_clean = sanitize_ats_ascii(title.strip().lstrip("# ").strip())
+    org_clean = sanitize_ats_ascii(organization.strip())
+    if not org_clean:
+        return title_clean
+    pattern = re.compile(rf"\s+at\s+{re.escape(org_clean)}\s*$", re.IGNORECASE)
+    stripped = pattern.sub("", title_clean).strip()
+    return stripped or title_clean
+
+
 def _render_single_role(role: CVRoleEntry) -> list[str]:
     """Render a single role in Workday-proof 2-line format: H3 Title, then **Company** | Location | Dates."""
-    title_clean = sanitize_ats_ascii(role.title.strip().lstrip("# ").strip())
+    title_clean = _strip_redundant_org_suffix(role.title, role.organization)
     org_clean = sanitize_ats_ascii(role.organization.strip())
     lines = [f"### {title_clean}"]
 
@@ -172,7 +183,7 @@ def _render_earlier_career_bullets(earlier_roles: list[CVRoleEntry]) -> list[str
         return []
     lines = ["## Earlier Career"]
     for role in earlier_roles:
-        title_clean = sanitize_ats_ascii(role.title.strip().lstrip("# ").strip())
+        title_clean = _strip_redundant_org_suffix(role.title, role.organization)
         org_clean = sanitize_ats_ascii(role.organization.strip())
         loc_clean = sanitize_ats_ascii(role.location.strip().strip("*"))
         dates_clean = _normalize_ats_date_range(role.dates_display)
@@ -340,16 +351,46 @@ def _reconcile_earlier_career_roles(
     return merged, true_earlier
 
 
+_DEFAULT_SECTION_ORDER: tuple[str, ...] = (
+    "summary",
+    "skills",
+    "experience",
+    "earlier_career",
+    "patents",
+    "projects",
+    "education",
+    "languages",
+)
+
+
+def _resolve_section_order(section_order: list[str] | None) -> list[str]:
+    """Resolve section render order from strategy, preserving any unmentioned non-empty sections."""
+    if not section_order:
+        return list(_DEFAULT_SECTION_ORDER)
+    resolved: list[str] = []
+    for key in section_order:
+        if key in _DEFAULT_SECTION_ORDER and key not in resolved:
+            resolved.append(key)
+            if key == "experience" and "earlier_career" not in section_order and "earlier_career" not in resolved:
+                resolved.append("earlier_career")
+    for key in _DEFAULT_SECTION_ORDER:
+        if key not in resolved:
+            resolved.append(key)
+    return resolved
+
+
 def render_ats_markdown(
     cv: StructuredCVDocument,
     strategy_region: str = "emea",
     earlier_career_mode: str = "compact_h3",
     cutoff_years: int = 15,
+    section_order: list[str] | None = None,
 ) -> str:
     """
     Deterministic Final-Stage Renderer: converts a validated StructuredCVDocument into
     100% ATS-safe, executive-grade Markdown without any LLM formatting involvement.
     """
+    _ = strategy_region
     blocks: list[list[str]] = []
     header_block = _render_header(cv.contact)
     if header_block:
@@ -370,7 +411,7 @@ def render_ats_markdown(
         "languages": _render_languages(cv.languages),
     }
 
-    order = ["summary", "skills", "experience", "earlier_career", "patents", "projects", "education", "languages"]
+    order = _resolve_section_order(section_order)
     for key in order:
         sec_lines = section_map.get(key, [])
         if sec_lines:

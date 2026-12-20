@@ -93,3 +93,24 @@ class TestPdfAndDocxGenerator:
         assert _resolve_css_path("base") is not None
         assert _resolve_css_path("executive") is not None
         assert _resolve_css_path("compact") is not None
+
+    @patch("pdf_generator.HTML")
+    def test_generate_pdf_preserves_cuddled_lists_and_underscores(self, mock_html):
+        """Ensure cuddled bullets after role metadata render as <ul><li> and snake_case keeps underscores."""
+        mock_html_instance = MagicMock()
+        mock_html.return_value = mock_html_instance
+
+        md = (
+            "### Principal Engineer\n"
+            "**Northstar Systems** | Utrecht, Netherlands | Apr 2024 - Present\n"
+            "- Deployed container_memory_working_set_bytes alerts.\n"
+            "- Built automated CI/CD pipelines.\n"
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            pdf_path = os.path.join(temp_dir, "test.pdf")
+            assert generate_pdf(md, pdf_path)
+
+        html_arg = mock_html.call_args.kwargs["string"]
+        assert "<ul>" in html_arg
+        assert "<li>Deployed container_memory_working_set_bytes alerts.</li>" in html_arg
+        assert "<em>" not in html_arg

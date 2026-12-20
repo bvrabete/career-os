@@ -67,6 +67,53 @@ class EarlierCareerPolicy:
         )
 
 
+_SECTION_ALIASES: dict[str, str] = {
+    "professional summary": "summary",
+    "summary": "summary",
+    "profile": "summary",
+    "key skills": "skills",
+    "skills": "skills",
+    "core competencies": "skills",
+    "work experience": "experience",
+    "experience": "experience",
+    "professional experience": "experience",
+    "earlier career": "earlier_career",
+    "patents & publications": "patents",
+    "patents and publications": "patents",
+    "patents": "patents",
+    "selected projects": "projects",
+    "projects": "projects",
+    "education": "education",
+    "languages": "languages",
+}
+
+
+def _normalize_section_token(raw: str) -> str:
+    cleaned = re.sub(r"[^a-z&\s_]", "", raw.strip().lower())
+    cleaned = " ".join(cleaned.split())
+    return _SECTION_ALIASES.get(cleaned, "")
+
+
+def _parse_section_order(fm: dict[str, Any], body: str) -> list[str]:
+    """Parse canonical section order from strategy frontmatter or markdown body directive."""
+    raw_items: list[str] = []
+    fm_order = fm.get("section_order")
+    if isinstance(fm_order, list):
+        raw_items = [str(item) for item in fm_order if item is not None]
+    else:
+        match = re.search(r"Section\s+order\s*:\s*([^\n]+)", body, re.IGNORECASE)
+        if match:
+            raw_line = match.group(1).strip().rstrip(".")
+            raw_items = re.split(r"\s*(?:->|,|>)\s*", raw_line)
+
+    result: list[str] = []
+    for item in raw_items:
+        key = _normalize_section_token(item)
+        if key and key not in result:
+            result.append(key)
+    return result
+
+
 @dataclass
 class RegionalStrategy:
     """Strongly-typed representation of a regional CV tailoring strategy."""
@@ -78,6 +125,8 @@ class RegionalStrategy:
     pdf_template: str = "templates/base.css"
     max_pages: int = 2
     earlier_career_policy: EarlierCareerPolicy = field(default_factory=EarlierCareerPolicy)
+    section_order: list[str] = field(default_factory=list)
+    language_locale: str = ""
     created: str = ""
     updated: str = ""
     body: str = ""
@@ -127,6 +176,8 @@ class RegionalStrategy:
             pdf_template=str(fm.get("pdf_template", "templates/base.css")),
             max_pages=max_pages,
             earlier_career_policy=EarlierCareerPolicy.from_dict(fm.get("earlier_career_policy")),
+            section_order=_parse_section_order(fm, body_text),
+            language_locale=str(fm.get("language_locale") or fm.get("locale") or "").strip(),
             created=str(fm.get("created", "")),
             updated=str(fm.get("updated", "")),
             body=body_text,
@@ -262,6 +313,9 @@ class SelectionConfig(BaseModel):
     gamma_role_calibration: float = 0.20
     redundancy_penalty_multiplier: float = 0.60
     min_essential_coverage_ratio: float = 0.85
+    max_bullets_primary_role: int | None = None
+    max_bullets_secondary_role: int | None = None
+    primary_role_key: str = ""
 
 
 class SelectionManifest(BaseModel):

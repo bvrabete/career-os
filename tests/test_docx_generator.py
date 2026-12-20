@@ -157,6 +157,8 @@ Paragraph here."""
         assert generate_docx(test_md, str(out_comp), template="compact")
         assert out_exec.exists()
         assert out_comp.exists()
+        exec_doc = Document(str(out_exec))
+        assert any(run.font.name == "Arial" for p in exec_doc.paragraphs for run in p.runs)
 
     def test_generate_docx_failure(self) -> None:
         res = generate_docx("# Simple MD", "")

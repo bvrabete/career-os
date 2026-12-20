@@ -160,9 +160,10 @@ def generate_pdf(md_content: str, output_path: str, css_template_path: str | Non
     body_md = sanitize_ats_ascii(normalize_markdown_tables(body_md))
 
     # 1. Convert Markdown to HTML
-    # Use extras for common MD features (tables, code blocks, etc.)
+    # Use extras for common MD features (tables, code blocks, cuddled lists, snake_case safety)
     html_body: str = markdown2.markdown(
-        body_md, extras=["fenced-code-blocks", "tables", "header-ids"])
+        body_md, extras=["fenced-code-blocks", "tables", "header-ids", "cuddled-lists", "code-friendly"]
+    )
 
     # Build header HTML from frontmatter
     header_html = _build_header_html(metadata)

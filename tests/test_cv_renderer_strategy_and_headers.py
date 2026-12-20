@@ -1,0 +1,107 @@
+"""Unit tests for deterministic CV renderer role header cleanup and strategy section ordering."""
+
+from generation.cv_renderer import render_ats_markdown
+from generation.state import RegionalStrategy
+from generation.strategy import build_role_context_info
+from schemas.cv_models import (
+    CVRoleEntry,
+    ContactHeader,
+    EducationItem,
+    LanguageItem,
+    SkillCategory,
+    StructuredCVDocument,
+)
+
+
+def _sample_cv() -> StructuredCVDocument:
+    return StructuredCVDocument(
+        contact=ContactHeader(
+            full_name="Alex Mercer",
+            location="Utrecht, Netherlands",
+            phone="+31 6 0000 0000",
+            email="alex.mercer@example.com",
+        ),
+        professional_summary="Experienced engineering leader.",
+        skill_categories=[
+            SkillCategory(category="Cloud", skills=["Kubernetes", "Terraform"]),
+        ],
+        experience_roles=[
+            CVRoleEntry(
+                title="Senior Software Engineering Manager at Northstar Systems",
+                organization="Northstar Systems",
+                location="Rotterdam, Netherlands",
+                dates_display="Apr 2024 - Present",
+                employment_type="Permanent",
+                bullets=["Migrated core services to Kubernetes."],
+                bullet_evidence_ids=[["ev_1"]],
+            ),
+            CVRoleEntry(
+                title="Head of Engineering at Scale",
+                organization="Vertex Labs",
+                location="Utrecht, Netherlands",
+                dates_display="Sep 2023 - Mar 2024",
+                employment_type="Permanent",
+                bullets=["Scaled distributed engineering team."],
+                bullet_evidence_ids=[["ev_2"]],
+            ),
+        ],
+        education=[
+            EducationItem(degree="MSc in Computer Science", institution="Technical University", year="2010"),
+        ],
+        languages=[
+            LanguageItem(language="English", proficiency="Full Professional Proficiency", cefr="C2"),
+        ],
+    )
+
+
+def test_render_ats_markdown_strips_redundant_at_organization_from_title() -> None:
+    md = render_ats_markdown(_sample_cv())
+    assert "### Senior Software Engineering Manager\n**Northstar Systems**" in md
+    assert "### Senior Software Engineering Manager at Northstar Systems" not in md
+    assert "### Head of Engineering at Scale\n**Vertex Labs**" in md
+
+
+def test_regional_strategy_parses_section_order_and_renderer_respects_it() -> None:
+    strategy_md = """---
+type: strategy-location
+title: Synthetic Region Strategy
+max_pages: 3
+regions:
+- SyntheticCountry
+---
+
+## CV Format Directives
+
+### Structure & Length
+- Section order: Professional Summary -> Work Experience -> Education -> Key Skills -> Languages.
+"""
+    strategy = RegionalStrategy.from_markdown(strategy_md)
+    assert strategy.section_order == ["summary", "experience", "education", "skills", "languages"]
+
+    md = render_ats_markdown(_sample_cv(), section_order=strategy.section_order)
+    idx_summary = md.index("## Professional Summary")
+    idx_exp = md.index("## Work Experience")
+    idx_edu = md.index("## Education")
+    idx_skills = md.index("## Key Skills")
+    idx_langs = md.index("## Languages")
+    assert idx_summary < idx_exp < idx_edu < idx_skills < idx_langs
+
+
+def test_regional_strategy_parses_language_locale_into_role_context() -> None:
+    us_strategy = RegionalStrategy.from_markdown(
+        "---\ntype: strategy-location\ntitle: US\nmax_pages: 1\nlanguage_locale: en-US\n---\n"
+    )
+    eu_strategy = RegionalStrategy.from_markdown(
+        "---\ntype: strategy-location\ntitle: EU\nmax_pages: 2\nlanguage_locale: en-GB\n---\n"
+    )
+    assert us_strategy.language_locale == "en-US"
+    assert eu_strategy.language_locale == "en-GB"
+
+    us_ctx = build_role_context_info(
+        {"strategy_metadata": us_strategy}, "Subject", "", ["New York"], "", 1, "us-tech", "", "engineering", ""
+    )
+    eu_ctx = build_role_context_info(
+        {"strategy_metadata": eu_strategy}, "Subject", "", ["Amsterdam"], "", 3, "netherlands", "", "engineering", ""
+    )
+    assert "Language / Spelling Standard: en-US (US English)" in us_ctx
+    assert "Language / Spelling Standard: en-GB (UK English)" in eu_ctx

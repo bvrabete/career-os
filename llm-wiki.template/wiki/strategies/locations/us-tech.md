@@ -7,6 +7,7 @@ is_fallback: false
 focus: [Metric-Driven Impact, Action Verbs, High Density]
 pdf_template: "templates/base.css"
 max_pages: 1
+language_locale: "en-US"
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
@@ -20,6 +21,7 @@ updated: 2026-11-30
 # US Concise Strategy
 
 ## Professional Tone
+- **Language / Spelling:** US English (en-US; e.g., modernized, organization, optimize).
 - **Tone**: High-impact, punchy, and metric-dominated.
 - **Directives**: Lead every bullet with a strong action verb, precise quantitative outcomes (revenue, efficiency, throughput, users), and zero filler words.
 
