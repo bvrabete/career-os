@@ -115,9 +115,9 @@ def _normalize_ats_date_range(dates: str) -> str:
     if not cleaned:
         return ""
     cleaned = re.sub(r"\b((?:19|20)\d{2})-(\d{2})(?:-\d{2})?\b", _format_iso_date_token, cleaned)
-    cleaned = re.sub(r"\s*[-]+\s*", " - ", cleaned)
-    cleaned = re.sub(r"\s+\bto\b\s+", " - ", cleaned, flags=re.IGNORECASE)
-    return re.sub(r"\s{2,}", " ", cleaned).strip()
+    cleaned = re.sub(r"\bto\b", "-", cleaned, flags=re.IGNORECASE)
+    cleaned = " - ".join(part.strip() for part in cleaned.split("-") if part.strip())
+    return " ".join(cleaned.split())
 
 
 def _render_single_role(role: CVRoleEntry) -> list[str]:
@@ -274,7 +274,8 @@ def _normalize_language_proficiency(proficiency: str, cefr: str) -> str:
         cefr_match = re.search(r"\b([ABC][12])\b", prof_clean)
         if cefr_match:
             cefr_clean = cefr_match.group(1)
-            prof_clean = re.sub(r"\s*\(?[ABC][12]\)?", "", prof_clean).strip(" ,-")
+            prof_clean = re.sub(r"\([ABC][12]\)|[ABC][12]", "", prof_clean)
+            prof_clean = " ".join(prof_clean.split()).strip(" ,-")
 
     if cefr_clean == "C2" and prof_clean.lower() in {"proficient", "fluent", ""}:
         prof_clean = "Full Professional Proficiency"
@@ -388,7 +389,7 @@ def compute_structured_cv_metrics(cv: StructuredCVDocument) -> tuple[int, int]:
 
 
 _PLACEHOLDER_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\[Your\s+[^\]]+\]", re.IGNORECASE),
+    re.compile(r"\[Your[ \t][^\]]*\]", re.IGNORECASE),
     re.compile(r"\[Company\s+Name\]", re.IGNORECASE),
     re.compile(r"\[University\s+Name\]", re.IGNORECASE),
     re.compile(r"\[Dates\]", re.IGNORECASE),

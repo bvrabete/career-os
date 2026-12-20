@@ -108,9 +108,12 @@ def evaluate_audit_result(
     deterministic_issues = run_deterministic_audit_checks(draft_cv, max_pages=max_pages)
     json_str = feedback.strip()
     if "```" in json_str:
-        blocks = re.findall(r"```(?:json)?\s*(.*?)\s*```", json_str, re.DOTALL)
-        if blocks:
-            json_str = blocks[0].strip()
+        fence_start = json_str.find("```")
+        line_end = json_str.find("\n", fence_start + 3)
+        content_start = line_end + 1 if line_end != -1 else fence_start + 3
+        fence_end = json_str.find("```", content_start)
+        if fence_end != -1:
+            json_str = json_str[content_start:fence_end].strip()
 
     try:
         raw_audit = robust_json_loads(json_str)
