@@ -1,5 +1,5 @@
 # Python
-__pycache__/
+__pycache__
 *.pyc
 *.pyo
 *.pyd
@@ -35,12 +35,12 @@ scratch/
 .coverage
 coverage.xml
 
-# Config file
+# Config files
 config.yaml
+config_.yaml
 
 # Generated files
 ai-generated-cvs/*
-plans/*
 
 # Test sandbox wiki 
 test-sandbox-wiki/
@@ -49,3 +49,17 @@ test-sandbox-wiki/
 jd
 llm-wiki
 output
+
+# AI agent discussion folder
+conductor/*
+!conductor/.gitkeep
+
+# Optional model-backed evaluation reports
+evals/results/semantic-regression/
+
+
+# Codebase memory database
+.codebase-memory
+
+# Sonarlint settings
+.sonarlint/connectedMode.json

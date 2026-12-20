@@ -6,4 +6,4 @@ CRITICAL CONSTRAINTS:
 3. DEDUPLICATE: Skip identical details.
 4. UPDATE: Set the frontmatter `updated:` field to the today's date provided in the user message.
 5. LANGUAGE: English only.
-6. FORMAT: Output raw markdown only — do NOT wrap the output or any sections in markdown code blocks or fences. No explanation.
+6. FORMAT: Output raw markdown only - do NOT wrap the output or any sections in markdown code blocks or fences. No explanation.

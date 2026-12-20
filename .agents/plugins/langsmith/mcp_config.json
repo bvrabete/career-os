@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "langsmith": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "for d in . .. ../.. ../../..; do [ -f \"$d/.env\" ] && { set -a; . \"$d/.env\"; set +a; break; }; done; ep=\"${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}\"; exec npx -y mcp-remote \"${ep%/}/mcp\" --transport http-only --header \"x-api-key:${LANGSMITH_API_KEY:-$LANGCHAIN_API_KEY}\""
+      ]
+    }
+  }
+}

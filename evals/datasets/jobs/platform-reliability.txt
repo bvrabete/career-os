@@ -1,0 +1,3 @@
+Platform Reliability Engineer
+
+The role owns incident response, service recovery, PostgreSQL operations, and deployment health. The engineer partners with service teams and improves operational practices. Python automation experience is useful. Kubernetes experience is preferred but not required.
