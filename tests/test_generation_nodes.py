@@ -1,9 +1,9 @@
 """Unit tests for the generation pipeline nodes and orchestration logic."""
 
-import unittest
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch, MagicMock
+import pytest
 from langchain_core.messages import AIMessage
 
 # Ensure src is in python path
@@ -18,20 +18,21 @@ from generation.nodes import (
     node_refiner,
     node_auditor,
 )
+from generation.evidence_nodes import node_evidence_validator
 from generation.state import CVPipelineState
 
 
-class TestGenerationNodes(unittest.TestCase):
+class TestGenerationNodes:
     """Deterministic offline unit tests for CV Generation Nodes."""
 
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_success(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir
-    ):
+    def test_node_analyzer_success(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
         """Test node_analyzer successfully analyzes job description and suggest strategy."""
-        mock_load_prompt.return_value = "System template with {AVAILABLE_STRATEGIES}, {DEFAULT_STRATEGY}, and {JOB_DESCRIPTION}"
+        mock_load_prompt.return_value = (
+            "System template with {AVAILABLE_STRATEGIES}, {DEFAULT_STRATEGY}, and {JOB_DESCRIPTION}"
+        )
         mock_wiki = MagicMock()
         mock_strategy_dir = MagicMock()
         mock_strategy_dir.exists.return_value = True
@@ -79,21 +80,19 @@ class TestGenerationNodes(unittest.TestCase):
         }
 
         result = node_analyzer(state)
-        self.assertEqual(result["target_persona"], "AI Leader")
-        self.assertEqual(result["primary_keywords"], ["python", "AI"])
-        self.assertEqual(result["target_region"], "eu")
-        self.assertEqual(result["target_locations"], ["London"])
-        self.assertEqual(result["cv_expectations"], "Premium")
-        self.assertEqual(result["target_organization_slug"], "intel")
-        self.assertEqual(result["target_role"], "Architect")
-        self.assertEqual(result["target_track"], "engineering-management")
+        assert result["target_persona"] == "AI Leader"
+        assert result["primary_keywords"] == ["python", "AI"]
+        assert result["target_region"] == "eu"
+        assert result["target_locations"] == ["London"]
+        assert result["cv_expectations"] == "Premium"
+        assert result["target_organization_slug"] == "intel"
+        assert result["target_role"] == "Architect"
+        assert result["target_track"] == "staff-principal"
 
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_with_track(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir
-    ):
+    def test_node_analyzer_with_track(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
         """Test node_analyzer parses suggested_track and honors track_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
@@ -137,24 +136,21 @@ class TestGenerationNodes(unittest.TestCase):
         }
 
         result = node_analyzer(state)
-        self.assertEqual(result["target_track"], "staff-principal")
+        assert result["target_track"] == "staff-principal"
 
         state["track_override"] = "executive"
         result_override = node_analyzer(state)
-        self.assertEqual(result_override["target_track"], "executive")
+        assert result_override["target_track"] == "executive"
 
+    @patch("generation.nodes.get_strategy_default", return_value="emea")
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_fallback(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir
-    ):
+    def test_node_analyzer_fallback(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_default):
         """Test node_analyzer falls back to default on JSON parsing failure."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
-        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = (
-            False
-        )
+        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = False
         mock_get_wiki_dir.return_value = mock_wiki
 
         mock_llm = MagicMock()
@@ -189,31 +185,22 @@ class TestGenerationNodes(unittest.TestCase):
             "languages_entries": [],
         }
 
-        result = node_analyzer(state)
-        self.assertEqual(result["target_persona"], "invalid-json-text")
-        self.assertEqual(result["primary_keywords"], [])
-        self.assertEqual(result["target_region"], "emea")  # strategy_default: emea
-        self.assertEqual(result["target_locations"], [])
-        self.assertEqual(result["cv_expectations"], "Standard professional CV")
+        with pytest.raises(ValueError, match="Analyzer output or strategy reconciliation failed") as exc:
+            node_analyzer(state)
+        assert exc.value.__cause__ is not None
 
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_strategy_override(
-        self, mock_load_prompt, mock_get_model, mock_get_wiki_dir
-    ):
+    def test_node_analyzer_strategy_override(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
         """Test node_analyzer honors strategy_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
-        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = (
-            False
-        )
+        mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = False
         mock_get_wiki_dir.return_value = mock_wiki
 
         mock_llm = MagicMock()
-        mock_llm.invoke.return_value = AIMessage(
-            content='{"persona": "Staff", "suggested_region": "us"}'
-        )
+        mock_llm.invoke.return_value = AIMessage(content='{"persona": "Staff", "suggested_region": "us"}')
         mock_get_model.return_value = mock_llm
 
         state: CVPipelineState = {
@@ -245,13 +232,13 @@ class TestGenerationNodes(unittest.TestCase):
         }
 
         result = node_analyzer(state)
-        self.assertEqual(result["target_region"], "eu")
+        assert result["target_region"] == "eu"
 
     @patch("generation.nodes.retrieve_languages")
     @patch("generation.skills_helper.get_compact_skills_list")
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.retrieve_and_score_experiences")
+    @patch("generation.nodes.retrieve_raw_experiences")
     @patch("generation.nodes.retrieve_and_deduplicate_education")
     @patch("generation.nodes.retrieve_and_score_projects")
     @patch("generation.nodes.retrieve_and_score_patents")
@@ -329,23 +316,21 @@ class TestGenerationNodes(unittest.TestCase):
             }
 
             result = node_retriever(state)
-            self.assertEqual(result["selected_entries"], ["exp1", "exp2"])
-            self.assertEqual(result["education_entries"], ["edu1"])
-            self.assertEqual(result["projects_entries"], ["proj1"])
-            self.assertEqual(result["patents_entries"], ["pat1"])
-            self.assertEqual(result["notes_entries"], ["note1"])
-            self.assertEqual(result["few_shot_examples"], ["shot1"])
-            self.assertEqual(
-                result["skill_bridging_map"], {"python": "advanced python"}
-            )
-            self.assertEqual(result["pdf_template"], "pdf-template-path")
-            self.assertIn("Name: John Doe", result["strategy_info"])
-            self.assertIn("strategy detail text", result["strategy_info"])
+            assert result["selected_entries"] == ["exp1", "exp2"]
+            assert result["education_entries"] == ["edu1"]
+            assert result["projects_entries"] == ["proj1"]
+            assert result["patents_entries"] == ["pat1"]
+            assert result["notes_entries"] == ["note1"]
+            assert result["few_shot_examples"] == ["shot1"]
+            assert result["skill_bridging_map"] == {"python": "advanced python"}
+            assert result["pdf_template"] == "pdf-template-path"
+            assert "Name: John Doe" in result["strategy_info"]
+            assert "strategy detail text" in result["strategy_info"]
 
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.load_prompt")
-    @patch("generation.nodes.invoke_drafter_llm_with_fallback")
-    @patch("generation.nodes.parse_and_sort_chronological_entries")
+    @patch("generation.drafter.get_model_for_step")
+    @patch("generation.drafter.load_prompt")
+    @patch("generation.drafter.invoke_drafter_llm_with_fallback")
+    @patch("generation.drafter.format_experience_headers")
     def test_node_drafter_success(
         self,
         mock_sort_entries,
@@ -361,7 +346,9 @@ class TestGenerationNodes(unittest.TestCase):
         ]
 
         mock_sort_entries.return_value = "Sorted experiences list"
-        mock_invoke_fallback.return_value = AIMessage(content="DRAFTED_RESUME_CONTENT")
+        from schemas.cv_models import StructuredCVDocument
+
+        mock_invoke_fallback.return_value = AIMessage(content=StructuredCVDocument().model_dump_json())
 
         state: CVPipelineState = {
             "job_description": "Python dev",
@@ -392,7 +379,42 @@ class TestGenerationNodes(unittest.TestCase):
         }
 
         result = node_drafter(state)
-        self.assertEqual(result["draft_cv"], "DRAFTED_RESUME_CONTENT")
+        assert result["draft_cv"].endswith("\n")
+        assert result["structured_cv"] == StructuredCVDocument().model_dump()
+
+    def test_node_evidence_validator_records_verified_references(self):
+        from schemas.cv_models import CVRoleEntry, StructuredCVDocument
+
+        cv = StructuredCVDocument(
+            experience_roles=[
+                CVRoleEntry(
+                    title="Engineer",
+                    bullets=["Reduced latency."],
+                    bullet_evidence_ids=[["ev_latency"]],
+                )
+            ]
+        )
+        state = CVPipelineState(
+            structured_cv=cv.model_dump(),
+            selected_entries=["--- CAREER ENTRY: engineer.md ---\n---\ntitle: Engineer\n---\n- Reduced latency.\n"],
+            selection_manifest={
+                "selected_evidence": [
+                    {
+                        "id": "ev_latency",
+                        "source_ref": "wiki/experiences/engineer#achievement-1",
+                        "source_files": ["review.pdf"],
+                    }
+                ]
+            },
+        )
+        result = node_evidence_validator(state)
+        assert result["evidence_validation"] == {
+            "status": "role_bullet_provenance_passed",
+            "scope": "experience and earlier-career bullet IDs, numeric entailment, and selected non-role projects/patents",
+            "selected_evidence_count": 1,
+            "role_bullet_count": 1,
+            "checked_reference_count": 1,
+        }
 
     def test_node_refiner_long(self):
         """Test node_refiner sets feedback when CV is too long."""
@@ -425,7 +447,8 @@ class TestGenerationNodes(unittest.TestCase):
         }
 
         result = node_refiner(state)
-        self.assertIn("DENSITY ERROR: The CV is too long", result["refiner_feedback"])
+        res_dict = result.update if (hasattr(result, "update") and isinstance(result.update, dict)) else result
+        assert "DENSITY ERROR: The CV is too long" in res_dict["refiner_feedback"]
 
     def test_node_refiner_short(self):
         """Test node_refiner returns empty feedback when CV length is acceptable."""
@@ -458,12 +481,13 @@ class TestGenerationNodes(unittest.TestCase):
         }
 
         result = node_refiner(state)
-        self.assertEqual(result["refiner_feedback"], "")
+        res_dict = result.update if (hasattr(result, "update") and isinstance(result.update, dict)) else result
+        assert res_dict["refiner_feedback"] == ""
 
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
     def test_node_auditor_success(self, mock_load_prompt, mock_get_model):
-        """Test node_auditor invokes audit LLM and increments iteration count."""
+        """Test node_auditor retains the full advisory critique and increments its review count."""
         mock_load_prompt.return_value = "auditor template {job_description} {draft_cv}"
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = AIMessage(content="AUDIT FEEDBACK TEXT")
@@ -498,9 +522,116 @@ class TestGenerationNodes(unittest.TestCase):
         }
 
         result = node_auditor(state)
-        self.assertEqual(result["audit_feedback"], "AUDIT FEEDBACK TEXT")
-        self.assertEqual(result["iteration_count"], 2)
+        res_dict = result.update if (hasattr(result, "update") and isinstance(result.update, dict)) else result
+        assert res_dict["audit_feedback"] == "AUDIT FEEDBACK TEXT"
+        assert res_dict["hr_review_critique"] == "AUDIT FEEDBACK TEXT"
+        assert res_dict["hr_review_status"] == "review_required"
+        assert res_dict["iteration_count"] == 2
 
+    def test_reconcile_location_and_track_strategies(self) -> None:
+        """Verify deterministic reconciliation of country strategy and IC vs management/executive track."""
+        from generation.strategy import reconcile_location_strategy, reconcile_track_strategy
 
-if __name__ == "__main__":
-    unittest.main()
+        avail_locs = ["emea", "germany", "ireland", "netherlands", "us-tech"]
+        avail_tracks = [
+            "engineering-management",
+            "executive",
+            "general-engineering",
+            "staff-principal",
+            "startup-founding-engineer",
+        ]
+
+        # Specific country overrides broad 'emea' even when team name mentions EMEA
+        assert (
+            reconcile_location_strategy(
+                "emea",
+                ["Hilversum, North Holland, Netherlands"],
+                "Nike\nSenior Software Engineer - Marketplace Technology, EMEA\nHilversum, North Holland, Netherlands",
+                avail_locs,
+            )
+            == "netherlands"
+        )
+        assert (
+            reconcile_location_strategy(
+                "emea",
+                ["Amsterdam, Netherlands"],
+                "ClickHouse\nSenior Software Engineer\nAmsterdam, North Holland, Netherlands",
+                avail_locs,
+            )
+            == "netherlands"
+        )
+        # IC roles must never be misclassified as executive or engineering-management
+        assert (
+            reconcile_track_strategy("executive", "Senior Software Engineer - Cloud Partner Integrations", avail_tracks)
+            == "general-engineering"
+        )
+        assert (
+            reconcile_track_strategy("engineering-management", "Senior Software Solutions Engineer", avail_tracks)
+            == "general-engineering"
+        )
+        assert (
+            reconcile_track_strategy("engineering-management", "Staff Platform Engineer", avail_tracks)
+            == "staff-principal"
+        )
+        assert reconcile_track_strategy("engineering-management", "Unit Lead Cloud Unit", avail_tracks) == "executive"
+        assert (
+            reconcile_track_strategy("general-engineering", "Senior Engineering Manager", avail_tracks)
+            == "engineering-management"
+        )
+
+    def test_domain_agnostic_hr_job_architecture_for_non_tech_roles(self, tmp_path: Path) -> None:
+        """Verify 4-Axis HR Job Architecture & dynamic frontmatter matching works for non-tech professions."""
+        from generation.strategy import reconcile_location_strategy, reconcile_track_strategy
+
+        loc_dir = tmp_path / "wiki" / "strategies" / "locations"
+        loc_dir.mkdir(parents=True)
+        (loc_dir / "france.md").write_text("---\nregions: [France, Paris, Lyon]\n---\n# France\n", encoding="utf-8")
+        (loc_dir / "emea.md").write_text("---\nregions: [EMEA, Europe]\n---\n# EMEA\n", encoding="utf-8")
+
+        track_dir = tmp_path / "wiki" / "strategies" / "tracks"
+        track_dir.mkdir(parents=True)
+        (track_dir / "clinical-specialist.md").write_text(
+            "---\ncareer_stream: professional_ic\ntitle: Clinical Specialist\n---\n", encoding="utf-8"
+        )
+        (track_dir / "medical-director.md").write_text(
+            "---\ncareer_stream: executive\ntitle: Medical Director\n---\n", encoding="utf-8"
+        )
+
+        # Non-tech country match via dynamic frontmatter
+        assert (
+            reconcile_location_strategy(
+                "emea",
+                ["Lyon, France"],
+                "Senior Clinical Pharmacist\nLyon, France",
+                ["emea", "france"],
+                host_country="France",
+                work_mode="onsite",
+                wiki_dir=tmp_path,
+            )
+            == "france"
+        )
+        # Non-tech IC vs Executive routing via career_stream
+        assert (
+            reconcile_track_strategy(
+                "medical-director",
+                "Senior Clinical Pharmacist",
+                ["clinical-specialist", "medical-director"],
+                career_stream="professional_ic",
+                career_level="senior",
+                wiki_dir=tmp_path,
+            )
+            == "clinical-specialist"
+        )
+        assert (
+            reconcile_track_strategy(
+                "clinical-specialist",
+                "Hospital Medical Director",
+                ["clinical-specialist", "medical-director"],
+                career_stream="executive",
+                career_level="director_vp",
+                wiki_dir=tmp_path,
+            )
+            == "medical-director"
+        )
+        # Non-tech wiki with zero track files gracefully returns ""
+        assert reconcile_track_strategy("", "Finance Controller", [], career_stream="professional_ic") == ""

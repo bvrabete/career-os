@@ -7,7 +7,9 @@ import re
 import sys
 from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 import kb_config
+from schemas.cv_models import CompressedSummaryOutput
 
 logger = logging.getLogger(__name__)
 
@@ -19,13 +21,6 @@ def _get_model_for_step(step: str) -> Any:
     if helpers and hasattr(helpers, "get_model_for_step"):
         return helpers.get_model_for_step(step)
     return kb_config.get_model_for_step(step)
-
-
-def _get_fallback_model_for_step(step: str) -> Any:
-    helpers = sys.modules.get("generation.helpers")
-    if helpers and hasattr(helpers, "get_fallback_model_for_step"):
-        return helpers.get_fallback_model_for_step(step)
-    return kb_config.get_fallback_model_for_step(step)
 
 
 def _resolve_prompt(filename: str) -> str:
@@ -122,52 +117,86 @@ def load_prompt(filename: str) -> str:
     return prompt_path.read_text(encoding="utf-8")
 
 
-def compress_experience_llm(content: str) -> str:
+def _extract_compressed_summary(raw_response: str) -> str:
+    """Validate and extract clean summary text via CompressedSummaryOutput Pydantic schema."""
+    cleaned = raw_response.strip()
+    if "{" in cleaned and "}" in cleaned:
+        data = robust_json_loads(cleaned)
+        if isinstance(data, dict) and isinstance(data.get("summary"), list):
+            joined = " ".join(str(x).lstrip("-*• \t").strip() for x in data["summary"] if str(x).strip())
+            if not joined:
+                raise ValueError("Compressed summary list is empty.")
+            cleaned = joined
+        else:
+            parsed = CompressedSummaryOutput.model_validate(data)
+            if not parsed.summary.strip():
+                raise ValueError("Compressed summary is empty.")
+            cleaned = parsed.summary.strip()
+    cleaned = re.sub(r"^---\n.*?\n---\s*", "", cleaned, flags=re.DOTALL).strip()
+    cleaned = re.sub(r"^(?:\*\*|\[)?[^*\n]{2,80}\*\*:\s*", "", cleaned).strip()
+    return strip_wikilinks(cleaned)
+
+
+def compress_experience_llm(content: str, keywords: list[str] | None = None, llm: Any = None) -> str:
     """
     Compresses an old, lower-relevance experience entry into a highly concise summary
     retaining metadata, company description/size, location, technologies, and 1 key achievement.
     """
     try:
-        llm = _get_model_for_step("RETRIEVAL")
+        model = llm if llm is not None else _get_model_for_step("RETRIEVAL")
         system_template = _resolve_prompt("compress_experience.txt")
-        prompt = system_template.replace("{CONTENT}", content)
+        kw_str = ", ".join(keywords) if keywords else "general leadership and technical impact"
+        prompt = system_template.replace("{CONTENT}", content).replace("{KEYWORDS}", kw_str)
 
-        response = llm.invoke([HumanMessage(content=prompt)])
-        return llm_text(response.content)
+        response = model.invoke([HumanMessage(content=prompt)])
+        return _extract_compressed_summary(llm_text(response.content))
     except Exception as e:
-        logger.warning(f"Failed to compress experience via LLM: {e}")
-        return content
+        raise RuntimeError("Experience compression failed") from e
 
 
-def compress_experience_to_one_liner_llm(content: str) -> str:
+def compress_experience_to_one_liner_llm(content: str, keywords: list[str] | None = None, llm: Any = None) -> str:
     """
     Compresses an extremely historic experience entry into a single highly optimized,
-    ATS-aligned sentence while retaining its YAML frontmatter.
+    ATS-aligned sentence while Python retains its YAML frontmatter deterministically.
     """
     try:
-        llm = _get_model_for_step("RETRIEVAL")
+        model = llm if llm is not None else _get_model_for_step("RETRIEVAL")
         system_template = _resolve_prompt("compress_to_one_liner.txt")
-        prompt = system_template.replace("{CONTENT}", content)
+        kw_str = ", ".join(keywords) if keywords else "general leadership and technical impact"
+        prompt = system_template.replace("{CONTENT}", content).replace("{KEYWORDS}", kw_str)
 
-        response = llm.invoke([HumanMessage(content=prompt)])
-        return llm_text(response.content)
+        response = model.invoke([HumanMessage(content=prompt)])
+        return _extract_compressed_summary(llm_text(response.content))
     except Exception as e:
-        logger.warning(f"Failed to compress experience to one-liner via LLM: {e}")
-        return content
+        raise RuntimeError("Experience one-line compression failed") from e
 
 
-def compress_grouped_experience_llm(content: str) -> str:
+def compress_grouped_experience_llm(content: str, keywords: list[str] | None = None, llm: Any = None) -> str:
     """Compresses a grouped set of old experience entries into a structured nested list."""
     try:
-        llm = _get_model_for_step("RETRIEVAL")
+        model = llm if llm is not None else _get_model_for_step("RETRIEVAL")
         system_template = _resolve_prompt("compress_grouped_experience.txt")
-        prompt = system_template.replace("{CONTENT}", content)
+        kw_str = ", ".join(keywords) if keywords else "general leadership and technical impact"
+        prompt = system_template.replace("{CONTENT}", content).replace("{KEYWORDS}", kw_str)
 
-        response = llm.invoke([HumanMessage(content=prompt)])
-        return llm_text(response.content)
+        response = model.invoke([HumanMessage(content=prompt)])
+        return _extract_compressed_summary(llm_text(response.content))
     except Exception as e:
-        logger.warning(f"Failed to compress grouped experience via LLM: {e}")
-        return content
+        raise RuntimeError("Grouped experience compression failed") from e
+
+
+def invoke_structured_llm(llm: Any, schema: type[Any], messages: list[Any]) -> Any:
+    """Invoke a model with structured output and validate the resulting schema."""
+    try:
+        structured_llm = (
+            llm.with_structured_output(schema, method="json_mode")
+            if isinstance(llm, ChatOpenAI)
+            else llm.with_structured_output(schema)
+        )
+        result = structured_llm.invoke(messages)
+        return result if isinstance(result, schema) else schema.model_validate(result)
+    except Exception as exc:
+        raise RuntimeError(f"Structured LLM invocation failed for {schema.__name__}") from exc
 
 
 def _parse_start_date(entry_str: str) -> tuple[int, int]:
@@ -215,41 +244,87 @@ def parse_and_sort_chronological_entries(entries: list[str]) -> str:
     return "\n\n".join([str(entry["content"]) for entry in parsed_entries])
 
 
+def format_experience_headers(entries: list[str]) -> str:
+    """Expose role headers and dates without supplying unselected achievement text to the drafter."""
+    headers: list[str] = []
+    for entry in entries:
+        header_match = re.search(r"^--- CAREER ENTRY:.*?---$", entry, re.MULTILINE)
+        if header_match:
+            headers.append(header_match.group(0))
+    return "\n".join(headers)
+
+
 def invoke_drafter_llm_with_fallback(llm: Any, system_prompt: str, prompt: str) -> Any:
-    """Invoke LLM for drafting, with custom handling and fallback for rate limits."""
+    """Invoke the configured drafting model once and surface failures."""
     try:
-        return llm.invoke([
-            SystemMessage(content=system_prompt),
-            HumanMessage(content=prompt)
-        ])
-    except Exception as e:
-        err_msg = str(e).lower()
-        is_rate_limit = any(
-            keyword in err_msg
-            for keyword in ["rate_limit", "rate limit", "limit_exceeded", "429"]
-        )
-        if not is_rate_limit:
-            raise e
+        return llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=prompt)])
+    except Exception as exc:
+        raise RuntimeError("Drafting model invocation failed") from exc
 
-        fallback_llm = _get_fallback_model_for_step("DRAFTING")
-        if fallback_llm is None:
-            logger.warning(
-                f"DRAFTING LLM invocation failed due to rate limit: {e}. "
-                "No valid fallback model configured or credentials missing. Re-raising error."
-            )
-            raise e
 
-        logger.warning(
-            f"DRAFTING LLM invocation failed due to rate limit: {e}. "
-            "Attempting configured fallback model..."
+def check_typesetting_budget(draft: str, max_pages: int) -> tuple[bool, str, int, int]:
+    """Evaluate whether the drafted CV fits within the calibrated typesetting page budget."""
+    words = len(draft.split())
+    bullet_lines = sum(
+        1 for line in draft.splitlines()
+        if line.strip().startswith(("- ", "* ", "• "))
+    )
+    char_count = len(draft)
+
+    if max_pages == 1:
+        word_limit, bullet_limit, char_limit = 500, 20, 4500
+    elif max_pages == 3:
+        word_limit, bullet_limit, char_limit = 1550, 62, 12500
+    elif max_pages >= 4:
+        word_limit = max_pages * 500
+        bullet_limit = max_pages * 20
+        char_limit = 12500 + (max_pages - 3) * 4000
+    else:
+        word_limit, bullet_limit, char_limit = 1050, 42, 8500
+
+    if words > word_limit or bullet_lines > bullet_limit or char_count > char_limit:
+        excess_words = max(0, words - word_limit)
+        excess_bullets = max(0, bullet_lines - bullet_limit)
+        feedback = (
+            f"DENSITY ERROR: The CV is too long. DENSITY OVERFLOW: CV exceeds the {max_pages}-page budget. "
+            f"Words: {words}/{word_limit} (+{excess_words}), "
+            f"Bullet lines: {bullet_lines}/{bullet_limit} (+{excess_bullets}), "
+            f"Characters: {char_count}/{char_limit}. "
+            "Compress wordy STAR achievement bullets, eliminate fluff, and trim secondary "
+            "accomplishments from older roles."
         )
+        return True, feedback, words, bullet_lines
+
+    return False, "", words, bullet_lines
+
+
+def handle_interactive_audit(checklist: list[str], ats_score: dict[str, Any]) -> tuple[bool, str]:
+    """Interactive CLI prompt allowing the user to review the scorecard and guide the audit."""
+    _ = ats_score
+    if not sys.stdin.isatty():
+        return False, ""
+
+    sys.stdout.write(
+        "\n" + "=" * 50 + "\nINTERACTIVE AUDITOR REVIEW\n" + "=" * 50 + "\n"
+        "[1] Accept Draft (override audit and mark PASS)\n"
+        "[2] Provide Custom Revision Guidance\n"
+        "[3] Proceed with Automatic Rewrite Checklist\n"
+    )
+    try:
+        choice = input("Select an option [1-3] (default 3): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return False, ""
+
+    if choice == "1":
+        return True, "PASS"
+    if choice == "2":
         try:
-            return fallback_llm.invoke([
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=prompt)
-            ])
-        except Exception:
-            logger.exception(
-                "Configured fallback model failed. Re-raising original rate limit error."
+            custom_note = input("Enter your custom revision directive for the drafter: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            custom_note = ""
+        if custom_note:
+            feedback = f"USER REVISION DIRECTIVE:\n- {custom_note}\n\nORIGINAL AUDIT CHECKLIST:\n" + "\n".join(
+                [f"- [ ] {item}" for item in checklist]
             )
-            raise e
+            return True, feedback
+    return False, ""

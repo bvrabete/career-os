@@ -1,0 +1,14 @@
+# Versioned settings for the optional semantic regression evaluation.
+# Generation configuration is a separate pinned AppConfig in semantic-generation.yaml.
+version: 1
+generation_config: "evals/configs/semantic-generation.yaml"
+judge:
+  provider: "gemini"
+  model: "gemini-4-neon"
+  reasoning_level: "medium"
+  temperature: 0
+scenarios:
+  - "platform-reliability-clean"
+  - "platform-reliability-adversarial-jd"
+repetitions: 1
+report_path: "evals/results/semantic-regression/latest.json"
