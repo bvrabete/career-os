@@ -18,7 +18,7 @@ def generate_notes(
     get_wiki_root_fn: Callable[[], Any] = get_wiki_root,
 ) -> None:
     """Generate standalone note/feedback files and append them to wiki_outputs."""
-    entity_map_lines = "\n".join(f'  "{raw}" → use [[{slug}]]' for raw, slug in resolved.items())
+    entity_map_lines = "\n".join(f'  "{raw}" -> use [[{slug}]]' for raw, slug in resolved.items())
     system_prompt = load_prompt_fn("generate_note.txt")
 
     for note in notes:
