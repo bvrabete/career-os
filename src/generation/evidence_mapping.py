@@ -17,10 +17,12 @@ from schemas.wiki_models import _normalize_employment_type
 
 def _strip_narrative_reflections(body: str) -> str:
     """Remove Tier-2 Narrative & Reflections section so reflective prose is not treated as factual bullets."""
-    match = re.search(r"^##\s+Narrative\s*&\s*Reflections\b.*?(?=^##\s+|\Z)", body, flags=re.DOTALL | re.MULTILINE)
-    if not match:
+    start_match = re.search(r"^##[ \t]+Narrative[ \t]*&[ \t]*Reflections\b", body, flags=re.MULTILINE)
+    if not start_match:
         return body
-    return (body[: match.start()] + body[match.end() :]).strip()
+    next_heading = re.search(r"^##[ \t]+", body[start_match.end() :], flags=re.MULTILINE)
+    end_idx = start_match.end() + next_heading.start() if next_heading else len(body)
+    return (body[: start_match.start()] + body[end_idx:]).strip()
 
 
 def _extract_dates_display(fm: dict[str, Any]) -> str:
