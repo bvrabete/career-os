@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "langsmith": {
+      "url": "https://eu.api.smith.langchain.com/mcp",
+      "headers": {
+        "x-api-key": "${LANGCHAIN_API_KEY}"
+      }
+    }
+  }
+}

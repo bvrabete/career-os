@@ -1,11 +1,11 @@
 """
 Module for generating Word Documents (.docx) from Markdown content.
-Uses pure-Python python-docx library to ensure 100% OS-independence.
+Uses pure-Python markdown-it-py (CommonMark AST) and python-docx to ensure
+100% OS-independence, semantic Word Heading 1-4 hierarchy, and Workday/ATS safety.
 """
 
 import logging
 from pathlib import Path
-import re
 from typing import Any
 
 import docx
@@ -14,38 +14,86 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
-from utils import clean_markdown_wrapper as _clean_markdown_wrapper
+from utils import (
+    clean_markdown_wrapper as _clean_markdown_wrapper,
+    normalize_markdown_tables,
+    sanitize_ats_ascii,
+)
 
 logger = logging.getLogger(__name__)
+_MD_PARSER = MarkdownIt("commonmark")
 
 
-def add_hyperlink(paragraph: Any, url: str, text: str) -> Any:
-    """
-    Helper function for adding XML hyperlinks (clickable links) to a paragraph
-    using standard RELATIONSHIP_TYPE in python-docx.
-    """
+def _strip_yaml_frontmatter(content: str) -> str:
+    """Strip leading YAML frontmatter blocks (--- ... ---) from markdown content before DOCX rendering."""
+    remaining = content.strip()
+    while remaining.startswith("---"):
+        lines = remaining.splitlines()
+        if len(lines) < 2:
+            break
+        closing_idx = -1
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() == "---":
+                closing_idx = idx
+                break
+        if closing_idx == -1:
+            break
+        candidate_fm = "\n".join(lines[1:closing_idx])
+        if ":" not in candidate_fm:
+            break
+        remaining = "\n".join(lines[closing_idx + 1:]).strip()
+    return remaining
+
+
+def add_hyperlink(
+    paragraph: Any,
+    url: str,
+    text: str,
+    bold: bool = False,
+    italic: bool = False,
+    font_size: Any | None = None,
+) -> Any:
+    """Add an XML hyperlink (clickable link) to a paragraph using python-docx relationships."""
     part = paragraph.part
     r_id = part.relate_to(url, RT.HYPERLINK, is_external=True)
 
-    hyperlink = OxmlElement('w:hyperlink')
-    hyperlink.set(qn('r:id'), r_id)
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("r:id"), r_id)
 
-    new_run = OxmlElement('w:r')
-    r_pr = OxmlElement('w:rPr')
+    new_run = OxmlElement("w:r")
+    r_pr = OxmlElement("w:rPr")
 
-    # Premium styling: Medium blue color + single underline
-    color = OxmlElement('w:color')
-    color.set(qn('w:val'), '0056B3')
+    r_fonts = OxmlElement("w:rFonts")
+    r_fonts.set(qn("w:ascii"), "Calibri")
+    r_fonts.set(qn("w:hAnsi"), "Calibri")
+    r_pr.append(r_fonts)
+
+    if font_size is not None:
+        sz_val = str(int(round(font_size.pt * 2)))
+        sz = OxmlElement("w:sz")
+        sz.set(qn("w:val"), sz_val)
+        r_pr.append(sz)
+
+    if bold:
+        r_pr.append(OxmlElement("w:b"))
+    if italic:
+        r_pr.append(OxmlElement("w:i"))
+
+    color = OxmlElement("w:color")
+    color.set(qn("w:val"), "0056B3")
     r_pr.append(color)
 
-    u = OxmlElement('w:u')
-    u.set(qn('w:val'), 'single')
+    u = OxmlElement("w:u")
+    u.set(qn("w:val"), "single")
     r_pr.append(u)
 
     new_run.append(r_pr)
 
-    text_node = OxmlElement('w:t')
+    text_node = OxmlElement("w:t")
+    text_node.set(qn("xml:space"), "preserve")
     text_node.text = text
     new_run.append(text_node)
 
@@ -54,158 +102,239 @@ def add_hyperlink(paragraph: Any, url: str, text: str) -> Any:
     return hyperlink
 
 
-def _process_part(paragraph: Any, part: str) -> None:
-    """Applies inline formatting styles to a specific token part."""
-    if part.startswith('***') and part.endswith('***'):
-        run = paragraph.add_run(part[3:-3])
+def _append_styled_run(
+    paragraph: Any,
+    text: str,
+    bold: bool = False,
+    italic: bool = False,
+    code_color: RGBColor | None = None,
+) -> None:
+    """Append a single styled run to a paragraph."""
+    run = paragraph.add_run(text)
+    if bold:
         run.bold = True
+    if italic:
         run.italic = True
-    elif part.startswith('**') and part.endswith('**'):
-        run = paragraph.add_run(part[2:-2])
-        run.bold = True
-    elif part.startswith('*') and part.endswith('*'):
-        run = paragraph.add_run(part[1:-1])
-        run.italic = True
-    elif part.startswith('[') and ']' in part and part.endswith(')'):
-        match = re.match(r'\[([^\]]*)\]\(([^\)]*)\)', part)
-        if match:
-            link_text, url = match.groups()
-            add_hyperlink(paragraph, url, link_text)
-        else:
-            paragraph.add_run(part)
-    else:
-        paragraph.add_run(part)
+    if code_color is not None:
+        run.font.color.rgb = code_color
 
 
-def add_formatted_runs(paragraph: Any, text: str) -> None:
-    """
-    Parses and appends inline formatting (bold, italic, links) to a paragraph.
-    """
-    # Tokenize by bold, italic, and links using non-backtracking negated character classes
-    pattern = re.compile(
-        r'(\*\*\*[^\*]*\*\*\*|\*\*[^\*]*\*\*|\*[^\*]*\*|\[[^\]]*\]\([^\)]*\))')
-    parts = pattern.split(text)
+def _render_inline_children(
+    paragraph: Any,
+    children: list[Token],
+    code_color: RGBColor | None = None,
+    link_font_size: Any | None = None,
+) -> None:
+    """Walk markdown-it inline tokens and append formatted runs and XML hyperlinks."""
+    bold_depth = 0
+    italic_depth = 0
+    active_link_url: str | None = None
 
-    for part in parts:
-        if part:
-            _process_part(paragraph, part)
+    for child in children:
+        t_type = child.type
+        if t_type == "strong_open":
+            bold_depth += 1
+        elif t_type == "strong_close":
+            bold_depth = max(0, bold_depth - 1)
+        elif t_type == "em_open":
+            italic_depth += 1
+        elif t_type == "em_close":
+            italic_depth = max(0, italic_depth - 1)
+        elif t_type == "link_open":
+            href = child.attrGet("href")
+            active_link_url = str(href) if href else None
+        elif t_type == "link_close":
+            active_link_url = None
+        elif t_type == "text":
+            if not child.content:
+                continue
+            if active_link_url:
+                add_hyperlink(
+                    paragraph,
+                    active_link_url,
+                    child.content,
+                    bold=bold_depth > 0,
+                    italic=italic_depth > 0,
+                    font_size=link_font_size,
+                )
+            else:
+                _append_styled_run(paragraph, child.content, bold=bold_depth > 0, italic=italic_depth > 0)
+        elif t_type == "code_inline":
+            _append_styled_run(paragraph, child.content, bold=True, italic=italic_depth > 0, code_color=code_color)
+        elif t_type == "softbreak":
+            paragraph.add_run(" ")
+        elif t_type == "hardbreak":
+            paragraph.add_run().add_break()
 
 
-def _add_title_header(doc: Any, text: str, color_primary: RGBColor) -> None:
-    """Formats and adds the main title to the document."""
-    p = doc.add_paragraph()
+def add_formatted_runs(
+    paragraph: Any,
+    text: str,
+    code_color: RGBColor | None = None,
+    link_font_size: Any | None = None,
+) -> None:
+    """Parse inline Markdown (bold, italic, code, links) via CommonMark AST and append to paragraph."""
+    tokens = _MD_PARSER.parseInline(text, {})
+    if tokens and tokens[0].children:
+        _render_inline_children(paragraph, tokens[0].children, code_color=code_color, link_font_size=link_font_size)
+    elif text:
+        paragraph.add_run(text)
+
+
+def _style_paragraph_runs(
+    paragraph: Any,
+    font_size: Any,
+    default_color: RGBColor,
+    force_color: bool = False,
+) -> None:
+    """Apply consistent Calibri font family, size, and color to all runs in a paragraph."""
+    for run in paragraph.runs:
+        run.font.name = "Calibri"
+        run.font.size = font_size
+        if force_color or not run.font.color.rgb:
+            run.font.color.rgb = default_color
+
+
+def _add_title_header(doc: Any, text: str, color_primary: RGBColor, title_size: Any = Pt(22)) -> None:
+    """Format and add the main candidate name as semantic Word Heading 1."""
+    p = doc.add_heading(level=1)
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.keep_with_next = True
     p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(4)
 
     run = p.add_run(text)
     run.bold = True
-    run.font.name = 'Calibri'
-    run.font.size = Pt(22)
+    run.italic = False
+    run.font.name = "Calibri"
+    run.font.size = title_size
     run.font.color.rgb = color_primary
 
 
-def _add_section_header(doc: Any, text: str, color_primary: RGBColor) -> None:
-    """Formats and adds a section header (Heading 2) to the document."""
+def _add_section_header(doc: Any, text: str, color_primary: RGBColor, heading_size: Any = Pt(13)) -> None:
+    """Format and add a top-level CV section header as semantic Word Heading 2."""
     p = doc.add_heading(level=2)
     p.paragraph_format.keep_with_next = True
-    p.paragraph_format.space_before = Pt(14)
+    p.paragraph_format.space_before = Pt(12)
     p.paragraph_format.space_after = Pt(4)
     p.paragraph_format.left_indent = Inches(0)
 
     run = p.add_run(text)
     run.bold = True
-    run.font.name = 'Calibri'
-    run.font.size = Pt(13)
+    run.italic = False
+    run.font.name = "Calibri"
+    run.font.size = heading_size
     run.font.color.rgb = color_primary
 
 
 def _add_subsection_header(doc: Any, text: str, color_primary: RGBColor) -> None:
-    """Formats and adds a subsection header (Heading 3) to the document."""
-    p = doc.add_paragraph()
+    """Format and add a role title header as semantic Word Heading 3 (bold, non-italic for Workday ATS)."""
+    p = doc.add_heading(level=3)
     p.paragraph_format.keep_with_next = True
-    p.paragraph_format.space_before = Pt(10)
+    p.paragraph_format.space_before = Pt(9)
     p.paragraph_format.space_after = Pt(2)
 
     run = p.add_run(text)
     run.bold = True
-    run.italic = True
-    run.font.name = 'Calibri'
-    run.font.size = Pt(12)
+    run.italic = False
+    run.font.name = "Calibri"
+    run.font.size = Pt(11.5)
     run.font.color.rgb = color_primary
 
 
 def _add_role_header(doc: Any, text: str, color_primary: RGBColor) -> None:
-    """Formats and adds a sub-header or role header to the document."""
-    p = doc.add_paragraph()
+    """Format and add a level-4 sub-header as semantic Word Heading 4."""
+    p = doc.add_heading(level=4)
     p.paragraph_format.keep_with_next = True
     p.paragraph_format.space_before = Pt(8)
     p.paragraph_format.space_after = Pt(2)
 
     run = p.add_run(text)
     run.bold = True
-    run.font.name = 'Calibri'
-    run.font.size = Pt(11)
+    run.italic = False
+    run.font.name = "Calibri"
+    run.font.size = Pt(10.5)
     run.font.color.rgb = color_primary
 
 
 def _add_horizontal_rule(doc: Any) -> None:
-    """Adds an elegant, centered horizontal rule separator."""
+    """Add a clean Word XML paragraph bottom border (zero literal underscore characters for ATS safety)."""
     p = doc.add_paragraph()
-    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_before = Pt(2)
     p.paragraph_format.space_after = Pt(4)
     p.paragraph_format.line_spacing = Pt(1)
 
-    run = p.add_run("______________________________________________________________________")
-    run.font.size = Pt(8)
-    run.font.color.rgb = RGBColor(210, 210, 210)
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_pr = p._p.get_or_add_pPr()
+    p_bdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), "6")
+    bottom.set(qn("w:space"), "1")
+    bottom.set(qn("w:color"), "D0D5DD")
+    p_bdr.append(bottom)
+    p_pr.append(p_bdr)
 
 
-def _add_bullet_item(doc: Any, text: str, color_text: RGBColor) -> None:
-    """Formats and adds a single list bullet item to the document."""
-    p = doc.add_paragraph(style='List Bullet')
+def _add_bullet_item(
+    doc: Any,
+    text: str,
+    color_text: RGBColor,
+    body_size: Any = Pt(10.5),
+    space_after: Any = Pt(3),
+    style_name: str = "List Bullet",
+    code_color: RGBColor | None = None,
+) -> None:
+    """Format and add a bullet or numbered list item to the document."""
+    p = doc.add_paragraph(style=style_name)
     p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.space_after = Pt(3)
-    p.paragraph_format.line_spacing = 1.15
+    p.paragraph_format.space_after = space_after
+    p.paragraph_format.line_spacing = 1.2
 
-    add_formatted_runs(p, text)
-    for run in p.runs:
-        run.font.name = 'Calibri'
-        run.font.size = Pt(10.5)
-        if not run.font.color.rgb:
-            run.font.color.rgb = color_text
+    add_formatted_runs(p, text, code_color=code_color, link_font_size=body_size)
+    _style_paragraph_runs(p, body_size, color_text)
 
 
 def _add_standard_paragraph(
-    doc: Any, line: str, idx: int, color_secondary: RGBColor, color_text: RGBColor
+    doc: Any,
+    line: str,
+    idx: int,
+    color_secondary: RGBColor,
+    color_text: RGBColor,
+    body_size: Any = Pt(10.5),
+    is_contact_override: bool | None = None,
+    code_color: RGBColor | None = None,
 ) -> None:
-    """Formats and adds a standard body paragraph or contact info line."""
+    """Format and add a standard body paragraph or centered contact info line."""
     p = doc.add_paragraph()
     p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(4)
-    p.paragraph_format.line_spacing = 1.15
+    p.paragraph_format.line_spacing = 1.2
 
-    is_contact_line = any(
-        kw in line.lower() for kw in ["@ ", "phone", "linkedin", "address", "email", "github"]
-    ) or "|" in line or "  " in line
+    if is_contact_override is not None:
+        is_contact_line = is_contact_override
+    else:
+        is_contact_line = idx < 8 and (
+            any(kw in line.lower() for kw in ["@ ", "phone", "linkedin", "address", "email", "github"])
+            or "|" in line
+            or "  " in line
+        )
 
-    if is_contact_line and idx < 8:
+    if is_contact_line:
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p.paragraph_format.space_after = Pt(10)
+        p.paragraph_format.space_after = Pt(8)
 
-    add_formatted_runs(p, line)
-    for run in p.runs:
-        run.font.name = 'Calibri'
-        run.font.size = Pt(9.5) if is_contact_line else Pt(10.5)
-        if is_contact_line:
-            run.font.color.rgb = color_secondary
-        elif not run.font.color.rgb:
-            run.font.color.rgb = color_text
+    target_size = Pt(9.5) if is_contact_line else body_size
+    add_formatted_runs(p, line, code_color=code_color, link_font_size=target_size)
+    _style_paragraph_runs(
+        p,
+        target_size,
+        color_secondary if is_contact_line else color_text,
+        force_color=is_contact_line,
+    )
 
 
 def _resolve_docx_theme(template: str | None) -> dict[str, Any]:
-    """Resolves margins, color tokens, and font sizes for the given DOCX template."""
+    """Resolve margins, color tokens, and font sizes for the given DOCX template."""
     name = (template or "base").lower()
     if "compact" in name:
         return {
@@ -234,17 +363,84 @@ def _resolve_docx_theme(template: str | None) -> dict[str, Any]:
         "primary": RGBColor(19, 56, 75),
         "secondary": RGBColor(102, 109, 137),
         "text": RGBColor(40, 40, 40),
-        "body_size": Pt(10.5),
-        "title_size": Pt(22),
-        "heading_size": Pt(13),
-        "space_after": Pt(3),
+        "body_size": Pt(10.0),
+        "title_size": Pt(20),
+        "heading_size": Pt(12.5),
+        "space_after": Pt(2.5),
     }
+
+
+def _render_heading_token(doc: Any, tag: str, text: str, theme: dict[str, Any]) -> None:
+    """Dispatch a CommonMark heading token (h1-h4) to the matching semantic Word Heading style."""
+    clean_text = text.strip()
+    if not clean_text:
+        return
+    if tag == "h1":
+        _add_title_header(doc, clean_text, theme["primary"], title_size=theme["title_size"])
+    elif tag == "h2":
+        _add_section_header(doc, clean_text, theme["primary"], heading_size=theme["heading_size"])
+    elif tag == "h3":
+        _add_subsection_header(doc, clean_text, theme["primary"])
+    else:
+        _add_role_header(doc, clean_text, theme["primary"])
+
+
+def _render_ast_tokens(doc: Any, tokens: list[Token], theme: dict[str, Any]) -> None:
+    """Walk a CommonMark token stream and render semantic Word elements."""
+    list_stack: list[str] = []
+    after_h1 = False
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.type == "heading_open" and i + 1 < len(tokens):
+            inline_tok = tokens[i + 1]
+            _render_heading_token(doc, tok.tag, inline_tok.content, theme)
+            after_h1 = tok.tag == "h1"
+            i += 3
+            continue
+        if tok.type == "bullet_list_open":
+            list_stack.append("List Bullet")
+        elif tok.type == "ordered_list_open":
+            list_stack.append("List Number")
+        elif tok.type in {"bullet_list_close", "ordered_list_close"}:
+            if list_stack:
+                list_stack.pop()
+        elif tok.type == "hr":
+            _add_horizontal_rule(doc)
+            after_h1 = False
+        elif tok.type == "paragraph_open" and i + 1 < len(tokens):
+            inline_tok = tokens[i + 1]
+            if list_stack:
+                _add_bullet_item(
+                    doc,
+                    inline_tok.content,
+                    theme["text"],
+                    body_size=theme["body_size"],
+                    space_after=theme["space_after"],
+                    style_name=list_stack[-1],
+                    code_color=theme["primary"],
+                )
+            else:
+                _add_standard_paragraph(
+                    doc,
+                    inline_tok.content,
+                    i,
+                    theme["secondary"],
+                    theme["text"],
+                    body_size=theme["body_size"],
+                    is_contact_override=after_h1,
+                    code_color=theme["primary"],
+                )
+            after_h1 = False
+            i += 3
+            continue
+        i += 1
 
 
 def generate_docx(md_content: str, output_path: str, template: str | None = None) -> bool:
     """
-    Converts Markdown content to a Word Document (.docx) using pure-Python python-docx library,
-    ensuring 100% OS-independence (no Pandoc system binary required).
+    Convert Markdown content to a Word Document (.docx) using CommonMark AST (markdown-it-py)
+    and pure-Python python-docx, ensuring 100% OS-independence and Workday/ATS compliance.
     Supports selectable themes ('base', 'executive', 'compact').
     """
     logger.info(f"Generating pure-Python DOCX for {output_path} (theme: {template or 'base'})...")
@@ -252,48 +448,18 @@ def generate_docx(md_content: str, output_path: str, template: str | None = None
         doc = docx.Document()
         theme = _resolve_docx_theme(template)
 
-        # Set theme-calibrated margins
         for section in doc.sections:
             section.top_margin = theme["margin"]
             section.bottom_margin = theme["margin"]
             section.left_margin = theme["margin"]
             section.right_margin = theme["margin"]
 
-        # Theme color tokens
-        color_primary = theme["primary"]
-        color_secondary = theme["secondary"]
-        color_text = theme["text"]
+        cleaned_md = sanitize_ats_ascii(
+            normalize_markdown_tables(_strip_yaml_frontmatter(_clean_markdown_wrapper(md_content)))
+        )
+        tokens = _MD_PARSER.parse(cleaned_md)
+        _render_ast_tokens(doc, tokens, theme)
 
-        # Clean leading/trailing markdown code blocks if the entire content is wrapped
-        cleaned_md = _clean_markdown_wrapper(md_content)
-        lines = cleaned_md.splitlines()
-
-        idx = 0
-        while idx < len(lines):
-            line = lines[idx].strip()
-
-            if not line:
-                idx += 1
-                continue
-
-            if line.startswith("# "):
-                _add_title_header(doc, line[2:].strip(), color_primary)
-            elif line.startswith("## "):
-                _add_section_header(doc, line[3:].strip(), color_primary)
-            elif line.startswith("### "):
-                _add_subsection_header(doc, line[4:].strip(), color_primary)
-            elif line.startswith("#### "):
-                _add_role_header(doc, line[5:].strip(), color_primary)
-            elif line.startswith("---") or (line.startswith("***") and len(line) >= 3 and not line.strip("* -")):
-                _add_horizontal_rule(doc)
-            elif line.startswith(("- ", "* ", "+ ")):
-                _add_bullet_item(doc, line[2:].strip(), color_text)
-            else:
-                _add_standard_paragraph(doc, line, idx, color_secondary, color_text)
-
-            idx += 1
-
-        # Save to target location
         out_path = Path(output_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         doc.save(str(out_path))
@@ -303,24 +469,3 @@ def generate_docx(md_content: str, output_path: str, template: str | None = None
     except Exception as e:
         logger.exception(f"Failed to generate DOCX via python-docx: {str(e)}")
         return False
-
-
-if __name__ == "__main__":
-    # Self-test block
-    logging.basicConfig(level=logging.INFO,
-                        format='%(asctime)s - %(levelname)s - %(message)s')
-    test_md = """# Joanna Doe, Great Comp Ltd
-London, UK | +44 123 4567 | [LinkedIn](https://linkedin.com/in/ja-doe) | [Email](mailto:joana.doe@example.com)
-
----
-
-## Work Experience
-
-### Lead Delivery Coordinator - O My Ltd  (2017 - Present)
-- Led the delivery orchestration and dispatch operations of agentic logistics.
-- Optimized and saved **15% on logistics costs** in EMEA.
-- Wrote **Python scripts** to parse routing databases and generate schedules.
-
-### Senior Support Specialist - Xoft (2011 - 2016)
-- Managed client bookkeeping and pilot platform presentation materials."""
-    generate_docx(test_md, "test_pure_python_cv.docx")

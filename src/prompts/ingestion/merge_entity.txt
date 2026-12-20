@@ -6,4 +6,4 @@ CRITICAL CONSTRAINTS:
 3. DEDUPLICATE: Skip identical details.
 4. UPDATE: Set the frontmatter `updated:` field to the today's date provided in the user message. Combine the lists of `tags` and `sources` from both files, removing duplicates and preserving clean YAML syntax.
 5. LANGUAGE: English only.
-6. FORMAT: Output raw markdown only — do NOT wrap the output or any sections in markdown code blocks or fences. No explanation.
+9. FORMAT: Output raw markdown only - do NOT wrap the output or any sections in markdown code blocks or fences. No explanation.
