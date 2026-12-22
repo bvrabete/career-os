@@ -109,9 +109,20 @@ def _normalize_metric_token(token: str) -> str:
     return cleaned
 
 
+_RANGE_SUFFIX_RE = re.compile(
+    r"(?<!\w)(\$?\d+(?:[.,]\d+)?)(\s*(?:-|–|—|to)\s*)(\$?\d+(?:[.,]\d+)?)([%kKmMbB])(?!\w)"
+)
+
+
+def _expand_range_affixes(text: str) -> str:
+    """Propagate shared trailing range units (e.g. '94.1-97.5%' -> '94.1%-97.5%') before extraction."""
+    return _RANGE_SUFFIX_RE.sub(r"\1\4\2\3\4", text)
+
+
 def _extract_metric_tokens(text: str) -> set[str]:
     """Extract normalized numeric/percentage/currency tokens from claim text."""
-    raw_tokens = re.findall(r"(?<!\w)\$?\d+(?:[.,]\d+)*%?[kKmMbB]?(?!\w)", text)
+    expanded = _expand_range_affixes(text)
+    raw_tokens = re.findall(r"(?<!\w)\$?\d+(?:[.,]\d+)*%?[kKmMbB]?(?!\w)", expanded)
     return {_normalize_metric_token(token) for token in raw_tokens}
 
 

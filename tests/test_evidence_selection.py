@@ -3,7 +3,7 @@
 from unittest.mock import patch
 import pytest
 
-from generation.claim_validation import validate_selected_evidence_catalog
+from generation.claim_validation import validate_bullet_factual_entailment, validate_selected_evidence_catalog
 from generation.evidence_mapping import (
     assign_redundancy_groups,
     compute_requirement_supports,
@@ -21,6 +21,7 @@ from generation.state import (
     RequirementSupport,
     SelectionConfig,
 )
+from schemas.cv_models import CVRoleEntry, ContactHeader, StructuredCVDocument
 
 
 class TestEvidenceSelection:
@@ -417,3 +418,118 @@ class TestEvidenceSelection:
         res = node_evidence_selector(state)
         selected_ids = [item["id"] for item in res["selection_manifest"]["selected_evidence"]]
         assert selected_ids[0] == "ev_dlq"
+
+    def test_validate_bullet_factual_entailment_handles_range_unit_shorthand(self):
+        selected = [
+            {
+                "id": "ev_range_pct",
+                "text": "Cut container build times by 94.1%–97.5% and saved $10M-$20M annually.",
+            }
+        ]
+        ok_cv = StructuredCVDocument(
+            contact=ContactHeader(full_name="Alex Mercer", location="Utrecht", phone="000", email="a@example.com"),
+            professional_summary="Summary",
+            experience_roles=[
+                CVRoleEntry(
+                    title="Platform Architect",
+                    organization="Northstar Systems",
+                    location="Utrecht",
+                    dates_display="Apr 2024 - Present",
+                    bullets=["Cut container build times by 94.1-97.5% and saved $10-20M annually."],
+                    bullet_evidence_ids=[["ev_range_pct"]],
+                )
+            ],
+        )
+        validate_bullet_factual_entailment(ok_cv, selected)
+
+        bad_cv = StructuredCVDocument(
+            contact=ContactHeader(full_name="Alex Mercer", location="Utrecht", phone="000", email="a@example.com"),
+            professional_summary="Summary",
+            experience_roles=[
+                CVRoleEntry(
+                    title="Platform Architect",
+                    organization="Northstar Systems",
+                    location="Utrecht",
+                    dates_display="Apr 2024 - Present",
+                    bullets=["Cut container build times by 95.0%."],
+                    bullet_evidence_ids=[["ev_range_pct"]],
+                )
+            ],
+        )
+        with pytest.raises(ValueError, match="ungrounded numeric metrics: 95.0%"):
+            validate_bullet_factual_entailment(bad_cv, selected)
+
+    def test_extract_candidate_evidence_items_strips_internal_wiki_annotations(self):
+        exp = {
+            "title": "Platform Architect",
+            "source_ref": "northstar-role",
+            "source_files": ["resume.pdf"],
+            "achievements": [
+                "**Result**: `[Delivered]` Cut non-prod CPU requests by **49.9%** across clusters. "
+                "*(Case studies: [[northstar-gitops-overview]], [[northstar-helm-chart]])*"
+            ],
+        }
+        items = extract_candidate_evidence_items(experiences_raw=[exp])
+        assert len(items) == 1
+        assert items[0].text == "Cut non-prod CPU requests by **49.9%** across clusters."
+        assert "Delivered" not in items[0].text
+        assert "Case studies" not in items[0].text
+        assert "Result" not in items[0].text
+
+    def test_extract_candidate_evidence_items_unifies_star_blocks(self):
+        exp = {
+            "title": "Platform Architect",
+            "source_ref": "northstar-role",
+            "source_files": ["resume.pdf"],
+            "achievements": [
+                "**Situation**: Legacy services ran on manual VMs.",
+                "**Task**: Migrate core services to Kubernetes with zero downtime.",
+                "**Action**: *(Operating-Model Direction)* Directed the multi-year Strangler Fig migration from VMs to GKE.",
+                "**Result**: `[Delivered / In Progress]` Cut deployment times by 94.1%-97.5% with 99.99% reliability. *(Case studies: [[northstar-gitops]])*",
+                "Built automated Python delta-sync tool reducing runtime from 90m to 3m.",
+            ],
+        }
+        items = extract_candidate_evidence_items(experiences_raw=[exp])
+        assert len(items) == 2
+        assert "Situation" not in items[0].text
+        assert "Task" not in items[0].text
+        assert "Strangler Fig migration" in items[0].text
+        assert "94.1%-97.5%" in items[0].text
+        assert "Delivered" not in items[0].text
+        assert "Case studies" not in items[0].text
+        assert items[1].text == "Built automated Python delta-sync tool reducing runtime from 90m to 3m."
+
+    def test_optimize_evidence_selection_sublinear_length_scaling(self):
+        reqs = [
+            JobRequirement(id=f"req-{i}", text=f"Requirement {i}", priority="essential", weight=1.5)
+            for i in range(1, 7)
+        ]
+        short_fragment = EvidenceItem(
+            id="ev_short",
+            source_ref="wiki/experiences/northstar-role#achievement-1",
+            source_files=["cv.pdf"],
+            source_type="experience",
+            role_or_project="Platform Architect",
+            text=" ".join(["short"] * 25),
+            existing_role_score=0.8,
+            impact_assessment=0.7,
+            estimated_words=25,
+            supports=[RequirementSupport(requirement_id="req-1", relevance_score=0.9), RequirementSupport(requirement_id="req-2", relevance_score=0.9)],
+            redundancy_group="g_short",
+        )
+        rich_achievement = EvidenceItem(
+            id="ev_rich",
+            source_ref="wiki/experiences/northstar-role#achievement-2",
+            source_files=["cv.pdf"],
+            source_type="experience",
+            role_or_project="Platform Architect",
+            text=" ".join(["comprehensive"] * 80),
+            existing_role_score=0.8,
+            impact_assessment=0.85,
+            estimated_words=80,
+            supports=[RequirementSupport(requirement_id=f"req-{i}", relevance_score=0.9) for i in range(1, 7)],
+            redundancy_group="g_rich",
+        )
+        config = SelectionConfig(target_page_budget=1, content_budget_words=200, max_bullets_primary_role=1)
+        manifest = optimize_evidence_selection(reqs, [short_fragment, rich_achievement], config)
+        assert [i.id for i in manifest.selected_evidence] == ["ev_rich"]

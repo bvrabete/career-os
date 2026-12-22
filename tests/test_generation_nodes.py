@@ -528,6 +528,133 @@ class TestGenerationNodes:
         assert res_dict["hr_review_status"] == "review_required"
         assert res_dict["iteration_count"] == 2
 
+    @patch("generation.nodes.get_model_for_step")
+    @patch("generation.nodes.load_prompt")
+    def test_node_auditor_includes_verified_languages_in_prompt(self, mock_load_prompt, mock_get_model) -> None:
+        """Verify node_auditor passes wiki languages_entries into the candidate_skills prompt block."""
+        mock_load_prompt.return_value = "Skills:\n{candidate_skills}\nDraft:\n{draft_cv}"
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = AIMessage(content='{"pass": true, "ats_score": {"skills_match": {"score": 45, "max": 50, "justification": "ok"}, "outcomes_impact": {"score": 25, "max": 30, "justification": "ok"}, "domain_context": {"score": 18, "max": 20, "justification": "ok"}, "total_score": 88}, "rewrite_checklist": []}')
+        mock_get_model.return_value = mock_llm
+
+        state: CVPipelineState = {
+            "job_description": "JD",
+            "skills_entries": ["Python, Kubernetes"],
+            "languages_entries": ["- **English**: Proficient (C1)", "- **Dutch**: Beginner"],
+            "draft_cv": "# Alex Mercer\n\n## Languages\n- **English:** Advanced Professional Proficiency (C1)",
+            "strategy_info": "",
+            "strategy_metadata": cast(Any, {}),
+        }
+        node_auditor(state)
+        prompt_sent = mock_llm.invoke.call_args[0][0][0].content
+        assert "Verified Candidate Languages" in prompt_sent
+        assert "Proficient (C1)" in prompt_sent
+        assert "Dutch" in prompt_sent
+
+    @patch("generation.nodes.get_model_for_step")
+    @patch("generation.nodes.load_prompt")
+    def test_node_auditor_routes_to_reviser_once_then_ends(self, mock_load_prompt, mock_get_model) -> None:
+        """Verify node_auditor routes to reviser once when checklist is non-empty, then ends."""
+        mock_load_prompt.return_value = "auditor {job_description} {draft_cv}"
+        mock_llm = MagicMock()
+        mock_llm.invoke.return_value = AIMessage(
+            content=(
+                '{"pass": true, "ats_score": {"skills_match": {"score": 42, "max": 50, "justification": "ok"}, '
+                '"outcomes_impact": {"score": 23, "max": 30, "justification": "ok"}, '
+                '"domain_context": {"score": 16, "max": 20, "justification": "ok"}, "total_score": 81}, '
+                '"rewrite_checklist": ["Tighten summary scope."]}'
+            )
+        )
+        mock_get_model.return_value = mock_llm
+
+        base_state: CVPipelineState = {
+            "job_description": "JD",
+            "skills_entries": ["Python"],
+            "draft_cv": "# Alex Mercer\n\n## Summary\nExperienced engineer.",
+            "strategy_info": "",
+            "strategy_metadata": cast(Any, {}),
+            "audit_revision_count": 0,
+        }
+        cmd_first = node_auditor(base_state)
+        assert getattr(cmd_first, "goto", None) == "reviser"
+
+        second_state = dict(base_state)
+        second_state["audit_revision_count"] = 1
+        cmd_second = node_auditor(cast(CVPipelineState, second_state))
+        assert getattr(cmd_second, "goto", None) == "__end__"
+
+    @patch("generation.drafter.get_model_for_step")
+    def test_node_reviser_applies_narrative_and_preserves_locked_evidence(self, mock_get_model) -> None:
+        """Verify node_reviser updates summary/phrasings while keeping locked roles and evidence IDs."""
+        from generation.drafter import node_reviser
+        from schemas.cv_models import BulletPhrasing, ContactHeader, DraftNarrativeOutput
+
+        mock_llm = MagicMock()
+        revised_narrative = DraftNarrativeOutput(
+            contact=ContactHeader(full_name="Alex Mercer", location="Utrecht", phone="000", email="a@example.com"),
+            professional_summary="Revised concise summary aligned to audit feedback.",
+            bullet_phrasings=[
+                BulletPhrasing(
+                    evidence_id="ev_1",
+                    text="Built Kubernetes GitOps platform cutting deployment times by 40%.",
+                )
+            ],
+        )
+        mock_structured = MagicMock()
+        mock_structured.invoke.return_value = revised_narrative
+        mock_llm.with_structured_output.return_value = mock_structured
+        mock_get_model.return_value = mock_llm
+
+        state: CVPipelineState = {
+            "job_description": "Platform Architect",
+            "draft_cv": "# Alex Mercer\n\n## Professional Summary\nOld summary.",
+            "audit_feedback": "1. Tighten summary scope.",
+            "selected_entries": [
+                "--- CAREER ENTRY: northstar.md | START_DATE: 2024-04-01 ---\n"
+                "---\ntitle: Platform Architect\norganization: Northstar Systems\n"
+                "location: Utrecht\nstart: 2024-04-01\nend: Present\n---\n"
+                "## Achievements\n- Built Kubernetes GitOps platform cutting deployment times by 40%.\n"
+            ],
+            "selection_manifest": {
+                "selected_evidence": [
+                    {
+                        "id": "ev_1",
+                        "source_ref": "wiki/experiences/northstar#achievement-1",
+                        "source_files": ["cv.pdf"],
+                        "source_type": "experience",
+                        "role_or_project": "Platform Architect",
+                        "text": "Built Kubernetes GitOps platform cutting deployment times by 40%.",
+                    }
+                ]
+            },
+            "long_draft": {
+                "synthesized_roles": [
+                    {
+                        "role_slug": "northstar",
+                        "title": "Platform Architect",
+                        "organization": "Northstar Systems",
+                        "location": "Utrecht",
+                        "dates_display": "Apr 2024 - Present",
+                        "is_old_role": False,
+                        "bullets": [
+                            {
+                                "text": "Old verbose Kubernetes bullet cutting deployment times by 40%.",
+                                "evidence_ids": ["ev_1"],
+                            }
+                        ],
+                    }
+                ],
+                "selected_non_role_entities": [],
+            },
+            "audit_revision_count": 0,
+            "compression_count": 1,
+        }
+        res = node_reviser(state)
+        assert res["audit_revision_count"] == 1
+        assert res["compression_count"] == 0
+        assert "Revised concise summary aligned to audit feedback." in res["draft_cv"]
+        assert res["structured_cv"]["experience_roles"][0]["bullet_evidence_ids"] == [["ev_1"]]
+
     def test_reconcile_location_and_track_strategies(self) -> None:
         """Verify deterministic reconciliation of country strategy and IC vs management/executive track."""
         from generation.strategy import reconcile_location_strategy, reconcile_track_strategy

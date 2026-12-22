@@ -7,6 +7,12 @@ regions:
 - Remote
 - Anywhere
 - International
+aliases:
+- global-remote
+- worldwide
+- global
+- international
+is_fallback: false
 focus:
 - Async Communication
 - Distributed Systems
@@ -14,6 +20,13 @@ focus:
 - High Impact
 pdf_template: templates/base.css
 max_pages: 2
+language_locale: "en-GB"
+earlier_career_policy:
+  cutoff_years_since_end: 15
+  anchor_tenure_min_years: 5
+  relevance_promotion_threshold: 75
+  render_mode: compact_bullets
+  include_technologies_line: false
 created: 2026-09-20
 updated: 2026-09-20
 ---

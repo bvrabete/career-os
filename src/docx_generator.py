@@ -17,6 +17,7 @@ from docx.shared import Inches, Pt, RGBColor
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
+from docx_themes import resolve_docx_theme as _resolve_docx_theme
 from utils import (
     clean_markdown_wrapper as _clean_markdown_wrapper,
     normalize_markdown_tables,
@@ -343,46 +344,6 @@ def _add_standard_paragraph(
     )
 
 
-def _resolve_docx_theme(template: str | None) -> dict[str, Any]:
-    """Resolve margins, color tokens, font family, and font sizes for the given DOCX template."""
-    name = (template or "base").lower()
-    if "compact" in name:
-        return {
-            "font_family": "Arial",
-            "margin": Inches(0.55),
-            "primary": RGBColor(26, 54, 93),
-            "secondary": RGBColor(74, 85, 104),
-            "text": RGBColor(45, 55, 72),
-            "body_size": Pt(9.5),
-            "title_size": Pt(18),
-            "heading_size": Pt(11.5),
-            "space_after": Pt(2),
-        }
-    if "executive" in name:
-        return {
-            "font_family": "Arial",
-            "margin": Inches(0.75),
-            "primary": RGBColor(15, 34, 64),
-            "secondary": RGBColor(90, 101, 120),
-            "text": RGBColor(45, 55, 72),
-            "body_size": Pt(10.5),
-            "title_size": Pt(22),
-            "heading_size": Pt(13),
-            "space_after": Pt(3),
-        }
-    return {
-        "font_family": "Arial",
-        "margin": Inches(0.75),
-        "primary": RGBColor(19, 56, 75),
-        "secondary": RGBColor(102, 109, 137),
-        "text": RGBColor(40, 40, 40),
-        "body_size": Pt(10.0),
-        "title_size": Pt(20),
-        "heading_size": Pt(12.5),
-        "space_after": Pt(2.5),
-    }
-
-
 def _render_heading_token(doc: Any, tag: str, text: str, theme: dict[str, Any]) -> None:
     """Dispatch a CommonMark heading token (h1-h4) to the matching semantic Word Heading style."""
     clean_text = text.strip()
@@ -455,15 +416,40 @@ def _render_ast_tokens(doc: Any, tokens: list[Token], theme: dict[str, Any]) -> 
         i += 1
 
 
-def generate_docx(md_content: str, output_path: str, template: str | None = None) -> bool:
+def _set_document_language(doc: Any, language_locale: str | None) -> None:
+    """Set Word proofing language (w:lang) in styles.xml when provided by the active strategy."""
+    locale = (language_locale or "").strip()
+    if not locale:
+        return
+    lang_tag = qn("w:lang")
+    updated = False
+    for lang_el in doc.styles.element.iter(lang_tag):
+        lang_el.set(qn("w:val"), locale)
+        lang_el.set(qn("w:eastAsia"), locale)
+        updated = True
+    if not updated and "Normal" in doc.styles:
+        r_pr = doc.styles["Normal"].element.get_or_add_rPr()
+        lang_el = OxmlElement("w:lang")
+        lang_el.set(qn("w:val"), locale)
+        lang_el.set(qn("w:eastAsia"), locale)
+        r_pr.append(lang_el)
+
+
+def generate_docx(
+    md_content: str,
+    output_path: str,
+    template: str | None = None,
+    language_locale: str | None = None,
+) -> bool:
     """
     Convert Markdown content to a Word Document (.docx) using CommonMark AST (markdown-it-py)
     and pure-Python python-docx, ensuring 100% OS-independence and Workday/ATS compliance.
-    Supports selectable themes ('base', 'executive', 'compact').
+    Supports selectable themes ('base', 'executive', 'compact') and strategy proofing locale.
     """
     logger.info(f"Generating pure-Python DOCX for {output_path} (theme: {template or 'base'})...")
     try:
         doc = docx.Document()
+        _set_document_language(doc, language_locale)
         theme = _resolve_docx_theme(template)
 
         for section in doc.sections:

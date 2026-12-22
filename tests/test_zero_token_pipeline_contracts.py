@@ -294,9 +294,12 @@ class TestZeroTokenPipelineContracts:
                 "all_candidate_skills": ["Python", "Kubernetes"],
             }
         )
-        assert audit_cmd["hr_review_status"] == "review_required"
-        assert "Add metrics" in audit_cmd["hr_review_critique"]
-        assert "compression_count" not in audit_cmd
+        audit_res = (
+            audit_cmd.update if (hasattr(audit_cmd, "update") and isinstance(audit_cmd.update, dict)) else audit_cmd
+        )
+        assert audit_res["hr_review_status"] == "review_required"
+        assert "Add metrics" in audit_res["hr_review_critique"]
+        assert "compression_count" not in audit_res
 
     def test_kb_cleanup_normalize_frontmatter_and_extract_voice(self) -> None:
         """normalize_wiki_frontmatter quotes unquoted wikilinks and creates missing company entity files."""

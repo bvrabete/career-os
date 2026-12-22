@@ -260,7 +260,8 @@ updated: {today_str}
         )
         if args.generate_docx:
             docx_template = args.template or final_state.get("docx_template", "base")
-            generate_docx(draft, str(dossier_dir / "cv.docx"), template=docx_template)
+            docx_locale = str(getattr(final_state.get("strategy_metadata"), "language_locale", "") or "") or None
+            generate_docx(draft, str(dossier_dir / "cv.docx"), template=docx_template, language_locale=docx_locale)
         if args.generate_pdf:
             pdf_template = args.template or final_state.get("pdf_template", "templates/base.css")
             generate_pdf(draft, str(dossier_dir / "cv.pdf"), pdf_template)
