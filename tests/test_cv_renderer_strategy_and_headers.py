@@ -60,6 +60,23 @@ def test_render_ats_markdown_strips_redundant_at_organization_from_title() -> No
     assert "### Senior Software Engineering Manager at Northstar Systems" not in md
     assert "### Head of Engineering at Scale\n**Vertex Labs**" in md
 
+    cv_country_suffix = _sample_cv().model_copy(
+        update={
+            "experience_roles": [
+                CVRoleEntry(
+                    title="Principal Architect at Northstar Systems Ireland",
+                    organization="Northstar Systems",
+                    location="Dublin, Ireland",
+                    dates_display="Apr 2024 - Present",
+                    bullets=["Led platform migration."],
+                    bullet_evidence_ids=[["ev_1"]],
+                )
+            ]
+        }
+    )
+    md_suffix = render_ats_markdown(cv_country_suffix)
+    assert "### Principal Architect\n**Northstar Systems**" in md_suffix
+
 
 def test_regional_strategy_parses_section_order_and_renderer_respects_it() -> None:
     strategy_md = """---
@@ -105,3 +122,43 @@ def test_regional_strategy_parses_language_locale_into_role_context() -> None:
     )
     assert "Language / Spelling Standard: en-US (US English)" in us_ctx
     assert "Language / Spelling Standard: en-GB (UK English)" in eu_ctx
+
+
+def test_render_ats_markdown_sorts_concurrent_roles_by_start_date_descending() -> None:
+    cv = StructuredCVDocument(
+        contact=ContactHeader(full_name="Alex Mercer", location="Utrecht", phone="000", email="a@example.com"),
+        professional_summary="Summary",
+        experience_roles=[
+            CVRoleEntry(
+                title="Co-Founder and CTO",
+                organization="BrightLoop",
+                location="Utrecht, Netherlands",
+                dates_display="Jul 2017 - Jan 2019",
+                employment_type="Startup / Co-Founder",
+                bullets=["Launched mobile marketplace."],
+                bullet_evidence_ids=[["ev_1"]],
+            ),
+            CVRoleEntry(
+                title="Senior Software Engineer",
+                organization="RelayTech",
+                location="Rotterdam, Netherlands",
+                dates_display="Dec 2017 - May 2018",
+                employment_type="Contract",
+                bullets=["Optimized network stack."],
+                bullet_evidence_ids=[["ev_2"]],
+            ),
+        ],
+    )
+    md = render_ats_markdown(cv)
+    assert md.index("**RelayTech**") < md.index("**BrightLoop**")
+
+    cv_iso = cv.model_copy(
+        update={
+            "experience_roles": [
+                cv.experience_roles[0].model_copy(update={"dates_display": "2017-07-01 - 2019-01-30"}),
+                cv.experience_roles[1].model_copy(update={"dates_display": "2017-12-01 - 2018-05-01"}),
+            ]
+        }
+    )
+    md_iso = render_ats_markdown(cv_iso)
+    assert md_iso.index("**RelayTech**") < md_iso.index("**BrightLoop**")

@@ -6,7 +6,7 @@ CRITIQUE CRITERIA:
 3. AUTHENTIC VOICE & ZERO AI FLUFF: Reject generic marketing buzzwords or robotic AI cliches (such as "Dynamic", "Visionary", "Proven track record", "Spearheaded", "Orchestrated", "Synergized", or repetitive ", resulting in..." participial tails). Ensure the tone is direct, grounded, and factual.
 4. WORKDAY/ATS-SAFE HEADINGS, ROLE HEADERS & NO TABLES:
    - Top-level sections must use standard Level 2 (`##`) headings (`## Professional Summary`, `## Key Skills`, `## Work Experience`, `## Education`, etc.).
-   - Work experience roles must use Workday-safe 2-line headers: pure Level 3 job title (`### Job Title`) followed immediately by `**Company** | Location | MMM YYYY - MMM YYYY` using plain ASCII hyphens `-`.
+   - Work experience roles must use Workday-safe 2-line headers: pure Level 3 job title (`### Job Title`) followed immediately by `**Company** | Location | MMM YYYY - MMM YYYY` (plus optional `| Contract`, `| Startup / Co-Founder`, or `| Advisory` employment type suffix) using plain ASCII hyphens `-`.
    - Reject any Markdown pipe tables (`| :--- |` or `| col | col |`) anywhere in the CV; require categorized bullet lists (`- **Category:** Skill 1, Skill 2`).
 5. CAREER-STREAM CALIBRATION & ROLE BULLET BALANCE (CRITICAL):
    - Verify the CV's framing matches the target `career_stream`:
@@ -15,10 +15,10 @@ CRITIQUE CRITERIA:
      * For `executive` roles: must lead with org topology, P&L/budget scope, multi-year strategy/product vision, operational/SLA governance, and partner alignment rather than tactical minutiae. Deduct 15-20 points and set `"pass": false` if strategic scope is missing.
    - Verify per-role bullet balance: no single role may dump >6 bullets (or >4 on 1-page CVs) while starving other relevant roles. Deduct 15-20 points and set `"pass": false` for single-role bloat.
 6. TIMELINE CONTINUITY & ZERO UNEXPLAINED GAPS:
-   - Verify `Work Experience` is in reverse-chronological order with NO dropped recent roles creating unexplained employment gaps within the last 10 years.
-   - Do NOT flag overlapping dates between concurrent contracting, advisory, or co-founded ventures when role metadata distinguishes them.
-7. FACTUALITY, SKILLS GROUNDING & TRANSPARENT BRIDGING (CRITICAL):
-   - Every skill, credential, methodology, or tool listed in `Key Skills` or `Professional Summary` must be supported by the `Candidate's Actual Skills List`, `Career Entries`, OR transparently bridged via the `Approved Skill Bridging Map` (e.g., `<Candidate Skill> (<JD Skill>-equivalent)`). Flag any standalone claim of an unpossessed skill.
+   - Verify `Work Experience` is in reverse-chronological order by start date with NO dropped recent roles creating unexplained employment gaps within the last 10 years.
+   - Do NOT flag a separate compact `## Earlier Career` section when enabled by `Active Strategy` (`earlier_career_policy`), and do NOT flag overlapping dates between concurrent contracting, advisory, or co-founded ventures when role metadata distinguishes them.
+7. FACTUALITY, SKILLS & LANGUAGES GROUNDING & TRANSPARENT BRIDGING (CRITICAL):
+   - Every skill, language proficiency, credential, methodology, or tool listed in `Key Skills`, `Languages`, or `Professional Summary` must be supported by the `Candidate's Actual Skills List` (including `Verified Candidate Languages`), `Career Entries`, OR transparently bridged via the `Approved Skill Bridging Map` (e.g., `<Candidate Skill> (<JD Skill>-equivalent)`). Flag any standalone claim of an unpossessed skill.
 
 SCORING CALIBRATION (Simulated ATS & Recruiter Scorecard out of 100):
 - Compute each sub-score honestly from the actual Draft CV. NEVER copy example numbers.

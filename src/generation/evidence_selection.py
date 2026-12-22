@@ -1,6 +1,7 @@
 """Marginal coverage optimization engine for evidence selection in CareerOS."""
 
 import logging
+import math
 import uuid
 
 from generation.state import EvidenceItem, JobRequirement, SelectionConfig, SelectionManifest
@@ -178,7 +179,7 @@ def _find_best_candidate(
             config,
         )
         words_denom = max(15, item.estimated_words)
-        utility_density = utility / (words_denom / 25.0)  # normalized by 25-word chunk
+        utility_density = utility / math.sqrt(words_denom / 25.0)
 
         if utility_density > best_utility:
             best_utility = utility_density

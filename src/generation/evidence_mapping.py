@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage
 
 from generation.formatting import invoke_structured_llm
 from generation.helpers import _parse_yaml_frontmatter_from_text, load_prompt, strip_wikilinks
+from generation.star_cleaning import coalesce_star_achievements
 from generation.state import EvidenceItem, JobRequirement, RequirementSupport
 from kb_config import get_model_for_step
 from schemas.cv_models import RequirementMapperOutput, RoleEvidenceMappingOutput
@@ -199,8 +200,7 @@ def extract_candidate_evidence_items(
             if isinstance(achievements, str):
                 achievements = [a.strip() for a in achievements.split("\n") if a.strip()]
 
-            for b_idx, bullet in enumerate(achievements):
-                bullet_str = str(bullet).strip("- *• \t")
+            for b_idx, bullet_str in enumerate(coalesce_star_achievements(achievements)):
                 if len(bullet_str) < 10:
                     continue
                 role_source = str(exp.get("source_ref") or exp.get("title") or "experience")

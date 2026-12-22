@@ -370,7 +370,18 @@ def test_compiled_graph_overflow_routes_through_compressor(
         "DRAFTING": FaithfulStructuredModel(responder=_drafter),
         "COMPRESSION": FaithfulStructuredModel(responder=_compressor),
         "AUDIT": FaithfulStructuredModel(
-            responder=lambda *_: json.dumps({"ats_scorecard": {"overall_score": 85}, "status": "PASS", "critique": "Ok"})
+            responder=lambda *_: json.dumps(
+                {
+                    "pass": True,
+                    "ats_score": {
+                        "skills_match": {"score": 45, "max": 50, "justification": "Strong match."},
+                        "outcomes_impact": {"score": 25, "max": 30, "justification": "Strong metrics."},
+                        "domain_context": {"score": 18, "max": 20, "justification": "Good fit."},
+                        "total_score": 88,
+                    },
+                    "rewrite_checklist": [],
+                }
+            )
         ),
     }
     _patch_graph_dependencies(monkeypatch, wiki_dir, step_models)

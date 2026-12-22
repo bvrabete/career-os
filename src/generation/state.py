@@ -401,6 +401,7 @@ class CVPipelineState(TypedDict, total=False):
     evidence_validation: dict[str, Any]
     hr_review_critique: str
     hr_review_status: str
+    audit_revision_count: int
 
 
 __all__ = [

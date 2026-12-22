@@ -1,5 +1,6 @@
 from pathlib import Path
 from unittest.mock import patch
+import zipfile
 
 from docx import Document
 from docx.shared import RGBColor
@@ -159,6 +160,14 @@ Paragraph here."""
         assert out_comp.exists()
         exec_doc = Document(str(out_exec))
         assert any(run.font.name == "Arial" for p in exec_doc.paragraphs for run in p.runs)
+
+    def test_generate_docx_sets_proofing_language_from_locale(self, tmp_path: Path) -> None:
+        out_gb = tmp_path / "uk.docx"
+        assert generate_docx("# Sample CV\n\n- Modernised platform.", str(out_gb), language_locale="en-GB")
+        with zipfile.ZipFile(out_gb) as zf:
+            styles_xml = zf.read("word/styles.xml").decode("utf-8")
+        assert 'w:val="en-GB"' in styles_xml
+        assert 'w:val="en-US"' not in styles_xml
 
     def test_generate_docx_failure(self) -> None:
         res = generate_docx("# Simple MD", "")

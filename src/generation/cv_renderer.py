@@ -126,7 +126,7 @@ def _strip_redundant_org_suffix(title: str, organization: str) -> str:
     org_clean = sanitize_ats_ascii(organization.strip())
     if not org_clean:
         return title_clean
-    pattern = re.compile(rf"\s+at\s+{re.escape(org_clean)}\s*$", re.IGNORECASE)
+    pattern = re.compile(rf"\s+at\s+{re.escape(org_clean)}\b.*$", re.IGNORECASE)
     stripped = pattern.sub("", title_clean).strip()
     return stripped or title_clean
 
@@ -316,6 +316,12 @@ def _render_languages(items: list[LanguageItem]) -> list[str]:
     return lines if len(lines) > 1 else []
 
 
+_MONTH_MAP: dict[str, int] = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
+
 def _extract_role_year_bounds(dates_display: str) -> tuple[int, int]:
     """Return (end_year, start_year) parsed from a role's dates_display string."""
     current_year = datetime.date.today().year
@@ -331,12 +337,26 @@ def _extract_role_year_bounds(dates_display: str) -> tuple[int, int]:
     return 0, 0
 
 
+def _extract_role_sort_key(dates_display: str) -> tuple[int, int, int, int]:
+    """Return reverse-chronological sort key (is_present, start_year, start_month, end_year)."""
+    text = dates_display or ""
+    is_present = 1 if re.search(r"\b(present|current|ongoing)\b", text, re.IGNORECASE) else 0
+    end_year, start_year = _extract_role_year_bounds(text)
+    iso_match = re.search(r"\b(?:19|20)\d{2}-(\d{2})\b", text)
+    if iso_match:
+        start_month = int(iso_match.group(1))
+    else:
+        month_match = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", text, re.IGNORECASE)
+        start_month = _MONTH_MAP.get(month_match.group(1).lower()[:3], 0) if month_match else 0
+    return (is_present, start_year, start_month, end_year)
+
+
 def _reconcile_earlier_career_roles(
     roles: list[CVRoleEntry],
     earlier_roles: list[CVRoleEntry],
     cutoff_years: int = 15,
 ) -> tuple[list[CVRoleEntry], list[CVRoleEntry]]:
-    """Promote recent roles from earlier_roles and always sort experience_roles reverse-chronologically."""
+    """Promote recent roles from earlier_roles and always sort experience_roles reverse-chronologically by start date."""
     current_year = datetime.date.today().year
     promoted: list[CVRoleEntry] = []
     true_earlier: list[CVRoleEntry] = []
@@ -347,19 +367,12 @@ def _reconcile_earlier_career_roles(
         else:
             true_earlier.append(role)
     merged = list(roles) + promoted
-    merged.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
+    merged.sort(key=lambda r: _extract_role_sort_key(r.dates_display), reverse=True)
     return merged, true_earlier
 
 
 _DEFAULT_SECTION_ORDER: tuple[str, ...] = (
-    "summary",
-    "skills",
-    "experience",
-    "earlier_career",
-    "patents",
-    "projects",
-    "education",
-    "languages",
+    "summary", "skills", "experience", "earlier_career", "patents", "projects", "education", "languages",
 )
 
 
