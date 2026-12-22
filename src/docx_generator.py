@@ -17,6 +17,7 @@ from docx.shared import Inches, Pt, RGBColor
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
+from docx_themes import resolve_docx_theme as _resolve_docx_theme
 from utils import (
     clean_markdown_wrapper as _clean_markdown_wrapper,
     normalize_markdown_tables,
@@ -55,6 +56,7 @@ def add_hyperlink(
     bold: bool = False,
     italic: bool = False,
     font_size: Any | None = None,
+    font_family: str = "Arial",
 ) -> Any:
     """Add an XML hyperlink (clickable link) to a paragraph using python-docx relationships."""
     part = paragraph.part
@@ -67,8 +69,8 @@ def add_hyperlink(
     r_pr = OxmlElement("w:rPr")
 
     r_fonts = OxmlElement("w:rFonts")
-    r_fonts.set(qn("w:ascii"), "Calibri")
-    r_fonts.set(qn("w:hAnsi"), "Calibri")
+    r_fonts.set(qn("w:ascii"), font_family)
+    r_fonts.set(qn("w:hAnsi"), font_family)
     r_pr.append(r_fonts)
 
     if font_size is not None:
@@ -124,6 +126,7 @@ def _render_inline_children(
     children: list[Token],
     code_color: RGBColor | None = None,
     link_font_size: Any | None = None,
+    font_family: str = "Arial",
 ) -> None:
     """Walk markdown-it inline tokens and append formatted runs and XML hyperlinks."""
     bold_depth = 0
@@ -156,6 +159,7 @@ def _render_inline_children(
                     bold=bold_depth > 0,
                     italic=italic_depth > 0,
                     font_size=link_font_size,
+                    font_family=font_family,
                 )
             else:
                 _append_styled_run(paragraph, child.content, bold=bold_depth > 0, italic=italic_depth > 0)
@@ -172,11 +176,18 @@ def add_formatted_runs(
     text: str,
     code_color: RGBColor | None = None,
     link_font_size: Any | None = None,
+    font_family: str = "Arial",
 ) -> None:
     """Parse inline Markdown (bold, italic, code, links) via CommonMark AST and append to paragraph."""
     tokens = _MD_PARSER.parseInline(text, {})
     if tokens and tokens[0].children:
-        _render_inline_children(paragraph, tokens[0].children, code_color=code_color, link_font_size=link_font_size)
+        _render_inline_children(
+            paragraph,
+            tokens[0].children,
+            code_color=code_color,
+            link_font_size=link_font_size,
+            font_family=font_family,
+        )
     elif text:
         paragraph.add_run(text)
 
@@ -186,75 +197,72 @@ def _style_paragraph_runs(
     font_size: Any,
     default_color: RGBColor,
     force_color: bool = False,
+    font_family: str = "Arial",
 ) -> None:
-    """Apply consistent Calibri font family, size, and color to all runs in a paragraph."""
+    """Apply consistent font family, size, and color to all runs in a paragraph."""
     for run in paragraph.runs:
-        run.font.name = "Calibri"
+        run.font.name = font_family
         run.font.size = font_size
         if force_color or not run.font.color.rgb:
             run.font.color.rgb = default_color
 
 
-def _add_title_header(doc: Any, text: str, color_primary: RGBColor, title_size: Any = Pt(22)) -> None:
+def _add_heading_run(
+    doc: Any,
+    level: int,
+    text: str,
+    color_primary: RGBColor,
+    font_size: Any,
+    font_family: str,
+    space_before: Any,
+    space_after: Any,
+    center: bool = False,
+    left_indent: Any | None = None,
+) -> None:
+    """Create a semantic Word Heading paragraph and append a formatted non-italic bold run."""
+    p = doc.add_heading(level=level)
+    if center:
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.keep_with_next = True
+    p.paragraph_format.space_before = space_before
+    p.paragraph_format.space_after = space_after
+    if left_indent is not None:
+        p.paragraph_format.left_indent = left_indent
+
+    run = p.add_run(text)
+    run.bold = True
+    run.italic = False
+    run.font.name = font_family
+    run.font.size = font_size
+    run.font.color.rgb = color_primary
+
+
+def _add_title_header(
+    doc: Any, text: str, color_primary: RGBColor, title_size: Any = Pt(22), font_family: str = "Arial"
+) -> None:
     """Format and add the main candidate name as semantic Word Heading 1."""
-    p = doc.add_heading(level=1)
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.keep_with_next = True
-    p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.space_after = Pt(4)
-
-    run = p.add_run(text)
-    run.bold = True
-    run.italic = False
-    run.font.name = "Calibri"
-    run.font.size = title_size
-    run.font.color.rgb = color_primary
+    _add_heading_run(doc, 1, text, color_primary, title_size, font_family, Pt(0), Pt(4), center=True)
 
 
-def _add_section_header(doc: Any, text: str, color_primary: RGBColor, heading_size: Any = Pt(13)) -> None:
+def _add_section_header(
+    doc: Any, text: str, color_primary: RGBColor, heading_size: Any = Pt(13), font_family: str = "Arial"
+) -> None:
     """Format and add a top-level CV section header as semantic Word Heading 2."""
-    p = doc.add_heading(level=2)
-    p.paragraph_format.keep_with_next = True
-    p.paragraph_format.space_before = Pt(12)
-    p.paragraph_format.space_after = Pt(4)
-    p.paragraph_format.left_indent = Inches(0)
-
-    run = p.add_run(text)
-    run.bold = True
-    run.italic = False
-    run.font.name = "Calibri"
-    run.font.size = heading_size
-    run.font.color.rgb = color_primary
+    _add_heading_run(doc, 2, text, color_primary, heading_size, font_family, Pt(12), Pt(4), left_indent=Inches(0))
 
 
-def _add_subsection_header(doc: Any, text: str, color_primary: RGBColor) -> None:
+def _add_subsection_header(
+    doc: Any, text: str, color_primary: RGBColor, font_family: str = "Arial"
+) -> None:
     """Format and add a role title header as semantic Word Heading 3 (bold, non-italic for Workday ATS)."""
-    p = doc.add_heading(level=3)
-    p.paragraph_format.keep_with_next = True
-    p.paragraph_format.space_before = Pt(9)
-    p.paragraph_format.space_after = Pt(2)
-
-    run = p.add_run(text)
-    run.bold = True
-    run.italic = False
-    run.font.name = "Calibri"
-    run.font.size = Pt(11.5)
-    run.font.color.rgb = color_primary
+    _add_heading_run(doc, 3, text, color_primary, Pt(11.5), font_family, Pt(9), Pt(2))
 
 
-def _add_role_header(doc: Any, text: str, color_primary: RGBColor) -> None:
+def _add_role_header(
+    doc: Any, text: str, color_primary: RGBColor, font_family: str = "Arial"
+) -> None:
     """Format and add a level-4 sub-header as semantic Word Heading 4."""
-    p = doc.add_heading(level=4)
-    p.paragraph_format.keep_with_next = True
-    p.paragraph_format.space_before = Pt(8)
-    p.paragraph_format.space_after = Pt(2)
-
-    run = p.add_run(text)
-    run.bold = True
-    run.italic = False
-    run.font.name = "Calibri"
-    run.font.size = Pt(10.5)
-    run.font.color.rgb = color_primary
+    _add_heading_run(doc, 4, text, color_primary, Pt(10.5), font_family, Pt(8), Pt(2))
 
 
 def _add_horizontal_rule(doc: Any) -> None:
@@ -283,6 +291,7 @@ def _add_bullet_item(
     space_after: Any = Pt(3),
     style_name: str = "List Bullet",
     code_color: RGBColor | None = None,
+    font_family: str = "Arial",
 ) -> None:
     """Format and add a bullet or numbered list item to the document."""
     p = doc.add_paragraph(style=style_name)
@@ -290,8 +299,8 @@ def _add_bullet_item(
     p.paragraph_format.space_after = space_after
     p.paragraph_format.line_spacing = 1.2
 
-    add_formatted_runs(p, text, code_color=code_color, link_font_size=body_size)
-    _style_paragraph_runs(p, body_size, color_text)
+    add_formatted_runs(p, text, code_color=code_color, link_font_size=body_size, font_family=font_family)
+    _style_paragraph_runs(p, body_size, color_text, font_family=font_family)
 
 
 def _add_standard_paragraph(
@@ -303,6 +312,7 @@ def _add_standard_paragraph(
     body_size: Any = Pt(10.5),
     is_contact_override: bool | None = None,
     code_color: RGBColor | None = None,
+    font_family: str = "Arial",
 ) -> None:
     """Format and add a standard body paragraph or centered contact info line."""
     p = doc.add_paragraph()
@@ -324,50 +334,14 @@ def _add_standard_paragraph(
         p.paragraph_format.space_after = Pt(8)
 
     target_size = Pt(9.5) if is_contact_line else body_size
-    add_formatted_runs(p, line, code_color=code_color, link_font_size=target_size)
+    add_formatted_runs(p, line, code_color=code_color, link_font_size=target_size, font_family=font_family)
     _style_paragraph_runs(
         p,
         target_size,
         color_secondary if is_contact_line else color_text,
         force_color=is_contact_line,
+        font_family=font_family,
     )
-
-
-def _resolve_docx_theme(template: str | None) -> dict[str, Any]:
-    """Resolve margins, color tokens, and font sizes for the given DOCX template."""
-    name = (template or "base").lower()
-    if "compact" in name:
-        return {
-            "margin": Inches(0.55),
-            "primary": RGBColor(26, 54, 93),
-            "secondary": RGBColor(74, 85, 104),
-            "text": RGBColor(45, 55, 72),
-            "body_size": Pt(9.5),
-            "title_size": Pt(18),
-            "heading_size": Pt(11.5),
-            "space_after": Pt(2),
-        }
-    if "executive" in name:
-        return {
-            "margin": Inches(0.75),
-            "primary": RGBColor(15, 34, 64),
-            "secondary": RGBColor(90, 101, 120),
-            "text": RGBColor(45, 55, 72),
-            "body_size": Pt(10.5),
-            "title_size": Pt(22),
-            "heading_size": Pt(13),
-            "space_after": Pt(3),
-        }
-    return {
-        "margin": Inches(0.75),
-        "primary": RGBColor(19, 56, 75),
-        "secondary": RGBColor(102, 109, 137),
-        "text": RGBColor(40, 40, 40),
-        "body_size": Pt(10.0),
-        "title_size": Pt(20),
-        "heading_size": Pt(12.5),
-        "space_after": Pt(2.5),
-    }
 
 
 def _render_heading_token(doc: Any, tag: str, text: str, theme: dict[str, Any]) -> None:
@@ -375,14 +349,17 @@ def _render_heading_token(doc: Any, tag: str, text: str, theme: dict[str, Any]) 
     clean_text = text.strip()
     if not clean_text:
         return
+    font_family = theme.get("font_family", "Arial")
     if tag == "h1":
-        _add_title_header(doc, clean_text, theme["primary"], title_size=theme["title_size"])
+        _add_title_header(doc, clean_text, theme["primary"], title_size=theme["title_size"], font_family=font_family)
     elif tag == "h2":
-        _add_section_header(doc, clean_text, theme["primary"], heading_size=theme["heading_size"])
+        _add_section_header(
+            doc, clean_text, theme["primary"], heading_size=theme["heading_size"], font_family=font_family
+        )
     elif tag == "h3":
-        _add_subsection_header(doc, clean_text, theme["primary"])
+        _add_subsection_header(doc, clean_text, theme["primary"], font_family=font_family)
     else:
-        _add_role_header(doc, clean_text, theme["primary"])
+        _add_role_header(doc, clean_text, theme["primary"], font_family=font_family)
 
 
 def _render_ast_tokens(doc: Any, tokens: list[Token], theme: dict[str, Any]) -> None:
@@ -419,6 +396,7 @@ def _render_ast_tokens(doc: Any, tokens: list[Token], theme: dict[str, Any]) -> 
                     space_after=theme["space_after"],
                     style_name=list_stack[-1],
                     code_color=theme["primary"],
+                    font_family=theme.get("font_family", "Arial"),
                 )
             else:
                 _add_standard_paragraph(
@@ -430,6 +408,7 @@ def _render_ast_tokens(doc: Any, tokens: list[Token], theme: dict[str, Any]) -> 
                     body_size=theme["body_size"],
                     is_contact_override=after_h1,
                     code_color=theme["primary"],
+                    font_family=theme.get("font_family", "Arial"),
                 )
             after_h1 = False
             i += 3
@@ -437,15 +416,40 @@ def _render_ast_tokens(doc: Any, tokens: list[Token], theme: dict[str, Any]) -> 
         i += 1
 
 
-def generate_docx(md_content: str, output_path: str, template: str | None = None) -> bool:
+def _set_document_language(doc: Any, language_locale: str | None) -> None:
+    """Set Word proofing language (w:lang) in styles.xml when provided by the active strategy."""
+    locale = (language_locale or "").strip()
+    if not locale:
+        return
+    lang_tag = qn("w:lang")
+    updated = False
+    for lang_el in doc.styles.element.iter(lang_tag):
+        lang_el.set(qn("w:val"), locale)
+        lang_el.set(qn("w:eastAsia"), locale)
+        updated = True
+    if not updated and "Normal" in doc.styles:
+        r_pr = doc.styles["Normal"].element.get_or_add_rPr()
+        lang_el = OxmlElement("w:lang")
+        lang_el.set(qn("w:val"), locale)
+        lang_el.set(qn("w:eastAsia"), locale)
+        r_pr.append(lang_el)
+
+
+def generate_docx(
+    md_content: str,
+    output_path: str,
+    template: str | None = None,
+    language_locale: str | None = None,
+) -> bool:
     """
     Convert Markdown content to a Word Document (.docx) using CommonMark AST (markdown-it-py)
     and pure-Python python-docx, ensuring 100% OS-independence and Workday/ATS compliance.
-    Supports selectable themes ('base', 'executive', 'compact').
+    Supports selectable themes ('base', 'executive', 'compact') and strategy proofing locale.
     """
     logger.info(f"Generating pure-Python DOCX for {output_path} (theme: {template or 'base'})...")
     try:
         doc = docx.Document()
+        _set_document_language(doc, language_locale)
         theme = _resolve_docx_theme(template)
 
         for section in doc.sections:

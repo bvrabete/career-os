@@ -59,6 +59,13 @@ def build_role_context_info(
         if ec_policy is not None
         else ""
     )
+    lang_locale = str(getattr(strat_meta, "language_locale", "") or "").strip()
+    locale_line = (
+        f"Language / Spelling Standard: {lang_locale} "
+        f"({'US English' if lang_locale.lower() == 'en-us' else 'UK English' if lang_locale.lower() == 'en-gb' else lang_locale})\n"
+        if lang_locale
+        else ""
+    )
     return (
         f"\n--- SUBJECT PROFILE (The Truth Source for Contact/Bio) ---\n{subject_info}\n{voice_block}"
         f"\n--- ROLE CONTEXT ---\n"
@@ -73,6 +80,7 @@ def build_role_context_info(
         f"Archetype: {state.get('employer_archetype', 'enterprise_corporate')}\n"
         f"CV Format Expectations: {expectations}\n"
         f"Target Page Budget: {max_pages} Page(s)\n"
+        f"{locale_line}"
         f"{ec_line}"
         f"\n--- REGIONAL TAILORING STRATEGY ({region.upper()}) ---\n{strategy_text}\n"
         f"\n--- CAREER TRACK STRATEGY ({track.upper()}) ---\n{track_strategy_text}\n"

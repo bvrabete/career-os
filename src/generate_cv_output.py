@@ -144,8 +144,9 @@ def _compile_docx(args: argparse.Namespace, draft: str, out_path: Path, final_st
     logger.info("Compiling to Word (docx) format...")
     try:
         template = args.template or final_state.get("docx_template", "base")
+        locale = str(getattr(final_state.get("strategy_metadata"), "language_locale", "") or "") or None
         docx_path = validate_path(out_path.with_suffix(".docx"))
-        if generate_docx(draft, str(docx_path), template=template):
+        if generate_docx(draft, str(docx_path), template=template, language_locale=locale):
             logger.info("Clean DOCX generated at %s", docx_path)
         else:
             logger.error("Word (docx) generation failed.")

@@ -38,6 +38,7 @@ def _validate_and_render_draft(
     cutoff_years: int,
     selected_evidence: list[dict[str, Any]],
     role_catalog: dict[str, dict[str, str]],
+    section_order: list[str] | None = None,
 ) -> tuple[StructuredCVDocument, str]:
     """Validate draft provenance, restore source role metadata, and render the canonical CV."""
     structured_dict, _ = parse_and_render_structured_cv(
@@ -56,6 +57,7 @@ def _validate_and_render_draft(
         strategy_region=region,
         earlier_career_mode=earlier_career_mode,
         cutoff_years=cutoff_years,
+        section_order=section_order,
     )
     return cv_doc, clean_draft
 
@@ -126,6 +128,41 @@ def _assemble_cv_from_long_draft(
     )
 
 
+def _finalize_assembled_cv(
+    assembled_doc: StructuredCVDocument,
+    long_draft: dict[str, Any],
+    selected_evidence: list[dict[str, Any]],
+    role_catalog: dict[str, dict[str, str]],
+    region: str,
+    max_pages: int,
+    earlier_mode: str,
+    cutoff_years: int,
+    section_order: list[str] | None,
+) -> tuple[StructuredCVDocument, str]:
+    """Validate provenance and render canonical Markdown for an assembled StructuredCVDocument."""
+    structured_dict, _ = parse_and_render_structured_cv(
+        assembled_doc.model_dump_json(),
+        region=region,
+        max_pages=max_pages,
+        earlier_career_mode=earlier_mode,
+        cutoff_years=cutoff_years,
+    )
+    cv_doc = StructuredCVDocument.model_validate(structured_dict)
+    allowed_ids = {str(item.get("id")) for item in selected_evidence if item.get("id")}
+    validate_cv_bullet_evidence(cv_doc, allowed_ids)
+    validate_bullet_factual_entailment(cv_doc, selected_evidence)
+    validate_non_role_provenance(cv_doc, long_draft)
+    cv_doc = canonicalize_role_metadata(cv_doc, selected_evidence, role_catalog)
+    clean_draft = render_ats_markdown(
+        cv_doc,
+        strategy_region=region,
+        earlier_career_mode=earlier_mode,
+        cutoff_years=cutoff_years,
+        section_order=section_order,
+    )
+    return cv_doc, clean_draft
+
+
 def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     """Draft, provenance-check, canonicalize, and render the tailored CV."""
     logger.info("--- NODE C: DRAFTER ---")
@@ -142,6 +179,7 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     policy = getattr(strategy_meta, "earlier_career_policy", None)
     earlier_mode = str(getattr(policy, "render_mode", "compact_bullets") or "compact_bullets")
     cutoff_years = int(getattr(policy, "cutoff_years_since_end", 15) or 15)
+    section_order = getattr(strategy_meta, "section_order", None)
 
     long_draft = state.get("long_draft")
     if isinstance(long_draft, dict) and long_draft.get("synthesized_roles"):
@@ -157,24 +195,16 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
             typed_education=state.get("typed_education"),
             typed_languages=state.get("typed_languages"),
         )
-        structured_dict, _ = parse_and_render_structured_cv(
-            assembled_doc.model_dump_json(),
-            region=region,
-            max_pages=max_pages,
-            earlier_career_mode=earlier_mode,
-            cutoff_years=cutoff_years,
-        )
-        cv_doc = StructuredCVDocument.model_validate(structured_dict)
-        allowed_ids = {str(item.get("id")) for item in selected_evidence if item.get("id")}
-        validate_cv_bullet_evidence(cv_doc, allowed_ids)
-        validate_bullet_factual_entailment(cv_doc, selected_evidence)
-        validate_non_role_provenance(cv_doc, long_draft)
-        cv_doc = canonicalize_role_metadata(cv_doc, selected_evidence, role_catalog)
-        clean_draft = render_ats_markdown(
-            cv_doc,
-            strategy_region=region,
-            earlier_career_mode=earlier_mode,
-            cutoff_years=cutoff_years,
+        cv_doc, clean_draft = _finalize_assembled_cv(
+            assembled_doc,
+            long_draft,
+            selected_evidence,
+            role_catalog,
+            region,
+            max_pages,
+            earlier_mode,
+            cutoff_years,
+            section_order,
         )
         return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
 
@@ -182,9 +212,84 @@ def node_drafter(state: CVPipelineState) -> dict[str, Any]:
     response = invoke_drafter_llm_with_fallback(llm, load_prompt("drafter_system.txt"), prompt)
     raw_content = llm_text(response.content)
     cv_doc, clean_draft = _validate_and_render_draft(
-        raw_content, region, max_pages, earlier_mode, cutoff_years, selected_evidence, role_catalog
+        raw_content,
+        region,
+        max_pages,
+        earlier_mode,
+        cutoff_years,
+        selected_evidence,
+        role_catalog,
+        section_order=section_order,
     )
     return {"structured_cv": cv_doc.model_dump(), "draft_cv": clean_draft}
+
+
+def node_reviser(state: CVPipelineState) -> dict[str, Any]:
+    """Apply bounded 1-pass audit feedback to narrative and bullet phrasings under locked provenance."""
+    logger.info("--- NODE G: REVISER ---")
+    revision_count = int(state.get("audit_revision_count") or 0) + 1
+    long_draft = state.get("long_draft")
+    if not isinstance(long_draft, dict) or not long_draft.get("synthesized_roles"):
+        return {"audit_revision_count": revision_count, "compression_count": 0}
+
+    llm = get_model_for_step("DRAFTING")
+    entries = state.get("selected_entries", [])
+    manifest = state.get("selection_manifest") or {}
+    selected_evidence = [
+        item for item in manifest.get("selected_evidence", []) if isinstance(item, dict)
+    ]
+    role_catalog = build_role_catalog(entries)
+    region = str(state.get("target_region") or "emea")
+    max_pages = resolve_max_pages(state)
+    strategy_meta = state.get("strategy_metadata")
+    policy = getattr(strategy_meta, "earlier_career_policy", None)
+    earlier_mode = str(getattr(policy, "render_mode", "compact_bullets") or "compact_bullets")
+    cutoff_years = int(getattr(policy, "cutoff_years_since_end", 15) or 15)
+    section_order = getattr(strategy_meta, "section_order", None)
+
+    evidence_lines = "\n".join(
+        f"- [Evidence ID: {item.get('id', '')}; Source: {item.get('source_ref', '')}; "
+        f"Role/project: {item.get('role_or_project', 'Evidence')}] {item.get('text', '')}"
+        for item in selected_evidence
+    )
+    bridge = state.get("skill_bridging_map") or {}
+    reviser_prompt = (
+        load_prompt("reviser.txt")
+        .replace("{job_description}", str(state.get("job_description") or ""))
+        .replace("{draft_cv}", str(state.get("draft_cv") or ""))
+        .replace("{audit_feedback}", str(state.get("audit_feedback") or ""))
+        .replace("{strategy_info}", str(state.get("strategy_info") or ""))
+        .replace("{skill_bridging_map}", json.dumps(bridge, indent=2) if bridge else "None")
+        .replace("{evidence_manifest}", evidence_lines or "None")
+    )
+    narrative: DraftNarrativeOutput = invoke_structured_llm(
+        llm,
+        DraftNarrativeOutput,
+        [SystemMessage(content=load_prompt("drafter_system.txt")), HumanMessage(content=reviser_prompt)],
+    )
+    assembled_doc = _assemble_cv_from_long_draft(
+        narrative,
+        long_draft,
+        typed_education=state.get("typed_education"),
+        typed_languages=state.get("typed_languages"),
+    )
+    cv_doc, clean_draft = _finalize_assembled_cv(
+        assembled_doc,
+        long_draft,
+        selected_evidence,
+        role_catalog,
+        region,
+        max_pages,
+        earlier_mode,
+        cutoff_years,
+        section_order,
+    )
+    return {
+        "structured_cv": cv_doc.model_dump(),
+        "draft_cv": clean_draft,
+        "audit_revision_count": revision_count,
+        "compression_count": 0,
+    }
 
 
 def _format_non_role_entities(entities: list[dict[str, Any]], source_type: str) -> str:

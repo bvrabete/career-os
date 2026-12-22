@@ -120,9 +120,20 @@ def _normalize_ats_date_range(dates: str) -> str:
     return " ".join(cleaned.split())
 
 
+def _strip_redundant_org_suffix(title: str, organization: str) -> str:
+    """Remove trailing ' at <Organization>' from a role title when it duplicates the company line."""
+    title_clean = sanitize_ats_ascii(title.strip().lstrip("# ").strip())
+    org_clean = sanitize_ats_ascii(organization.strip())
+    if not org_clean:
+        return title_clean
+    pattern = re.compile(rf"\s+at\s+{re.escape(org_clean)}\b.*$", re.IGNORECASE)
+    stripped = pattern.sub("", title_clean).strip()
+    return stripped or title_clean
+
+
 def _render_single_role(role: CVRoleEntry) -> list[str]:
     """Render a single role in Workday-proof 2-line format: H3 Title, then **Company** | Location | Dates."""
-    title_clean = sanitize_ats_ascii(role.title.strip().lstrip("# ").strip())
+    title_clean = _strip_redundant_org_suffix(role.title, role.organization)
     org_clean = sanitize_ats_ascii(role.organization.strip())
     lines = [f"### {title_clean}"]
 
@@ -172,7 +183,7 @@ def _render_earlier_career_bullets(earlier_roles: list[CVRoleEntry]) -> list[str
         return []
     lines = ["## Earlier Career"]
     for role in earlier_roles:
-        title_clean = sanitize_ats_ascii(role.title.strip().lstrip("# ").strip())
+        title_clean = _strip_redundant_org_suffix(role.title, role.organization)
         org_clean = sanitize_ats_ascii(role.organization.strip())
         loc_clean = sanitize_ats_ascii(role.location.strip().strip("*"))
         dates_clean = _normalize_ats_date_range(role.dates_display)
@@ -305,6 +316,12 @@ def _render_languages(items: list[LanguageItem]) -> list[str]:
     return lines if len(lines) > 1 else []
 
 
+_MONTH_MAP: dict[str, int] = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
+
 def _extract_role_year_bounds(dates_display: str) -> tuple[int, int]:
     """Return (end_year, start_year) parsed from a role's dates_display string."""
     current_year = datetime.date.today().year
@@ -320,12 +337,26 @@ def _extract_role_year_bounds(dates_display: str) -> tuple[int, int]:
     return 0, 0
 
 
+def _extract_role_sort_key(dates_display: str) -> tuple[int, int, int, int]:
+    """Return reverse-chronological sort key (is_present, start_year, start_month, end_year)."""
+    text = dates_display or ""
+    is_present = 1 if re.search(r"\b(present|current|ongoing)\b", text, re.IGNORECASE) else 0
+    end_year, start_year = _extract_role_year_bounds(text)
+    iso_match = re.search(r"\b(?:19|20)\d{2}-(\d{2})\b", text)
+    if iso_match:
+        start_month = int(iso_match.group(1))
+    else:
+        month_match = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", text, re.IGNORECASE)
+        start_month = _MONTH_MAP.get(month_match.group(1).lower()[:3], 0) if month_match else 0
+    return (is_present, start_year, start_month, end_year)
+
+
 def _reconcile_earlier_career_roles(
     roles: list[CVRoleEntry],
     earlier_roles: list[CVRoleEntry],
     cutoff_years: int = 15,
 ) -> tuple[list[CVRoleEntry], list[CVRoleEntry]]:
-    """Promote recent roles from earlier_roles and always sort experience_roles reverse-chronologically."""
+    """Promote recent roles from earlier_roles and always sort experience_roles reverse-chronologically by start date."""
     current_year = datetime.date.today().year
     promoted: list[CVRoleEntry] = []
     true_earlier: list[CVRoleEntry] = []
@@ -336,8 +367,29 @@ def _reconcile_earlier_career_roles(
         else:
             true_earlier.append(role)
     merged = list(roles) + promoted
-    merged.sort(key=lambda r: _extract_role_year_bounds(r.dates_display), reverse=True)
+    merged.sort(key=lambda r: _extract_role_sort_key(r.dates_display), reverse=True)
     return merged, true_earlier
+
+
+_DEFAULT_SECTION_ORDER: tuple[str, ...] = (
+    "summary", "skills", "experience", "earlier_career", "patents", "projects", "education", "languages",
+)
+
+
+def _resolve_section_order(section_order: list[str] | None) -> list[str]:
+    """Resolve section render order from strategy, preserving any unmentioned non-empty sections."""
+    if not section_order:
+        return list(_DEFAULT_SECTION_ORDER)
+    resolved: list[str] = []
+    for key in section_order:
+        if key in _DEFAULT_SECTION_ORDER and key not in resolved:
+            resolved.append(key)
+            if key == "experience" and "earlier_career" not in section_order and "earlier_career" not in resolved:
+                resolved.append("earlier_career")
+    for key in _DEFAULT_SECTION_ORDER:
+        if key not in resolved:
+            resolved.append(key)
+    return resolved
 
 
 def render_ats_markdown(
@@ -345,11 +397,13 @@ def render_ats_markdown(
     strategy_region: str = "emea",
     earlier_career_mode: str = "compact_h3",
     cutoff_years: int = 15,
+    section_order: list[str] | None = None,
 ) -> str:
     """
     Deterministic Final-Stage Renderer: converts a validated StructuredCVDocument into
     100% ATS-safe, executive-grade Markdown without any LLM formatting involvement.
     """
+    _ = strategy_region
     blocks: list[list[str]] = []
     header_block = _render_header(cv.contact)
     if header_block:
@@ -370,7 +424,7 @@ def render_ats_markdown(
         "languages": _render_languages(cv.languages),
     }
 
-    order = ["summary", "skills", "experience", "earlier_career", "patents", "projects", "education", "languages"]
+    order = _resolve_section_order(section_order)
     for key in order:
         sec_lines = section_map.get(key, [])
         if sec_lines:

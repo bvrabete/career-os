@@ -1,13 +1,14 @@
 """LangGraph orchestration and compilation for the CV generation pipeline."""
 
 from typing import Any
-from langgraph.graph import END, StateGraph
+from langgraph.graph import StateGraph
 
 from generation.state import CVPipelineState
 from generation.nodes import (
     node_analyzer,
     node_retriever,
     node_drafter,
+    node_reviser,
     node_refiner,
     node_compressor,
     node_auditor,
@@ -28,6 +29,7 @@ def build_graph() -> Any:
     workflow.add_node("analyzer", node_analyzer)
     workflow.add_node("retriever", node_retriever)
     workflow.add_node("drafter", node_drafter)
+    workflow.add_node("reviser", node_reviser)
     workflow.add_node("refiner", node_refiner)  # refiner handles its own Command routing
     workflow.add_node("compressor", node_compressor)
     workflow.add_node("evidence_validator", node_evidence_validator)
@@ -54,6 +56,6 @@ def build_graph() -> Any:
     workflow.add_edge("compressor", "refiner")
 
     workflow.add_edge("evidence_validator", "auditor")
-    workflow.add_edge("auditor", END)
+    workflow.add_edge("reviser", "refiner")
 
     return workflow.compile()

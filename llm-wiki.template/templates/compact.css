@@ -25,7 +25,7 @@
 }
 
 body {
-    font-family: 'Lato', 'Arial', -apple-system, sans-serif;
+    font-family: 'Arial', 'Calibri', -apple-system, sans-serif;
     font-size: 9.4pt;
     line-height: 1.22;
     color: var(--text-color);
@@ -37,7 +37,7 @@ body {
 }
 
 h1 {
-    font-family: 'Lato', sans-serif;
+    font-family: 'Arial', sans-serif;
     font-weight: 800;
     font-size: 16.5pt;
     color: var(--primary-color);
@@ -53,7 +53,7 @@ h1 + p {
 }
 
 h2 {
-    font-family: 'Lato', sans-serif;
+    font-family: 'Arial', sans-serif;
     font-weight: 700;
     font-size: 10.2pt;
     color: var(--primary-color);

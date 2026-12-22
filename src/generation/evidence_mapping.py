@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage
 
 from generation.formatting import invoke_structured_llm
 from generation.helpers import _parse_yaml_frontmatter_from_text, load_prompt, strip_wikilinks
+from generation.star_cleaning import coalesce_star_achievements
 from generation.state import EvidenceItem, JobRequirement, RequirementSupport
 from kb_config import get_model_for_step
 from schemas.cv_models import RequirementMapperOutput, RoleEvidenceMappingOutput
@@ -129,6 +130,10 @@ def parse_asset_entry_to_dict(entry: str, asset_type: str) -> dict[str, Any]:
     body = re.sub(r"^--- [A-Z ]+ ENTRY:.*?---\n", "", entry, flags=re.DOTALL)
     body = re.sub(r"--- END [A-Z ]+ ENTRY ---\s*$", "", body, flags=re.DOTALL)
     body = re.sub(r"^---\n.*?\n---\s*", "", body, flags=re.DOTALL).strip()
+    sources = _coerce_source_files(fm.get("sources"))
+    if not sources:
+        fallback_ref = fm.get("link") or fm.get("url") or fm.get("repo")
+        sources = _coerce_source_files(fallback_ref)
     return {
         "title": str(fm.get("title") or page_name.removesuffix(".md")),
         "description": body,
@@ -136,7 +141,7 @@ def parse_asset_entry_to_dict(entry: str, asset_type: str) -> dict[str, Any]:
         "abstract": body,
         "text": body,
         "source_ref": f"wiki/{folder}/{page_name}",
-        "sources": _coerce_source_files(fm.get("sources")),
+        "sources": sources,
     }
 
 
@@ -195,8 +200,7 @@ def extract_candidate_evidence_items(
             if isinstance(achievements, str):
                 achievements = [a.strip() for a in achievements.split("\n") if a.strip()]
 
-            for b_idx, bullet in enumerate(achievements):
-                bullet_str = str(bullet).strip("- *• \t")
+            for b_idx, bullet_str in enumerate(coalesce_star_achievements(achievements)):
                 if len(bullet_str) < 10:
                     continue
                 role_source = str(exp.get("source_ref") or exp.get("title") or "experience")

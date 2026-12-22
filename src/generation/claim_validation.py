@@ -7,17 +7,19 @@ from schemas.cv_models import CompressionDecision, StructuredCVDocument
 
 
 def validate_selected_evidence_catalog(selected_evidence: list[dict[str, object]]) -> set[str]:
-    """Require unique selected evidence IDs with a wiki record and raw source file."""
+    """Require unique selected evidence IDs with a wiki record and, for experiences, raw source files."""
     if not selected_evidence:
         raise ValueError("No selected source-backed evidence is available for CV generation.")
     evidence_ids: set[str] = set()
     for item in selected_evidence:
         evidence_id = str(item.get("id") or "")
         source_ref = str(item.get("source_ref") or "")
+        source_type = str(item.get("source_type") or "experience")
         source_files = item.get("source_files")
         if not evidence_id or evidence_id in evidence_ids:
             raise ValueError(f"Selected evidence ID is missing or duplicated: {evidence_id or '<empty>'}.")
-        if not source_ref or not isinstance(source_files, list) or not source_files:
+        has_source_files = isinstance(source_files, list) and bool(source_files)
+        if not source_ref or (source_type == "experience" and not has_source_files):
             raise ValueError(f"Evidence '{evidence_id}' is missing its wiki reference or raw source file.")
         evidence_ids.add(evidence_id)
     return evidence_ids
@@ -107,9 +109,20 @@ def _normalize_metric_token(token: str) -> str:
     return cleaned
 
 
+_RANGE_SUFFIX_RE = re.compile(
+    r"(?<!\w)(\$?\d+(?:[.,]\d+)?)(\s*(?:-|–|—|to)\s*)(\$?\d+(?:[.,]\d+)?)([%kKmMbB])(?!\w)"
+)
+
+
+def _expand_range_affixes(text: str) -> str:
+    """Propagate shared trailing range units (e.g. '94.1-97.5%' -> '94.1%-97.5%') before extraction."""
+    return _RANGE_SUFFIX_RE.sub(r"\1\4\2\3\4", text)
+
+
 def _extract_metric_tokens(text: str) -> set[str]:
     """Extract normalized numeric/percentage/currency tokens from claim text."""
-    raw_tokens = re.findall(r"(?<!\w)\$?\d+(?:[.,]\d+)*%?[kKmMbB]?(?!\w)", text)
+    expanded = _expand_range_affixes(text)
+    raw_tokens = re.findall(r"(?<!\w)\$?\d+(?:[.,]\d+)*%?[kKmMbB]?(?!\w)", expanded)
     return {_normalize_metric_token(token) for token in raw_tokens}
 
 

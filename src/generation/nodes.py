@@ -46,7 +46,7 @@ from generation.helpers import (
     retrieve_voice_guide,
     robust_json_loads,
 )
-from generation.drafter import node_drafter
+from generation.drafter import node_drafter, node_reviser
 from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
 from schemas.cv_models import StructuredCVDocument
 import generation.skills_helper as skills_helper
@@ -55,7 +55,15 @@ from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["node_analyzer", "node_retriever", "node_drafter", "node_refiner", "node_compressor", "node_auditor"]
+__all__ = [
+    "node_analyzer",
+    "node_retriever",
+    "node_drafter",
+    "node_reviser",
+    "node_refiner",
+    "node_compressor",
+    "node_auditor",
+]
 
 
 def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
@@ -356,8 +364,13 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     ec_policy = getattr(state.get("strategy_metadata"), "earlier_career_policy", None)
     ec_mode = str(getattr(ec_policy, "render_mode", "compact_bullets") or "compact_bullets")
     ec_cutoff = int(getattr(ec_policy, "cutoff_years_since_end", 15) or 15)
+    section_order = getattr(state.get("strategy_metadata"), "section_order", None)
     rendered_md = render_ats_markdown(
-        cv_doc, strategy_region=region, earlier_career_mode=ec_mode, cutoff_years=ec_cutoff
+        cv_doc,
+        strategy_region=region,
+        earlier_career_mode=ec_mode,
+        cutoff_years=ec_cutoff,
+        section_order=section_order,
     )
     return {
         "structured_cv": cv_doc.model_dump(),
@@ -366,8 +379,8 @@ def node_compressor(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
-def node_auditor(state: CVPipelineState) -> dict[str, Any]:
-    """Run the advisory HR/ATS review after deterministic evidence validation."""
+def node_auditor(state: CVPipelineState) -> Command[Literal["reviser", "__end__"]]:
+    """Run the HR/ATS review and route to 1 bounded revision pass when needed."""
     logger.info("--- NODE D: AUDITOR ---")
     llm = get_model_for_step("AUDIT")
 
@@ -380,6 +393,9 @@ def node_auditor(state: CVPipelineState) -> dict[str, Any]:
     all_skills = state.get("all_candidate_skills", [])
     if all_skills:
         skills.append("All Verified Wiki Skills: " + ", ".join(all_skills))
+    languages_entries = [str(lang).strip() for lang in (state.get("languages_entries") or []) if str(lang).strip()]
+    if languages_entries:
+        skills.append("\nVerified Candidate Languages (from wiki):\n" + "\n".join(languages_entries))
     manifest = state.get("selection_manifest") or {}
     selected_evidence = [
         item for item in manifest.get("selected_evidence", []) if isinstance(item, dict)
@@ -406,10 +422,16 @@ def node_auditor(state: CVPipelineState) -> dict[str, Any]:
     feedback = llm_text(response.content).strip()
     max_pages = _resolve_max_pages(state)
     audit_passed, ats_score, checklist, stored_feedback = evaluate_audit_result(feedback, draft, max_pages=max_pages)
-    return {
-        "hr_review_critique": feedback,
-        "hr_review_status": "pass" if audit_passed else "review_required",
-        "ats_scorecard": ats_score,
-        "audit_feedback": stored_feedback,
-        "iteration_count": state.get("iteration_count", 0) + 1,
-    }
+    revision_count = int(state.get("audit_revision_count") or 0)
+    needs_revision = revision_count < 1 and (not audit_passed or bool(checklist))
+    goto_node: Literal["reviser", "__end__"] = "reviser" if needs_revision else "__end__"
+    return Command(
+        update={
+            "hr_review_critique": feedback,
+            "hr_review_status": "pass" if audit_passed else "review_required",
+            "ats_scorecard": ats_score,
+            "audit_feedback": stored_feedback,
+            "iteration_count": state.get("iteration_count", 0) + 1,
+        },
+        goto=goto_node,
+    )

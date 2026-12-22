@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Fixed numeric range unit shorthand entailment (e.g., `94.1%-97.5%` vs. `94.1-97.5%`) in `src/generation/claim_validation.py` and non-experience asset provenance fallback (`link`/`url`/`repo`) in `src/generation/evidence_mapping.py` and `validate_selected_evidence_catalog`.
+- Fixed PDF cuddled bullet lists and `snake_case` underscore preservation by enabling `"cuddled-lists"` and `"code-friendly"` in `src/pdf_generator.py`.
+- Fixed redundant `at <Organization>` title suffix stripping and ISO `YYYY-MM` start-month reverse-chronological sorting for concurrent roles in `src/generation/cv_renderer.py`, plus missing `aliases`, `is_fallback`, and `earlier_career_policy` frontmatter in `llm-wiki.template/wiki/strategies/locations/global-remote.md`.
 - Fixed `node_compressor` and `node_refiner` / `node_auditor` edge cases in `src/generation/nodes.py` and `src/generation/node_helpers.py`.
 - Preserve nested evidence ID arrays when cleaning wiki links from structured draft output.
 - Propagate strategy discovery and lookup errors and reject invalid experience dates rather than treating them as current dates.
@@ -17,12 +20,19 @@ All notable changes to this project will be documented in this file.
 - Routed OpenAI structured outputs through JSON mode to avoid the non-strict function-tool auto-parsing failure observed in semantic evaluation traces; typed requirement outputs now reject unknown fields.
 
 ### Changed
+- Switched default DOCX theme font family from `Calibri` to `Arial` in `src/docx_generator.py` and updated `llm-wiki.template/templates/` CSS (`base.css`, `compact.css`, `executive.css`) to prioritize `Arial`.
+- Replaced linear word-count division with `math.sqrt(words / 25.0)` sub-linear density scaling in `src/generation/evidence_selection.py`, added `professional_ic` evidence calibration, and activated `is_old_role` classification (`EarlierCareerPolicy`) in `_build_tailored_long_draft()`.
+- Passed `languages_entries` (`Verified Candidate Languages`) into `node_auditor` and aligned `src/prompts/cv_gen/auditor.txt` with `src/generation/cv_renderer.py` on `## Earlier Career` and employment-type suffixes.
 - Excluded `## Narrative & Reflections` from factual work experience evidence bundles in `src/generation/retrieval.py` while preserving `## Context & Narrative` for tone alignment.
 - Canonicalized `employment_type` normalization via shared `_normalize_employment_type` across `src/generation/evidence_mapping.py`, `src/generation/claim_validation.py`, `src/generation/cv_renderer.py`, `src/generation/selection_nodes.py`, and `src/kb_cleanup.py`.
 - Aligned the testing strategy and coding-agent instructions with test-driven development, fail-fast model handling, and the current semantic evaluation status.
 - Updated LangChain, LangChain Core, LangGraph, LangSmith, and active model-provider integrations as one coordinated dependency refresh; tightened their compatible major-version ranges. Removed unused `langchain-community` and `langchain-docling` requirements, plus the redundant direct Transformers declaration. Transformers remains available transitively for optional Docling ingestion.
 
 ### Added
+- Added a bounded 1-pass `node_reviser` (`src/generation/drafter.py`, `src/prompts/cv_gen/reviser.txt`, `src/generation/graph.py`) routed from `node_auditor` when `audit_revision_count < 1` and actionable feedback or a failed audit occurs, re-running `refiner` and `evidence_validator` under locked `evidence_id`s before the final audit.
+- Added strategy-driven `section_order` and `language_locale` (`en-US` / `en-GB`) parsing in `RegionalStrategy` (`src/generation/state.py`, `src/generation/strategy.py`, `llm-wiki.template/wiki/strategies/locations/*.md`) and section-order rendering in `src/generation/cv_renderer.py`.
+- Added per-role bullet caps (`max_bullets_primary_role`, `max_bullets_secondary_role`) and recent-role timeline continuity retention in `src/generation/evidence_selection.py` and `src/generation/selection_nodes.py`.
+- Added pure O(N) STAR-block coalescing (`Action` + `Result` merged, `Situation`/`Task` skipped) and internal Obsidian annotation cleanup (`*(Case studies: ...)*`, `[Delivered]`, `Result:`) in `src/generation/star_cleaning.py` and `src/generation/evidence_mapping.py`.
 - Added GPT-6 model family support (`REASONING_EFFORT` in `StepModelConfig` and `src/kb_config.py`, omitting `temperature` when reasoning is active) and updated OpenAI preset configurations (`config.openai.yaml`, `config.hybrid-openai.yaml`, `config.adversarial-cloud.yaml`, `evals/configs/semantic-generation.yaml`) to `gpt-6-luna` and `gpt-6.1-terra`.
 - Added typed `EducationItem` and `LanguageItem` structures in `StructuredCVDocument`, deterministic reverse-chronological sorting of work experiences, and canonical `MMM YYYY` date formatting in `src/generation/cv_renderer.py`.
 - Normalized job descriptions into frontmattered Markdown (`jd.md` in application dossiers and `<cv-name>_jd.md` beside exported CVs) with structured YAML metadata, extracted requirements, and verbatim `## Raw Job Description` archival; `cv-gen` automatically extracts distilled sections when given a frontmattered `.md` JD.
