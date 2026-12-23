@@ -32,7 +32,7 @@ def save_outputs(
     synthesis_path: Path,
     synthesis_content: str,
 ) -> Path:
-    """Persist the synthesis, CV, context, selected evidence, and advisory review."""
+    """Persist the synthesis, CV, normalized JD, selected evidence, and advisory review."""
     validation = final_state.get("evidence_validation", {})
     if not isinstance(validation, dict) or validation.get("status") != "role_bullet_provenance_passed":
         raise ValueError("CV export is blocked because role-bullet provenance validation has not passed.")
@@ -48,10 +48,10 @@ def save_outputs(
     out_path.write_text(draft, encoding="utf-8")
     logger.info("Build complete! Clean Markdown saved to %s", out_path)
 
-    _save_context(out_path, final_state)
-    _save_selection_manifest(out_path, final_state)
-    _save_hr_critique(out_path, final_state)
-    _save_normalized_jd(out_path, final_state, source_file=str(args.jd))
+    dossier_dir = safe_synthesis_path.parent
+    _save_selection_manifest(dossier_dir, final_state)
+    _save_hr_critique(dossier_dir, final_state)
+    _save_normalized_jd(dossier_dir, final_state, source_file=str(args.jd))
     return out_path
 
 
@@ -64,40 +64,32 @@ def _resolve_output_path(args: argparse.Namespace, jd_filename: str) -> Path:
     return validate_path(out_path / jd_filename) if is_directory else out_path
 
 
-def _save_context(out_path: Path, final_state: dict[str, Any]) -> None:
-    """Write pipeline state beside the CV for audit and reproduction."""
-    context_path = validate_path(out_path.with_name(f"{out_path.stem}_context.json"))
-    state_to_save = {key: value for key, value in final_state.items() if key != "draft_cv"}
-    context_path.write_text(json.dumps(state_to_save, indent=2, cls=EnhancedJSONEncoder), encoding="utf-8")
-    logger.info("Context State saved to %s", context_path)
-
-
-def _save_selection_manifest(out_path: Path, final_state: dict[str, Any]) -> None:
-    """Write selected evidence and selection rationale beside the CV."""
+def _save_selection_manifest(dossier_dir: Path, final_state: dict[str, Any]) -> None:
+    """Write selected evidence and selection rationale into the application dossier."""
     manifest = final_state.get("selection_manifest")
     if not manifest:
         return
-    manifest_path = validate_path(out_path.with_name(f"{out_path.stem}_selection_manifest.json"))
+    manifest_path = validate_path(dossier_dir / "selection_manifest.json")
     manifest_path.write_text(json.dumps(manifest, indent=2, cls=EnhancedJSONEncoder), encoding="utf-8")
     logger.info("Selection Manifest saved to %s", manifest_path)
 
 
-def _save_hr_critique(out_path: Path, final_state: dict[str, Any]) -> None:
-    """Write the complete advisory HR/ATS critique beside the CV."""
+def _save_hr_critique(dossier_dir: Path, final_state: dict[str, Any]) -> None:
+    """Write the complete advisory HR/ATS critique into the application dossier."""
     critique = str(final_state.get("hr_review_critique") or "").strip()
     if not critique:
         return
-    critique_path = validate_path(out_path.with_name(f"{out_path.stem}_hr_review.md"))
+    critique_path = validate_path(dossier_dir / "hr_review.md")
     critique_path.write_text(_render_hr_review_markdown(critique), encoding="utf-8")
     logger.info("HR/ATS review critique saved to %s", critique_path)
 
 
-def _save_normalized_jd(out_path: Path, final_state: dict[str, Any], source_file: str = "") -> None:
-    """Write the normalized frontmattered job description beside the CV."""
+def _save_normalized_jd(dossier_dir: Path, final_state: dict[str, Any], source_file: str = "") -> None:
+    """Write the normalized frontmattered job description into the application dossier."""
     raw_jd = str(final_state.get("job_description_raw") or final_state.get("job_description") or "").strip()
     if not raw_jd:
         return
-    jd_path = validate_path(out_path.with_name(f"{out_path.stem}_jd.md"))
+    jd_path = validate_path(dossier_dir / "jd.md")
     jd_path.write_text(build_normalized_jd_markdown(raw_jd, final_state, source_file=source_file), encoding="utf-8")
     logger.info("Normalized Job Description saved to %s", jd_path)
 

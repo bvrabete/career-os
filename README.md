@@ -60,7 +60,7 @@ graph TD
     end
 
     subgraph APPS ["Application Dossiers & CRM"]
-        Dossiers["applications/&lt;company&gt;/&lt;date&gt;-&lt;role&gt;/<br>(cv.md, jd.md, cv.docx, scorecard)"]
+        Dossiers["applications/&lt;company&gt;/&lt;date&gt;-&lt;role&gt;/<br>(cv.md, jd.md, hr_review.md, selection_manifest.json, scorecard)"]
         CRM["applications/applications.yaml"]
     end
 
@@ -77,7 +77,7 @@ graph TD
         Refiner --> EvidenceCheck["EVIDENCE VALIDATION<br>(Role metadata, bullet IDs,<br>numeric entailment, non-role lock-in)"]
         EvidenceCheck --> Auditor["HR / ATS REVIEW<br>(Advisory critique)"]
         
-        FinalCV["Deterministic ATS Formatter<br>(Markdown + _jd.md + context.json)"]
+        FinalCV["Deterministic ATS Formatter<br>(Clean Markdown CV Deliverable)"]
         Auditor --> FinalCV
         
         PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
@@ -183,13 +183,13 @@ Point the generator at a Job Description text file and specify your external wik
 
 #### 🗂️ Zero-Config Default (Highly Recommended)
 
-By default, you do not need to specify an output file! CareerOS automatically archives each application in a short, Windows-safe nested company dossier (`<LLM_WIKI_DIR>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md`, alongside `jd.md`, `audit-scorecard.json`, `long-matching-draft.json`, and `cv.docx`/`cv.pdf` when requested), logs the run in `<LLM_WIKI_DIR>/applications/applications.yaml`, and exports a clean copy to `OUTPUT_DIR` (`ai-generated-cvs/`):
+By default, you do not need to specify an output file! CareerOS automatically archives each application's text/Markdown/JSON dossier in a short, Windows-safe nested company folder (`<LLM_WIKI_DIR>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md`, alongside `jd.md`, `hr_review.md`, `selection_manifest.json`, `audit-scorecard.json`, and `long-matching-draft.json`), logs the run in `<LLM_WIKI_DIR>/applications/applications.yaml`, and exports a clean Markdown CV deliverable to `OUTPUT_DIR` (`ai-generated-cvs/`):
 
 ```bash
 uv run cv-gen --jd job-descriptions/target_jd.txt --wiki-dir /path/to/my-external-wiki
 ```
 
-If you append `--generate-pdf` or `--generate-docx`, CareerOS compiles clean PDF or Word (`.docx`) documents both in the application dossier (`cv.docx` / `cv.pdf`) and adjacent to your export path, automatically stripping YAML tracking frontmatter.
+If you append `--generate-pdf` or `--generate-docx`, CareerOS compiles clean PDF or Word (`.docx`) documents exclusively in `OUTPUT_DIR` (or `--out`), keeping binary files out of `<LLM_WIKI_DIR>` and automatically stripping YAML tracking frontmatter.
 
 To migrate legacy flat `applications/` folders or `wiki/synthesis/` files into the nested `applications/{company}/{YYYY-MM-DD}-{role}/cv.md` layout:
 
@@ -210,7 +210,7 @@ If you want to write a clean Markdown CV to a specific file outside of your LLM-
 uv run cv-gen --jd job-descriptions/target_jd.txt --out outputs/My_Tailored_CV.md --wiki-dir /path/to/my-external-wiki --generate-pdf --generate-docx --template executive
 ```
 
-*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking. Context, selection manifest, normalized frontmattered JD (`<cv-name>_jd.md`), and the complete advisory HR/ATS critique (`<cv-name>_hr_review.md`) are saved beside the output as JSON/Markdown artifacts.)*
+*(When `--out` is specified, the clean CV deliverables—`.md`, plus `.docx`/`.pdf` if requested—are written to `--out`, while the full text/Markdown/JSON tracking dossier (`cv.md`, `jd.md`, `hr_review.md`, `selection_manifest.json`, `audit-scorecard.json`, `long-matching-draft.json`) is archived under `<LLM_WIKI_DIR>/applications/`.)*
 
 ### 5. Advanced CLI Strategy, PDF & Word Compilation
 
@@ -516,7 +516,7 @@ When you compile a CV with PDF generation enabled (`--generate-pdf`), the engine
 * **Drafter:** A high-fidelity executive writer that applies acronym expansion, aggressive quantification, and regional profile tailoring.
 * **Refiner:** Validates document density and page limits, checking length constraints and adjusting formatting if necessary to guarantee professional layout presentation.
 * **Evidence Validator:** Checks that every experience and earlier-career achievement bullet cites selected evidence IDs backed by a wiki reference and raw source file. Export fails on a missing or invalid citation.
-* **HR/ATS Reviewer:** Acts as a **Brutally Honest Senior Recruiter**, evaluating positioning, JD fit, and style. The full critique is advisory, stored in the dossier, and written to `<cv-name>_hr_review.md` beside the CV.
+* **HR/ATS Reviewer:** Acts as a **Brutally Honest Senior Recruiter**, evaluating positioning, JD fit, and style. The full critique is advisory and written to `hr_review.md` and `audit-scorecard.json` in the application dossier.
 
 ---
 
