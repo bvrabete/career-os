@@ -212,3 +212,39 @@ def test_render_ats_markdown_sorts_ongoing_advisory_role_by_start_date_not_prese
         < md.index("**CoreSystems**")
         < md.index("**AdvisoryCo**")
     )
+
+
+def test_render_ats_markdown_replaces_banned_buzzwords_in_bullets() -> None:
+    cv = _sample_cv().model_copy(
+        update={
+            "experience_roles": [
+                CVRoleEntry(
+                    title="Cloud Leader",
+                    organization="Northstar Systems",
+                    location="Rotterdam",
+                    dates_display="May 2020 - Nov 2021",
+                    bullets=[
+                        "Spearheaded migration to AWS microservices.",
+                        "Orchestrated cross-team releases.",
+                    ],
+                    bullet_evidence_ids=[["ev_1"], ["ev_2"]],
+                )
+            ],
+            "earlier_career_roles": [
+                CVRoleEntry(
+                    title="Team Leader",
+                    organization="LegacySoft",
+                    location="Timisoara",
+                    dates_display="Apr 1998 - Apr 2000",
+                    bullets=["Spearheaded the modernization of legacy systems."],
+                    bullet_evidence_ids=[["ev_3"]],
+                )
+            ],
+        }
+    )
+    md = render_ats_markdown(cv, earlier_career_mode="compact_bullets")
+    assert "Spearheaded" not in md
+    assert "Orchestrated" not in md
+    assert "- Led migration to AWS microservices." in md
+    assert "- Coordinated cross-team releases." in md
+    assert "Led the modernization of legacy systems." in md

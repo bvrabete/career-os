@@ -253,13 +253,17 @@ def node_reviser(state: CVPipelineState) -> dict[str, Any]:
         for item in selected_evidence
     )
     bridge = state.get("skill_bridging_map") or {}
+    verified_jd_skills = _extract_verified_jd_skills(state)
+    bridge_text = json.dumps(bridge, indent=2) if bridge else "None"
+    if verified_jd_skills:
+        bridge_text += "\n\nVERIFIED JD-MATCHED SKILLS (MUST INCLUDE IN Key Skills): " + ", ".join(verified_jd_skills)
     reviser_prompt = (
         load_prompt("reviser.txt")
         .replace("{job_description}", str(state.get("job_description") or ""))
         .replace("{draft_cv}", str(state.get("draft_cv") or ""))
         .replace("{audit_feedback}", str(state.get("audit_feedback") or ""))
         .replace("{strategy_info}", str(state.get("strategy_info") or ""))
-        .replace("{skill_bridging_map}", json.dumps(bridge, indent=2) if bridge else "None")
+        .replace("{skill_bridging_map}", bridge_text)
         .replace("{evidence_manifest}", evidence_lines or "None")
     )
     narrative: DraftNarrativeOutput = invoke_structured_llm(
@@ -416,9 +420,27 @@ def _format_drafter_feedback(state: CVPipelineState) -> str:
     return ""
 
 
+def _extract_verified_jd_skills(state: CVPipelineState) -> list[str]:
+    """Return verified candidate skills that match JD primary keywords or requirement keywords."""
+    candidate_skills = [str(s).strip() for s in (state.get("all_candidate_skills") or []) if str(s).strip()]
+    if not candidate_skills:
+        return []
+    jd_terms = {str(k).strip().lower() for k in (state.get("primary_keywords") or []) if str(k).strip()}
+    manifest = state.get("selection_manifest") or {}
+    for req in manifest.get("requirements", []):
+        if isinstance(req, dict):
+            for kw in req.get("keywords", []):
+                if str(kw).strip():
+                    jd_terms.add(str(kw).strip().lower())
+    return [skill for skill in candidate_skills if skill.lower() in jd_terms]
+
+
 def _format_skills(state: CVPipelineState) -> str:
-    """Format verified skills and spoken languages for the drafter prompt."""
+    """Format verified skills, JD-matched verified skills, and spoken languages for the drafter prompt."""
     skills_text = "\n".join(state.get("skills_entries", []))
+    verified_jd_skills = _extract_verified_jd_skills(state)
+    if verified_jd_skills:
+        skills_text += "\n\nVERIFIED JD-MATCHED SKILLS (MUST INCLUDE IN Key Skills): " + ", ".join(verified_jd_skills)
     languages = state.get("languages_entries", [])
     if languages:
         skills_text += "\n\nSPOKEN LANGUAGES:\n" + "\n".join(languages)
