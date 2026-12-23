@@ -401,7 +401,7 @@ class TestOutputFolderHandling:
                 "evidence_validation": {"status": "role_bullet_provenance_passed"},
                 "hr_review_critique": '{"pass": false, "rewrite_checklist": ["Improve positioning"]}',
             }
-            synthesis_path = Path(tmp_dir) / "synthesis.md"
+            synthesis_path = Path(tmp_dir) / "dossier" / "cv.md"
             synthesis_content = "synthesis"
 
             out_path = save_outputs(args, draft, final_state, synthesis_path, synthesis_content)
@@ -411,7 +411,8 @@ class TestOutputFolderHandling:
             assert out_path.exists()
             with open(out_path, "r", encoding="utf-8") as f:
                 assert f.read() == draft
-            critique_path = out_dir / "my_jumbo_jd_hr_review.md"
+            assert not (out_dir / "my_jumbo_jd_hr_review.md").exists()
+            critique_path = synthesis_path.parent / "hr_review.md"
             assert critique_path.exists()
             assert "Improve positioning" in critique_path.read_text(encoding="utf-8")
 

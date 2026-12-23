@@ -1,6 +1,6 @@
 [project]
 name = "cv-generator"
-version = "1.9.0"
+version = "1.10.0"
 description = "CV generator"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -42,6 +42,7 @@ kb-ingest = "kb_ingest:main"
 cv-gen = "generate_cv:main"
 doc-gen = "generate_document_cli:main"
 ats-audit = "tools.kb_external_audit:main"
+hr-review-triage = "tools.hr_review_triage:main"
 cv-bench = "tools.cv_bench:main"
 kb-cleanup = "kb_cleanup:main"
 kb-skills-sync = "kb_skills_sync:main"
@@ -90,10 +91,13 @@ line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W"]
+select = ["E", "F", "W", "C90"]
 ignore = [
     "E501",  # Line length handled separately / soft wraps
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
 
 [tool.pytest.ini_options]
 markers = [

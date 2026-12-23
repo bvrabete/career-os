@@ -44,6 +44,7 @@ CORE CONTENT & EDITORIAL RULES:
 6. STRICT SKILL GROUNDING & TRANSPARENT SKILL BRIDGING:
    - Populate `skill_categories` with 3-4 descriptive domain sub-categories matching the JD's focus areas (put spoken languages in `languages`, never in `skill_categories`).
    - Every skill listed MUST be grounded in the candidate's actual skills profile and career entries.
+   - Retain all `VERIFIED JD-MATCHED SKILLS` in `skill_categories` rather than omitting verified skills requested by the JD.
    - NEVER claim an unpossessed JD skill as a standalone skill. When using `SKILL BRIDGING MAP`, list the candidate's actual skill first (`<Candidate Skill> (<JD Skill>-equivalent)`).
 7. PROJECTS, CASE STUDIES, PATENTS & LANGUAGES:
    - Integrate retrieved **Case Studies** and **Corporate Projects** (`enterprise_initiative`) directly into the achievement `bullets` of their parent employment role.

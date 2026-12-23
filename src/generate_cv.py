@@ -8,13 +8,11 @@ import sys
 from typing import Any
 
 from generation import build_graph
-from generation.jd_normalizer import build_normalized_jd_markdown, extract_distilled_jd_body
+from generation.jd_normalizer import extract_distilled_jd_body
 from ingestion.bootstrapping import is_wiki_initialized
 from kb_config import get_wiki_dir, set_wiki_dir
 from tools.crm import record_application
 from utils import slugify_path_segment, validate_path
-from pdf_generator import generate_pdf
-from docx_generator import generate_docx
 from generate_cv_output import EnhancedJSONEncoder, compile_optional_formats, save_outputs
 
 logger = logging.getLogger("cv_gen")
@@ -250,21 +248,6 @@ updated: {today_str}
     try:
         dossier_dir = validate_path(synthesis_path.parent)
         dossier_dir.mkdir(parents=True, exist_ok=True)
-        (dossier_dir / "jd.md").write_text(
-            build_normalized_jd_markdown(
-                str(final_state.get("job_description_raw") or final_state.get("job_description", "")),
-                final_state,
-                source_file=str(args.jd),
-            ),
-            encoding="utf-8",
-        )
-        if args.generate_docx:
-            docx_template = args.template or final_state.get("docx_template", "base")
-            docx_locale = str(getattr(final_state.get("strategy_metadata"), "language_locale", "") or "") or None
-            generate_docx(draft, str(dossier_dir / "cv.docx"), template=docx_template, language_locale=docx_locale)
-        if args.generate_pdf:
-            pdf_template = args.template or final_state.get("pdf_template", "templates/base.css")
-            generate_pdf(draft, str(dossier_dir / "cv.pdf"), pdf_template)
         if final_state.get("long_draft"):
             (dossier_dir / "long-matching-draft.json").write_text(
                 json.dumps(final_state["long_draft"], indent=2, cls=EnhancedJSONEncoder),
