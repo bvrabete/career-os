@@ -71,25 +71,28 @@ def get_all_candidate_skills(wiki_dir: Path) -> list[str]:
     return sorted(list(all_skills))
 
 
+def _record_skill_source(skill_sources: dict[str, dict[str, Any]], raw_skill: str, source_slug: str) -> None:
+    """Normalize a skill name and record its source slug in skill_sources."""
+    if not raw_skill:
+        return
+    skill = raw_skill[:-3].strip() if raw_skill.lower().endswith(".md") else raw_skill
+    skill_slug = get_skill_slug(skill)
+    if skill_slug not in skill_sources:
+        skill_sources[skill_slug] = {"name": skill, "sources": {source_slug}}
+        return
+    current_name = skill_sources[skill_slug]["name"]
+    if sum(1 for c in skill if c.isupper()) > sum(1 for c in current_name if c.isupper()):
+        skill_sources[skill_slug]["name"] = skill
+    skill_sources[skill_slug]["sources"].add(source_slug)
+
+
 def _scan_skill_directory(directory: Path, skill_sources: dict[str, dict[str, Any]]) -> None:
     """Scan a single wiki directory for skill references and record source slugs."""
     if not directory.exists():
         return
     for f in directory.glob("*.md"):
-        slug = f.stem
         for skill in extract_skills_from_file(f):
-            if not skill:
-                continue
-            if skill.lower().endswith(".md"):
-                skill = skill[:-3].strip()
-            skill_slug = get_skill_slug(skill)
-            if skill_slug not in skill_sources:
-                skill_sources[skill_slug] = {"name": skill, "sources": set()}
-            else:
-                current_name = skill_sources[skill_slug]["name"]
-                if sum(1 for c in skill if c.isupper()) > sum(1 for c in current_name if c.isupper()):
-                    skill_sources[skill_slug]["name"] = skill
-            skill_sources[skill_slug]["sources"].add(slug)
+            _record_skill_source(skill_sources, skill, f.stem)
 
 
 def _update_existing_skill_file(

@@ -338,7 +338,7 @@ def _extract_role_year_bounds(dates_display: str) -> tuple[int, int]:
 
 
 def _extract_role_sort_key(dates_display: str) -> tuple[int, int, int, int]:
-    """Return reverse-chronological sort key (is_present, start_year, start_month, end_year)."""
+    """Return reverse-chronological sort key (start_year, start_month, is_present, end_year)."""
     text = dates_display or ""
     is_present = 1 if re.search(r"\b(present|current|ongoing)\b", text, re.IGNORECASE) else 0
     end_year, start_year = _extract_role_year_bounds(text)
@@ -348,7 +348,7 @@ def _extract_role_sort_key(dates_display: str) -> tuple[int, int, int, int]:
     else:
         month_match = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", text, re.IGNORECASE)
         start_month = _MONTH_MAP.get(month_match.group(1).lower()[:3], 0) if month_match else 0
-    return (is_present, start_year, start_month, end_year)
+    return (start_year, start_month, is_present, end_year)
 
 
 def _reconcile_earlier_career_roles(

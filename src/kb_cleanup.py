@@ -24,6 +24,7 @@ from tools.sync_case_studies import sync_case_studies
 from utils import extract_wikilink_slug, format_wikilink, format_wikilink_list, slugify_path_segment, validate_path
 
 logger = logging.getLogger(__name__)
+APPLICATIONS_YAML = "applications.yaml"
 
 
 def _llm_text(content: str | list[Any]) -> str:
@@ -55,9 +56,7 @@ def _strip_outer_markdown_code_block(content: str) -> str:
 
 
 def _clean_frontmatter_lines(fm_lines: list[str]) -> str:
-    """
-    Removes comments and backticks from frontmatter lines and strips them.
-    """
+    """Remove comments and backticks from frontmatter lines and strip them."""
     cleaned_fm_lines = []
     for line in fm_lines:
         if line.strip().startswith("```"):
@@ -69,9 +68,7 @@ def _clean_frontmatter_lines(fm_lines: list[str]) -> str:
 
 
 def _clean_body_lines(body_lines: list[str]) -> str:
-    """
-    Strips leading and trailing backticks or empty lines from body.
-    """
+    """Strip leading and trailing backticks or empty lines from body."""
     while body_lines and (body_lines[0].strip() == "```" or not body_lines[0].strip()):
         body_lines.pop(0)
     while body_lines and (body_lines[-1].strip() == "```" or not body_lines[-1].strip()):
@@ -80,9 +77,7 @@ def _clean_body_lines(body_lines: list[str]) -> str:
 
 
 def _clean_frontmatter(content: str) -> str:
-    """
-    Extracts and sanitizes the frontmatter block, and cleans up formatting issues.
-    """
+    """Extract and sanitize the frontmatter block and body formatting."""
     content = _strip_outer_markdown_code_block(content.strip())
 
     lines = content.splitlines()
@@ -173,8 +168,8 @@ def run_cleanup(wiki_dir: Path, dry_run: bool = False) -> None:
         print("ℹ️  A backup is available in wiki/experiences_backup/ in case you need to revert any changes.")
 
 
-def _normalize_frontmatter_dict(fm: dict[str, Any]) -> tuple[bool, str]:
-    """Normalize wikilinks and employment_type in a frontmatter dict; return (modified, org_slug)."""
+def _normalize_single_wikilink_fields(fm: dict[str, Any]) -> tuple[bool, str]:
+    """Normalize single-value wikilink fields in frontmatter; return (modified, org_slug)."""
     modified = False
     org_slug = ""
     for single_key in ("organization", "institution", "target_organization", "related_experience", "tenure"):
@@ -188,7 +183,12 @@ def _normalize_frontmatter_dict(fm: dict[str, Any]) -> tuple[bool, str]:
         if val != formatted:
             fm[single_key] = formatted
             modified = True
+    return modified, org_slug
 
+
+def _normalize_list_wikilink_fields(fm: dict[str, Any]) -> bool:
+    """Normalize list-value wikilink fields in frontmatter; return True if modified."""
+    modified = False
     for list_key in ("related_experiences", "related", "case_studies", "projects", "patents", "notes"):
         val = fm.get(list_key)
         if not val:
@@ -197,14 +197,20 @@ def _normalize_frontmatter_dict(fm: dict[str, Any]) -> tuple[bool, str]:
         if val != formatted_list:
             fm[list_key] = formatted_list
             modified = True
+    return modified
 
+
+def _normalize_frontmatter_dict(fm: dict[str, Any]) -> tuple[bool, str]:
+    """Normalize wikilinks and employment_type in a frontmatter dict; return (modified, org_slug)."""
+    single_mod, org_slug = _normalize_single_wikilink_fields(fm)
+    list_mod = _normalize_list_wikilink_fields(fm)
+    emp_mod = False
     if fm.get("employment_type"):
         canonical_emp = _normalize_employment_type(fm["employment_type"])
         if fm["employment_type"] != canonical_emp:
             fm["employment_type"] = canonical_emp
-            modified = True
-
-    return modified, org_slug
+            emp_mod = True
+    return (single_mod or list_mod or emp_mod), org_slug
 
 
 def _normalize_single_file_frontmatter(md_file: Path, dry_run: bool) -> tuple[bool, str]:
@@ -213,10 +219,8 @@ def _normalize_single_file_frontmatter(md_file: Path, dry_run: bool) -> tuple[bo
     if not content.startswith("---"):
         return False, ""
     parts = content.split("---", 2)
-    if len(parts) < 3:
-        return False, ""
     try:
-        fm = yaml.safe_load(parts[1]) or {}
+        fm = yaml.safe_load(parts[1]) or {} if len(parts) >= 3 else {}
     except Exception:
         return False, ""
     if not isinstance(fm, dict):
@@ -327,7 +331,7 @@ def migrate_application_dossiers(wiki_dir: Path, dry_run: bool = False) -> dict[
                 if not (target_dir / "cv.md").exists():
                     shutil.move(str(entry), str(target_dir / "cv.md"))
 
-    _update_crm_paths(apps_dir / "applications.yaml", path_map, dry_run=dry_run)
+    _update_crm_paths(apps_dir / APPLICATIONS_YAML, path_map, dry_run=dry_run)
     return stats
 
 
@@ -340,11 +344,11 @@ def _migrate_legacy_wiki_files(wiki_root: Path, vault_root: Path) -> None:
         if src.exists() and (overwrite or not dst.exists()):
             shutil.move(str(src), str(dst))
     apps_dir = vault_root / "applications"
-    legacy_crm = wiki_root / "applications.yaml"
+    legacy_crm = wiki_root / APPLICATIONS_YAML
     if legacy_crm.exists():
         apps_dir.mkdir(parents=True, exist_ok=True)
-        if not (apps_dir / "applications.yaml").exists():
-            shutil.move(str(legacy_crm), str(apps_dir / "applications.yaml"))
+        if not (apps_dir / APPLICATIONS_YAML).exists():
+            shutil.move(str(legacy_crm), str(apps_dir / APPLICATIONS_YAML))
     legacy_synth = wiki_root / "synthesis"
     if legacy_synth.is_dir():
         apps_dir.mkdir(parents=True, exist_ok=True)
@@ -409,11 +413,8 @@ def normalize_wiki_frontmatter(wiki_dir: Path, dry_run: bool = False) -> dict[st
         if org_slug and md_file.parent.name == "experiences":
             org_to_experiences.setdefault(org_slug, []).append(md_file.stem)
 
-    stats["entities_created"] = _create_missing_company_entities(
-        wiki_root / "entities", org_to_experiences, dry_run=dry_run
-    )
-    mig_stats = migrate_application_dossiers(vault_root, dry_run=dry_run)
-    stats.update(mig_stats)
+    stats["entities_created"] = _create_missing_company_entities(wiki_root / "entities", org_to_experiences, dry_run=dry_run)
+    stats.update(migrate_application_dossiers(vault_root, dry_run=dry_run))
     return stats
 
 

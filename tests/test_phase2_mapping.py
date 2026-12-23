@@ -10,7 +10,7 @@ from langchain_core.runnables import RunnableLambda
 import pytest
 
 import generation.nodes as nodes_module
-from generation.evidence_mapping import map_roles_to_requirements
+from generation.evidence_mapping import extract_candidate_evidence_items, map_roles_to_requirements
 from generation.state import EvidenceItem, JobRequirement
 from schemas.cv_models import SkillBridgingOutput
 
@@ -211,3 +211,40 @@ def test_map_roles_to_requirements_fails_fast_on_llm_error() -> None:
     ]
     with pytest.raises(RuntimeError, match="Structured LLM invocation failed"):
         map_roles_to_requirements(model, reqs, candidates, {})
+
+
+def test_extract_candidate_evidence_items_normalizes_all_asset_types() -> None:
+    """extract_candidate_evidence_items must normalize experiences, projects, patents, case studies, and notes."""
+    items = extract_candidate_evidence_items(
+        experiences_raw=[
+            {
+                "title": "Staff Engineer",
+                "score": 0.9,
+                "source_ref": "2024-acme",
+                "source_files": ["raw/cv.pdf"],
+                "achievements": "Built distributed cache cutting latency by 40%.\nShort",
+            }
+        ],
+        projects_raw=[
+            {"title": "CacheMesh", "description": "Open-source distributed cache in Rust.", "sources": ["raw/gh.md"]},
+            {"title": "Tiny", "description": "Too short"},
+        ],
+        patents_raw=[
+            {"title": "US-123", "abstract": "Method for deterministic consensus across edge nodes.", "score": 0.85},
+        ],
+        case_studies_raw=[
+            {"title": "Retail Migration", "summary": "Migrated 50 stores to Kubernetes with zero downtime."},
+        ],
+        notes_raw=[
+            {"title": "Architecture Note", "text": "Evaluated Kafka vs RabbitMQ for event streaming."},
+        ],
+    )
+
+    by_type = {item.source_type: item for item in items}
+    assert set(by_type) == {"experience", "project", "patent", "case_study", "note"}
+    assert by_type["experience"].source_ref == "wiki/experiences/2024-acme#achievement-1"
+    assert by_type["experience"].source_files == ["raw/cv.pdf"]
+    assert by_type["project"].role_or_project == "CacheMesh"
+    assert by_type["patent"].impact_assessment == pytest.approx(0.8)
+    assert by_type["case_study"].existing_role_score == pytest.approx(0.7)
+    assert by_type["note"].source_ref == "note:Architecture Note#text"

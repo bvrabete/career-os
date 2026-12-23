@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Fixed `_extract_role_sort_key` in `src/generation/cv_renderer.py` to sort work experience by `(start_year, start_month, is_present, end_year)` so ongoing earlier-started roles (e.g. `May 2020 - Present`) do not sort ahead of newer roles (`2023`, `2021`).
 - Fixed numeric range unit shorthand entailment (e.g., `94.1%-97.5%` vs. `94.1-97.5%`) in `src/generation/claim_validation.py` and non-experience asset provenance fallback (`link`/`url`/`repo`) in `src/generation/evidence_mapping.py` and `validate_selected_evidence_catalog`.
 - Fixed PDF cuddled bullet lists and `snake_case` underscore preservation by enabling `"cuddled-lists"` and `"code-friendly"` in `src/pdf_generator.py`.
 - Fixed redundant `at <Organization>` title suffix stripping and ISO `YYYY-MM` start-month reverse-chronological sorting for concurrent roles in `src/generation/cv_renderer.py`, plus missing `aliases`, `is_fallback`, and `earlier_career_policy` frontmatter in `llm-wiki.template/wiki/strategies/locations/global-remote.md`.

@@ -6,6 +6,8 @@ from pathlib import Path
 SCHEMA_MD = "schema.md"
 MAPPINGS_FILE_NAME = "mappings.md"
 APPLICATIONS_FILE_NAME = "applications.yaml"
+LLM_WIKI_TEMPLATE_DIR = "llm-wiki.template"
+LOG_MD = "log.md"
 
 
 def is_wiki_initialized(wiki_dir: Path) -> bool:
@@ -61,7 +63,7 @@ def _copy_or_write_template(
 def _bootstrap_templates_and_schema(wiki_dir: Path, wiki_root: Path) -> None:
     """Bootstrap schemas, mappings, and log file."""
     repo_root = Path(__file__).resolve().parent.parent.parent
-    repo_llm_wiki = repo_root / "llm-wiki.template"
+    repo_llm_wiki = repo_root / LLM_WIKI_TEMPLATE_DIR
 
     _copy_or_write_template(
         wiki_dir / SCHEMA_MD,
@@ -87,10 +89,10 @@ The LLM Wiki tool must consult this file during ingestion to prevent duplicate o
     )
 
     _copy_or_write_template(
-        wiki_dir / "log.md",
-        [repo_llm_wiki / "log.md", repo_llm_wiki / "wiki" / "log.md"],
+        wiki_dir / LOG_MD,
+        [repo_llm_wiki / LOG_MD, repo_llm_wiki / "wiki" / LOG_MD],
         fallback_content="# Wiki Activity Log\n\nAll ingestion actions are logged here.\n",
-        fallback_log="Created default log.md (fallback)",
+        fallback_log=f"Created default {LOG_MD} (fallback)",
     )
 
     _copy_or_write_template(
@@ -101,7 +103,7 @@ The LLM Wiki tool must consult this file during ingestion to prevent duplicate o
 
 def _bootstrap_css_templates(wiki_dir: Path) -> None:
     """Bootstrap default CSS templates from the repository."""
-    repo_templates_dir = Path(__file__).resolve().parent.parent.parent / "llm-wiki.template" / "templates"
+    repo_templates_dir = Path(__file__).resolve().parent.parent.parent / LLM_WIKI_TEMPLATE_DIR / "templates"
     if not repo_templates_dir.exists():
         repo_templates_dir = Path(__file__).resolve().parent.parent.parent / "llm-wiki" / "templates"
     if not repo_templates_dir.exists():
@@ -124,7 +126,7 @@ def _bootstrap_css_templates(wiki_dir: Path) -> None:
 
 def _bootstrap_strategies(wiki_root: Path) -> None:
     """Bootstrap default regional and track strategies from the template directory."""
-    repo_strategies_dir = Path(__file__).resolve().parent.parent.parent / "llm-wiki.template" / "wiki" / "strategies"
+    repo_strategies_dir = Path(__file__).resolve().parent.parent.parent / LLM_WIKI_TEMPLATE_DIR / "wiki" / "strategies"
     if not repo_strategies_dir.exists():
         repo_strategies_dir = Path(__file__).resolve().parent.parent.parent / "llm-wiki" / "wiki" / "strategies"
     target_strategies_dir = wiki_root / "strategies"
@@ -145,7 +147,7 @@ def _bootstrap_strategies(wiki_root: Path) -> None:
 
 def _bootstrap_voice(wiki_root: Path) -> None:
     """Bootstrap generic voice template if absent."""
-    repo_voice = Path(__file__).resolve().parent.parent.parent / "llm-wiki.template" / "wiki" / "voice" / "my-voice.md"
+    repo_voice = Path(__file__).resolve().parent.parent.parent / LLM_WIKI_TEMPLATE_DIR / "wiki" / "voice" / "my-voice.md"
     target_voice = wiki_root / "voice" / "my-voice.md"
     if not target_voice.exists() and repo_voice.exists():
         try:
@@ -170,7 +172,7 @@ def _bootstrap_crm(wiki_root: Path) -> None:
         target_crm.write_text(crm_content, encoding="utf-8")
         logging.info("Bootstrapped empty applications/applications.yaml CRM registry")
 
-    repo_obsidian = Path(__file__).resolve().parent.parent.parent / "llm-wiki.template" / ".obsidian" / "graph.json"
+    repo_obsidian = Path(__file__).resolve().parent.parent.parent / LLM_WIKI_TEMPLATE_DIR / ".obsidian" / "graph.json"
     target_obsidian = wiki_root.parent / ".obsidian" / "graph.json"
     if not target_obsidian.exists() and repo_obsidian.exists():
         try:
