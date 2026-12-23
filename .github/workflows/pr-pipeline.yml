@@ -17,7 +17,7 @@ permissions:
 jobs:
   lint:
     name: Ruff Lint Checks
-    runs-on: ubuntu:24.04
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -37,11 +37,11 @@ jobs:
         run: uv sync --no-build --frozen --dev
 
       - name: Run Ruff Lint Checks
-        run: uv run --no-build --frozen ruff check src tests
+        run: uv run --no-build --frozen ruff check src tests evals
 
   type-check:
     name: Mypy Type Verification
-    runs-on: ubuntu:24.04
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -65,7 +65,9 @@ jobs:
 
   test:
     name: Unit Tests & Coverage
-    runs-on: ubuntu:24.04
+    runs-on: ubuntu-24.04
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
