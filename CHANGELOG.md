@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - Routed OpenAI structured outputs through JSON mode to avoid the non-strict function-tool auto-parsing failure observed in semantic evaluation traces; typed requirement outputs now reject unknown fields.
 
 ### Changed
+- Reduced McCabe cyclomatic complexity (`C901 <= 15`) across `src/generation/evidence_mapping.py`, `src/generation/skills_helper.py`, `src/generation/strategy.py`, `src/ingestion/bootstrapping.py`, and `src/kb_cleanup.py`, and updated `AGENTS.md` to require running `pytest`, `mypy`, and `ruff` before declaring any task finished.
 - Switched default DOCX theme font family from `Calibri` to `Arial` in `src/docx_generator.py` and updated `llm-wiki.template/templates/` CSS (`base.css`, `compact.css`, `executive.css`) to prioritize `Arial`.
 - Replaced linear word-count division with `math.sqrt(words / 25.0)` sub-linear density scaling in `src/generation/evidence_selection.py`, added `professional_ic` evidence calibration, and activated `is_old_role` classification (`EarlierCareerPolicy`) in `_build_tailored_long_draft()`.
 - Passed `languages_entries` (`Verified Candidate Languages`) into `node_auditor` and aligned `src/prompts/cv_gen/auditor.txt` with `src/generation/cv_renderer.py` on `## Earlier Career` and employment-type suffixes.

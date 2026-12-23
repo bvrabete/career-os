@@ -34,52 +34,42 @@ def _bootstrap_subdirs(wiki_root: Path) -> None:
             gitkeep.touch()
 
 
+def _copy_or_write_template(
+    target_path: Path,
+    candidate_sources: list[Path],
+    fallback_content: str | None = None,
+    fallback_log: str | None = None,
+) -> None:
+    """Copy the first existing template source to target_path, or write fallback_content if provided."""
+    if target_path.exists():
+        return
+    for src in candidate_sources:
+        if not src.exists():
+            continue
+        try:
+            shutil.copy(src, target_path)
+            logging.info(f"Copied {target_path.name} template from {src}")
+            return
+        except Exception as e:
+            logging.warning(f"Failed to copy {target_path.name} from {src}: {e}")
+    if fallback_content is not None and not target_path.exists():
+        target_path.write_text(fallback_content, encoding="utf-8")
+        if fallback_log:
+            logging.info(fallback_log)
+
+
 def _bootstrap_templates_and_schema(wiki_dir: Path, wiki_root: Path) -> None:
     """Bootstrap schemas, mappings, and log file."""
-    repo_llm_wiki = Path(__file__).resolve().parent.parent.parent / "llm-wiki.template"
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    repo_llm_wiki = repo_root / "llm-wiki.template"
 
-    # 1. Schema
-    target_schema = wiki_dir / SCHEMA_MD
-    if not target_schema.exists():
-        copied_schema = False
-        repo_schema = repo_llm_wiki / SCHEMA_MD
-        if repo_schema.exists():
-            try:
-                shutil.copy(repo_schema, target_schema)
-                logging.info(f"Copied schema.md template from {repo_schema}")
-                copied_schema = True
-            except Exception as e:
-                logging.warning(f"Failed to copy schema.md: {e}")
+    _copy_or_write_template(
+        wiki_dir / SCHEMA_MD,
+        [repo_llm_wiki / SCHEMA_MD, repo_root / "templates" / SCHEMA_MD],
+        fallback_content="# Wiki Schema\n\nEmpty placeholder schema.\n",
+    )
 
-        if not copied_schema:
-            legacy_schema = Path(__file__).resolve().parent.parent.parent / "templates" / SCHEMA_MD
-            if legacy_schema.exists():
-                try:
-                    shutil.copy(legacy_schema, target_schema)
-                    logging.info(f"Copied schema.md template from {legacy_schema}")
-                    copied_schema = True
-                except Exception as e:
-                    logging.warning(f"Failed to copy schema.md from legacy templates: {e}")
-
-        if not copied_schema and not target_schema.exists():
-            target_schema.write_text(
-                "# Wiki Schema\n\nEmpty placeholder schema.\n", encoding="utf-8")
-
-    # 2. Mappings
-    target_mappings = wiki_dir / MAPPINGS_FILE_NAME
-    if not target_mappings.exists():
-        copied_mappings = False
-        repo_mappings = repo_llm_wiki / MAPPINGS_FILE_NAME
-        if repo_mappings.exists():
-            try:
-                shutil.copy(repo_mappings, target_mappings)
-                logging.info(f"Copied mappings.md template from {repo_mappings}")
-                copied_mappings = True
-            except Exception as e:
-                logging.warning(f"Failed to copy mappings.md: {e}")
-
-        if not copied_mappings and not target_mappings.exists():
-            mappings_template = """# Entity Aliases & Mappings
+    mappings_fallback = """# Entity Aliases & Mappings
 
 Use this file to define known typos, variations, and aliases for entities in the Knowledge Graph.
 The LLM Wiki tool must consult this file during ingestion to prevent duplicate or erroneous entity creation.
@@ -89,39 +79,24 @@ The LLM Wiki tool must consult this file during ingestion to prevent duplicate o
 - **Canonical:** [[example-corporation]]
   - Aliases: `Example Corp`, `Example Inc`, `Example`
 """
-            target_mappings.write_text(mappings_template, encoding="utf-8")
-            logging.info("Created clean, generic mappings.md template (fallback)")
+    _copy_or_write_template(
+        wiki_dir / MAPPINGS_FILE_NAME,
+        [repo_llm_wiki / MAPPINGS_FILE_NAME],
+        fallback_content=mappings_fallback,
+        fallback_log="Created clean, generic mappings.md template (fallback)",
+    )
 
-    # 3. Log (at <wiki_dir>/log.md outside wiki/)
-    target_log = wiki_dir / "log.md"
-    if not target_log.exists():
-        copied_log = False
-        repo_log = repo_llm_wiki / "log.md"
-        if not repo_log.exists():
-            repo_log = repo_llm_wiki / "wiki" / "log.md"
-        if repo_log.exists():
-            try:
-                shutil.copy(repo_log, target_log)
-                logging.info(f"Copied log.md template from {repo_log}")
-                copied_log = True
-            except Exception as e:
-                logging.warning(f"Failed to copy log.md: {e}")
+    _copy_or_write_template(
+        wiki_dir / "log.md",
+        [repo_llm_wiki / "log.md", repo_llm_wiki / "wiki" / "log.md"],
+        fallback_content="# Wiki Activity Log\n\nAll ingestion actions are logged here.\n",
+        fallback_log="Created default log.md (fallback)",
+    )
 
-        if not copied_log and not target_log.exists():
-            target_log.write_text(
-                "# Wiki Activity Log\n\nAll ingestion actions are logged here.\n", encoding="utf-8")
-            logging.info("Created default log.md (fallback)")
-
-    # 4. Purpose
-    target_purpose = wiki_dir / "purpose.md"
-    if not target_purpose.exists():
-        repo_purpose = repo_llm_wiki / "purpose.md"
-        if repo_purpose.exists():
-            try:
-                shutil.copy(repo_purpose, target_purpose)
-                logging.info(f"Copied purpose.md template from {repo_purpose}")
-            except Exception as e:
-                logging.warning(f"Failed to copy purpose.md: {e}")
+    _copy_or_write_template(
+        wiki_dir / "purpose.md",
+        [repo_llm_wiki / "purpose.md"],
+    )
 
 
 def _bootstrap_css_templates(wiki_dir: Path) -> None:

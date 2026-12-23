@@ -366,7 +366,7 @@ Keep cognitive complexity **strictly below 15** per function/method:
 
 ## 7. Definition of Done (Pre-Finalization Checklist)
 
-Before concluding any feature, refactor, or bug fix, the agent **MUST** execute and verify:
+Before declaring **any** task finished, the agent **MUST** run and verify unit tests, `mypy`, and `ruff`:
 
 1. **Unit Test Suite**:
    ```bash

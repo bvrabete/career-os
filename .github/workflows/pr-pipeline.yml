@@ -17,7 +17,7 @@ permissions:
 jobs:
   lint:
     name: Ruff Lint Checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu:24.04
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -34,14 +34,14 @@ jobs:
           python-version: "3.12"
 
       - name: Install Dependencies
-        run: uv sync --frozen --dev
+        run: uv sync --no-build --frozen --dev
 
       - name: Run Ruff Lint Checks
-        run: uv run --frozen ruff check src tests
+        run: uv run --no-build --frozen ruff check src tests
 
   type-check:
     name: Mypy Type Verification
-    runs-on: ubuntu-latest
+    runs-on: ubuntu:24.04
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -58,14 +58,14 @@ jobs:
           python-version: "3.12"
 
       - name: Install Dependencies
-        run: uv sync --frozen --all-groups
+        run: uv sync --no-build --frozen --all-groups
 
       - name: Run Mypy
-        run: uv run --frozen mypy
+        run: uv run --no-build --frozen mypy
 
   test:
     name: Unit Tests & Coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu:24.04
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7

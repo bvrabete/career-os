@@ -27,18 +27,12 @@ logger = logging.getLogger(__name__)
 
 
 def _llm_text(content: str | list[Any]) -> str:
-    """
-    Coerce LLM content response into a standard string.
-    """
-    if isinstance(content, str):
-        return content
-    return " ".join(str(part) for part in content)
+    """Coerce LLM content response into a standard string."""
+    return content if isinstance(content, str) else " ".join(str(part) for part in content)
 
 
 def _strip_outer_markdown_code_block(content: str) -> str:
-    """
-    If the content starts with markdown backticks, strips them and returns standard frontmatter/body.
-    """
+    """If the content starts with markdown backticks, strips them and returns standard frontmatter/body."""
     if not content.startswith("```"):
         return content
 
@@ -179,6 +173,40 @@ def run_cleanup(wiki_dir: Path, dry_run: bool = False) -> None:
         print("ℹ️  A backup is available in wiki/experiences_backup/ in case you need to revert any changes.")
 
 
+def _normalize_frontmatter_dict(fm: dict[str, Any]) -> tuple[bool, str]:
+    """Normalize wikilinks and employment_type in a frontmatter dict; return (modified, org_slug)."""
+    modified = False
+    org_slug = ""
+    for single_key in ("organization", "institution", "target_organization", "related_experience", "tenure"):
+        val = fm.get(single_key)
+        slug = extract_wikilink_slug(val) if val else ""
+        if not slug:
+            continue
+        if single_key == "organization":
+            org_slug = slug
+        formatted = format_wikilink(slug)
+        if val != formatted:
+            fm[single_key] = formatted
+            modified = True
+
+    for list_key in ("related_experiences", "related", "case_studies", "projects", "patents", "notes"):
+        val = fm.get(list_key)
+        if not val:
+            continue
+        formatted_list = format_wikilink_list(val)
+        if val != formatted_list:
+            fm[list_key] = formatted_list
+            modified = True
+
+    if fm.get("employment_type"):
+        canonical_emp = _normalize_employment_type(fm["employment_type"])
+        if fm["employment_type"] != canonical_emp:
+            fm["employment_type"] = canonical_emp
+            modified = True
+
+    return modified, org_slug
+
+
 def _normalize_single_file_frontmatter(md_file: Path, dry_run: bool) -> tuple[bool, str]:
     """Normalize YAML frontmatter wikilinks in a single markdown file and return (modified, org_slug)."""
     content = md_file.read_text(encoding="utf-8")
@@ -194,32 +222,7 @@ def _normalize_single_file_frontmatter(md_file: Path, dry_run: bool) -> tuple[bo
     if not isinstance(fm, dict):
         return False, ""
 
-    modified = False
-    org_slug = ""
-    for single_key in ["organization", "institution", "target_organization", "related_experience", "tenure"]:
-        if single_key in fm and fm[single_key]:
-            slug = extract_wikilink_slug(fm[single_key])
-            if slug:
-                if single_key == "organization":
-                    org_slug = slug
-                formatted = format_wikilink(slug)
-                if fm[single_key] != formatted:
-                    fm[single_key] = formatted
-                    modified = True
-
-    for list_key in ["related_experiences", "related", "case_studies", "projects", "patents", "notes"]:
-        if list_key in fm and fm[list_key]:
-            formatted_list = format_wikilink_list(fm[list_key])
-            if fm[list_key] != formatted_list:
-                fm[list_key] = formatted_list
-                modified = True
-
-    if fm.get("employment_type"):
-        canonical_emp = _normalize_employment_type(fm["employment_type"])
-        if fm["employment_type"] != canonical_emp:
-            fm["employment_type"] = canonical_emp
-            modified = True
-
+    modified, org_slug = _normalize_frontmatter_dict(fm)
     if modified and not dry_run:
         new_fm = yaml.dump(fm, default_flow_style=False, sort_keys=False, allow_unicode=True).strip()
         body = parts[2].lstrip("\n")
@@ -328,6 +331,64 @@ def migrate_application_dossiers(wiki_dir: Path, dry_run: bool = False) -> dict[
     return stats
 
 
+def _migrate_legacy_wiki_files(wiki_root: Path, vault_root: Path) -> None:
+    """Move legacy log, catalog, CRM, and synthesis files out of wiki_root into vault_root."""
+    if wiki_root == vault_root:
+        return
+    for name, overwrite in (("log.md", False), ("catalog.json", True)):
+        src, dst = wiki_root / name, vault_root / name
+        if src.exists() and (overwrite or not dst.exists()):
+            shutil.move(str(src), str(dst))
+    apps_dir = vault_root / "applications"
+    legacy_crm = wiki_root / "applications.yaml"
+    if legacy_crm.exists():
+        apps_dir.mkdir(parents=True, exist_ok=True)
+        if not (apps_dir / "applications.yaml").exists():
+            shutil.move(str(legacy_crm), str(apps_dir / "applications.yaml"))
+    legacy_synth = wiki_root / "synthesis"
+    if legacy_synth.is_dir():
+        apps_dir.mkdir(parents=True, exist_ok=True)
+        for synth_file in legacy_synth.glob("*.md"):
+            target_synth = apps_dir / synth_file.name
+            if not target_synth.exists():
+                shutil.move(str(synth_file), str(target_synth))
+
+
+def _create_missing_company_entities(
+    entities_dir: Path, org_to_experiences: dict[str, list[str]], dry_run: bool
+) -> int:
+    """Create missing company entity markdown files for referenced organizations."""
+    if not dry_run:
+        entities_dir.mkdir(parents=True, exist_ok=True)
+    today = date.today().isoformat()
+    created = 0
+    for org_slug, exp_stems in sorted(org_to_experiences.items()):
+        entity_file = entities_dir / f"{org_slug}.md"
+        if entity_file.exists():
+            continue
+        created += 1
+        if dry_run:
+            continue
+        title = org_slug.replace("-", " ").title()
+        fm_yaml = yaml.dump(
+            {
+                "type": "entity",
+                "entity_type": "company",
+                "title": title,
+                "summary": f"{title} — organization referenced in candidate career history.",
+                "experiences": [format_wikilink(s) for s in exp_stems],
+                "created": today,
+                "updated": today,
+                "tags": ["company", "employer"],
+                "sources": ["kb-cleanup"],
+            },
+            default_flow_style=False,
+            sort_keys=False,
+        ).strip()
+        validate_path(entity_file).write_text(f"---\n{fm_yaml}\n---\n\n# {title}\n\nCompany entity record.\n", encoding="utf-8")
+    return created
+
+
 def normalize_wiki_frontmatter(wiki_dir: Path, dry_run: bool = False) -> dict[str, int]:
     """Repair unquoted [[slug]] YAML nested lists across the wiki, migrate legacy root/app files, and create company entities."""
     vault_root = wiki_dir.parent if wiki_dir.name == "wiki" else wiki_dir
@@ -335,28 +396,8 @@ def normalize_wiki_frontmatter(wiki_dir: Path, dry_run: bool = False) -> dict[st
     stats = {"files_scanned": 0, "files_updated": 0, "entities_created": 0}
     org_to_experiences: dict[str, list[str]] = {}
 
-    # Migrate legacy wiki/log.md, wiki/catalog.json, and wiki/applications.yaml out of wiki/ if present
-    if not dry_run and wiki_root != vault_root:
-        legacy_log = wiki_root / "log.md"
-        if legacy_log.exists() and not (vault_root / "log.md").exists():
-            shutil.move(str(legacy_log), str(vault_root / "log.md"))
-        legacy_cat = wiki_root / "catalog.json"
-        if legacy_cat.exists():
-            shutil.move(str(legacy_cat), str(vault_root / "catalog.json"))
-        legacy_crm = wiki_root / "applications.yaml"
-        if legacy_crm.exists():
-            apps_dir = vault_root / "applications"
-            apps_dir.mkdir(parents=True, exist_ok=True)
-            if not (apps_dir / "applications.yaml").exists():
-                shutil.move(str(legacy_crm), str(apps_dir / "applications.yaml"))
-        legacy_synth = wiki_root / "synthesis"
-        if legacy_synth.is_dir():
-            apps_dir = vault_root / "applications"
-            apps_dir.mkdir(parents=True, exist_ok=True)
-            for synth_file in legacy_synth.glob("*.md"):
-                target_synth = apps_dir / synth_file.name
-                if not target_synth.exists():
-                    shutil.move(str(synth_file), str(target_synth))
+    if not dry_run:
+        _migrate_legacy_wiki_files(wiki_root, vault_root)
 
     for md_file in sorted(wiki_root.rglob("*.md")):
         if "backup" in str(md_file):
@@ -368,33 +409,9 @@ def normalize_wiki_frontmatter(wiki_dir: Path, dry_run: bool = False) -> dict[st
         if org_slug and md_file.parent.name == "experiences":
             org_to_experiences.setdefault(org_slug, []).append(md_file.stem)
 
-    entities_dir = wiki_root / "entities"
-    if not dry_run:
-        entities_dir.mkdir(parents=True, exist_ok=True)
-    today = date.today().isoformat()
-    for org_slug, exp_stems in sorted(org_to_experiences.items()):
-        entity_file = entities_dir / f"{org_slug}.md"
-        if not entity_file.exists():
-            stats["entities_created"] += 1
-            if not dry_run:
-                title = org_slug.replace("-", " ").title()
-                exp_links = [format_wikilink(s) for s in exp_stems]
-                fm_dict = {
-                    "type": "entity",
-                    "entity_type": "company",
-                    "title": title,
-                    "summary": f"{title} — organization referenced in candidate career history.",
-                    "experiences": exp_links,
-                    "created": today,
-                    "updated": today,
-                    "tags": ["company", "employer"],
-                    "sources": ["kb-cleanup"],
-                }
-                fm_yaml = yaml.dump(fm_dict, default_flow_style=False, sort_keys=False).strip()
-                validate_path(entity_file).write_text(
-                    f"---\n{fm_yaml}\n---\n\n# {title}\n\nCompany entity record.\n",
-                    encoding="utf-8",
-                )
+    stats["entities_created"] = _create_missing_company_entities(
+        wiki_root / "entities", org_to_experiences, dry_run=dry_run
+    )
     mig_stats = migrate_application_dossiers(vault_root, dry_run=dry_run)
     stats.update(mig_stats)
     return stats
@@ -459,27 +476,19 @@ def main() -> None:
     if args.wiki_dir:
         set_wiki_dir(args.wiki_dir)
     wiki_dir = get_wiki_dir()
-    if args.sync_schema:
-        print(f"✨ Wiki schema & strategy sync complete: {sync_wiki_schema(wiki_dir, dry_run=args.dry_run)}")
-        return
-    if args.migrate_applications:
-        print(f"✨ Application dossier migration complete: {migrate_application_dossiers(wiki_dir, dry_run=args.dry_run)}")
-        return
-    if args.normalize_frontmatter:
-        print(f"✨ Frontmatter normalization complete: {normalize_wiki_frontmatter(wiki_dir, dry_run=args.dry_run)}")
-        return
-    if args.extract_voice:
-        print(f"✨ Voice profile updated at: {extract_voice_profile(wiki_dir, dry_run=args.dry_run)}")
-        return
-    if args.generate_catalog:
-        print(f"✨ Catalog generated at: {save_catalog(wiki_dir)}")
-        return
-    if args.sync_case_studies:
-        print(f"✨ Case study synchronization complete: {sync_case_studies(wiki_dir, dry_run=args.dry_run)}")
-        return
-    if args.consolidate_experiences:
-        run_cleanup(wiki_dir, dry_run=args.dry_run)
-        return
+    actions: list[tuple[bool, Any]] = [
+        (args.sync_schema, lambda: print(f"✨ Wiki schema & strategy sync complete: {sync_wiki_schema(wiki_dir, dry_run=args.dry_run)}")),
+        (args.migrate_applications, lambda: print(f"✨ Application dossier migration complete: {migrate_application_dossiers(wiki_dir, dry_run=args.dry_run)}")),
+        (args.normalize_frontmatter, lambda: print(f"✨ Frontmatter normalization complete: {normalize_wiki_frontmatter(wiki_dir, dry_run=args.dry_run)}")),
+        (args.extract_voice, lambda: print(f"✨ Voice profile updated at: {extract_voice_profile(wiki_dir, dry_run=args.dry_run)}")),
+        (args.generate_catalog, lambda: print(f"✨ Catalog generated at: {save_catalog(wiki_dir)}")),
+        (args.sync_case_studies, lambda: print(f"✨ Case study synchronization complete: {sync_case_studies(wiki_dir, dry_run=args.dry_run)}")),
+        (args.consolidate_experiences, lambda: run_cleanup(wiki_dir, dry_run=args.dry_run)),
+    ]
+    for enabled, handler in actions:
+        if enabled:
+            handler()
+            return
     parser.print_help()
 
 
