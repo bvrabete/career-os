@@ -1,5 +1,6 @@
 """Strongly-typed Pydantic v2 models for CV Generation and Ingestion LLM step outputs."""
 
+import re
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -188,17 +189,20 @@ class CVRoleEntry(BaseModel):
     @field_validator("bullets", mode="before")
     @classmethod
     def _coerce_bullets(cls, val: Any) -> list[str]:
+        def _strip_marker(raw_text: str) -> str:
+            return re.sub(r"^\s*(?:[-•]+|\*+\s+)\s*", "", raw_text).strip()
+
         if isinstance(val, str):
-            return [line.strip("- *•\t ") for line in val.splitlines() if line.strip()]
+            return [_strip_marker(line) for line in val.splitlines() if _strip_marker(line)]
         if isinstance(val, list):
             cleaned: list[str] = []
             for item in val:
                 if isinstance(item, dict):
-                    txt = str(item.get("text", "")).strip("- *•\t ")
+                    txt = _strip_marker(str(item.get("text", "")))
                 elif hasattr(item, "text"):
-                    txt = str(getattr(item, "text", "")).strip("- *•\t ")
+                    txt = _strip_marker(str(getattr(item, "text", "")))
                 else:
-                    txt = str(item).strip("- *•\t ")
+                    txt = _strip_marker(str(item))
                 if txt:
                     cleaned.append(txt)
             return cleaned

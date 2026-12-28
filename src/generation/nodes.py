@@ -7,6 +7,7 @@ from typing import Any, Literal
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
+from generation.asset_retrieval import retrieve_typed_assets, retrieve_typed_case_studies
 from generation.audit_checks import evaluate_audit_result
 from generation.claim_validation import (
     validate_compression_manifest,
@@ -21,8 +22,10 @@ from generation.formatting import (
 from generation.node_helpers import (
     resolve_max_pages as _resolve_max_pages,
     retrieve_typed_education,
+    retrieve_typed_experiences,
     retrieve_typed_languages,
 )
+from generation.evidence_mapping import extract_requirements_from_jd, parse_experience_entry_to_dict
 from generation.helpers import (
     _resolve_compressed_cv_doc,
     _resolve_compressor_input,
@@ -149,10 +152,14 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
         logger.info("Bypassing analyzer track inference. Using override: %s", track_override)
         track = track_override.lower()
 
+    req_models = extract_requirements_from_jd(jd, persona) if jd.strip() else []
+    req_dicts = [req.model_dump() for req in req_models]
+
     return {
         "job_description": jd,
         "target_persona": persona,
         "primary_keywords": keywords,
+        "requirements": req_dicts,
         "target_region": region,
         "target_track": track,
         "target_locations": locations,
@@ -197,6 +204,11 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         org_culture=track_obj.org_culture,
         parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
     )
+    typed_exp_records, _ = retrieve_typed_experiences(
+        wiki_dir=wiki_dir,
+        org_culture=track_obj.org_culture,
+        parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
+    )
     education_content = retrieve_and_deduplicate_education(wiki_dir)
     typed_education = [item.model_dump() for item in retrieve_typed_education(wiki_dir)]
 
@@ -204,11 +216,21 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     skills_content = skills_helper.get_compact_skills_list(skills_dir, retrieved_exp_slugs)
     all_candidate_skills = skills_helper.get_all_candidate_skills(wiki_dir)
 
-    linked_project_slugs = extract_linked_asset_slugs(selected_content, "projects")
-    linked_work_slugs = extract_linked_asset_slugs(selected_content, "publications") | extract_linked_asset_slugs(
-        selected_content, "patents"
+    linked_project_slugs = (
+        {s.lower() for r in typed_exp_records for s in r.linked_projects}
+        or extract_linked_asset_slugs(selected_content, "projects")
     )
-    linked_cs_slugs = extract_linked_asset_slugs(selected_content, "case_studies")
+    linked_work_slugs = (
+        {s.lower() for r in typed_exp_records for s in r.linked_published_works}
+        or (
+            extract_linked_asset_slugs(selected_content, "publications")
+            | extract_linked_asset_slugs(selected_content, "patents")
+        )
+    )
+    linked_cs_slugs = (
+        {s.lower() for r in typed_exp_records for s in r.linked_case_studies}
+        or extract_linked_asset_slugs(selected_content, "case_studies")
+    )
 
     projects_entries = retrieve_and_score_projects(wiki_dir, keywords, retrieved_exp_slugs, linked_project_slugs)
     published_works_entries = retrieve_and_score_published_works(
@@ -218,6 +240,31 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     case_studies_entries = retrieve_and_score_case_studies(
         wiki_dir, keywords, retrieved_exp_slugs, linked_cs_slugs
     )
+    typed_experiences = [
+        {**r.model_dump(), "source_files": r.sources}
+        for r in typed_exp_records
+    ] or [parse_experience_entry_to_dict(e) for e in selected_content]
+    typed_case_studies = [
+        cs.model_dump()
+        for cs in retrieve_typed_case_studies(wiki_dir, keywords, retrieved_exp_slugs, linked_cs_slugs)
+    ]
+    typed_projects = [
+        a.model_dump()
+        for a in retrieve_typed_assets(wiki_dir, "projects", "project", keywords, retrieved_exp_slugs, linked_project_slugs, limit=3)
+    ]
+    typed_published_works = [
+        a.model_dump()
+        for a in (
+            retrieve_typed_assets(wiki_dir, "patents", "patent", keywords, retrieved_exp_slugs, linked_work_slugs, limit=6)
+            + retrieve_typed_assets(
+                wiki_dir, "publications", "publication", keywords, retrieved_exp_slugs, linked_work_slugs, limit=6
+            )
+        )
+    ]
+    typed_notes = [
+        a.model_dump()
+        for a in retrieve_typed_assets(wiki_dir, "notes", "note", keywords, retrieved_exp_slugs, limit=5)
+    ]
     few_shot_examples = retrieve_few_shots(wiki_dir, keywords)
     languages_content = retrieve_languages(wiki_dir)
     typed_languages = [item.model_dump() for item in retrieve_typed_languages(wiki_dir)]
@@ -253,6 +300,11 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         "published_works_entries": published_works_entries,
         "notes_entries": notes_entries,
         "case_studies_entries": case_studies_entries,
+        "typed_experiences": typed_experiences,
+        "typed_case_studies": typed_case_studies,
+        "typed_projects": typed_projects,
+        "typed_published_works": typed_published_works,
+        "typed_notes": typed_notes,
         "few_shot_examples": few_shot_examples,
         "skill_bridging_map": skill_bridging_map,
         "voice_guide": voice_guide,

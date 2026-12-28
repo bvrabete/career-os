@@ -14,3 +14,4 @@ This directory contains the numbered Architecture Decision Records (ADRs) docume
 | [0008](0008-strategy-driven-earlier-career-policy.md) | Strategy-Driven Earlier Career Policy & Deterministic Banned-Cliche Audit Gate | Accepted | 2026-12-01 |
 | [0009](0009-evidence-referenced-cv-claims-and-advisory-hr-review.md) | Evidence-Referenced Role Claims, Auditable Compression & Advisory HR Review | Accepted | 2026-12-14 |
 | [0010](0010-canonical-role-identity-and-json-mode-validation.md) | Canonical Role Identity & JSON-Mode Structured Output Validation | Accepted | 2026-12-19 |
+| [0011](0011-end-to-end-typed-node-handoffs.md) | End-to-End Typed Node Handoffs & Untrimmed Linked Case-Study Retrieval | Proposed | 2026-12-28 |

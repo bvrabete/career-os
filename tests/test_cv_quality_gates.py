@@ -5,6 +5,7 @@ import re
 
 import pytest
 
+from generation.asset_retrieval import extract_case_study_evidence_items, retrieve_typed_case_studies
 from generation.audit_checks import evaluate_audit_result, run_deterministic_audit_checks
 from generation.cv_renderer import (
     parse_and_render_structured_cv,
@@ -20,6 +21,7 @@ from generation.evidence_mapping import extract_candidate_evidence_items, parse_
 from generation.formatting import _extract_compressed_summary
 from generation.grouping import _is_anchor_tenure, _is_old_role
 from generation.retrieval import retrieve_and_score_projects
+from generation.selection_nodes import _build_tailored_long_draft
 from generation.state import RegionalStrategy
 from schemas.cv_models import ContactHeader, CVRoleEntry, StructuredCVDocument
 
@@ -499,3 +501,72 @@ def test_deterministic_audit_catches_mangled_zero_run_currency() -> None:
     bad_cv = "# Jane Doe\n\n## Work Experience\n### Manager\n**Acme** | 2024 - Present\n- Secured 0000000 funding.\n"
     issues = run_deterministic_audit_checks(bad_cv, max_pages=2)
     assert any("Mangled numeric/currency" in item for item in issues)
+
+
+def test_cv_role_entry_coerce_bullets_preserves_bold_prefixes() -> None:
+    """List-marker stripping must never strip opening '**' from bold prefixes."""
+    entry = CVRoleEntry(
+        title="Staff Engineer",
+        bullets=[
+            "- **`address-delta` (`CronJob`):** Cut runtime from 90m to 3m.",
+            "**C# / .NET 8:** Audited 46 Web APIs and reduced latency by 80%.",
+        ],
+    )
+    assert entry.bullets[0].startswith("**`address-delta`")
+    assert entry.bullets[1].startswith("**C# / .NET 8:**")
+
+
+def test_parse_experience_excludes_context_timeline_bullets() -> None:
+    """## Context timeline summaries must not leak into extracted achievement bullets."""
+    raw = """---
+title: "Platform Architect at Example Corp"
+organization: "[[example-corp]]"
+start: 2010-01-01
+end: 2017-01-01
+---
+
+## Context
+- **2013-2017 - Platform Architect:** Overview of sub-period responsibilities.
+
+---
+
+### Retail & IoT Platform Architecture
+- Designed edge telemetry reducing cellular bandwidth by 40%.
+"""
+    parsed = parse_experience_entry_to_dict(raw)
+    assert parsed["achievements"] == ["Designed edge telemetry reducing cellular bandwidth by 40%."]
+
+
+def test_typed_case_studies_retrieve_all_linked_and_attach_to_parent_role(tmp_path: Path) -> None:
+    """All experience-linked case studies are retrieved untrimmed and attached to their parent role."""
+    cs_dir = tmp_path / "wiki" / "case-studies"
+    cs_dir.mkdir(parents=True)
+    for idx in range(6):
+        (cs_dir / f"vm-cs-{idx}.md").write_text(
+            f"---\ntitle: Case Study {idx}\nrelated_experience: '[[virgin-media-role]]'\n---\n\n"
+            f"## Quantified Impact & Results\n- Delivered measurable improvement {idx} across 50 services.\n",
+            encoding="utf-8",
+        )
+
+    records = retrieve_typed_case_studies(tmp_path, keywords=["unrelated"], retrieved_exp_slugs=["virgin-media-role"])
+    assert len(records) == 6
+    items = extract_case_study_evidence_items([r.model_dump() for r in records])
+    assert len(items) == 6
+    assert all(item.parent_role_slug == "virgin-media-role" for item in items)
+
+    long_draft = _build_tailored_long_draft(
+        {
+            "typed_experiences": [
+                {
+                    "title": "EM",
+                    "organization": "Virgin Media",
+                    "dates_display": "2024 - Present",
+                    "source_ref": "wiki/experiences/virgin-media-role#role",
+                }
+            ]
+        },
+        items[:2],
+    )
+    assert len(long_draft["synthesized_roles"]) == 1
+    assert long_draft["synthesized_roles"][0]["role_slug"] == "virgin-media-role"
+    assert len(long_draft["synthesized_roles"][0]["bullets"]) == 2

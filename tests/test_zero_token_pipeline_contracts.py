@@ -110,10 +110,11 @@ class TestZeroTokenPipelineContracts:
         assert result.target_role == "Platform Engineer"
         assert llm.method == "json_mode"
 
+    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     def test_node_analyzer_recruitment_agency_never_used_as_employer(
-        self, mock_get_model: Any, mock_get_wiki_dir: Any
+        self, mock_get_model: Any, mock_get_wiki_dir: Any, _mock_reqs: Any
     ) -> None:
         """When JD is posted by a recruitment agency, target_organization_slug uses the client employer, never the agency."""
         mock_get_wiki_dir.return_value = self.temp_dir

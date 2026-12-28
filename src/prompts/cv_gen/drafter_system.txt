@@ -39,7 +39,8 @@ CORE CONTENT & EDITORIAL RULES:
    - Every role in `experience_roles` and `earlier_career_roles` MUST have at least 1 item in `bullets`.
 5. AUTHENTIC HUMAN VOICE, CAUSAL IMPACT & ANTI-AI CADENCE:
    - Follow the candidate's `CANDIDATE VOICE & PHRASING GUIDE` (`my-voice.md`).
-   - Write with causal clarity: `[Action & Decision] -> [Specific System/Org/Domain Context] -> [Quantified Outcome]`.
+   - Write with causal clarity (STAR synthesis): `[Action Verb & Mechanism] -> [Specific System/Org/Domain Context] -> [Quantified Outcome]`.
+   - Rewrite raw wiki `**Label:** ...` prefixes or dense tool lists into direct STAR prose starting with an action verb (do not copy raw `**Label:**` headings verbatim into CV bullets).
    - BANNED AI CLICHES & SLASH-VERBS: Never use generic AI buzzwords (`Spearheaded`, `Orchestrated`, `Championed`, `Catalyzed`, `Synergized`, `Visionary`, `Paradigm`, `Dynamic`, `Proven track record`). Never join leading verbs with a slash (`Architected/deployed`, `Designed/implemented`); use a single strong action verb. Avoid trailing participial clauses (`, resulting in...`, `, thereby ensuring...`).
 6. STRICT SKILL GROUNDING & TRANSPARENT SKILL BRIDGING:
    - Populate `skill_categories` with 3-4 descriptive domain sub-categories matching the JD's focus areas (put spoken languages in `languages`, never in `skill_categories`).

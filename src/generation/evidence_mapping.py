@@ -7,8 +7,8 @@ from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage
 
-from generation.formatting import invoke_structured_llm
-from generation.helpers import _parse_yaml_frontmatter_from_text, load_prompt, strip_wikilinks
+from generation.asset_retrieval import _parse_yaml_frontmatter_from_text, extract_case_study_evidence_items
+from generation.formatting import invoke_structured_llm, load_prompt, strip_wikilinks
 from generation.star_cleaning import coalesce_star_achievements
 from generation.state import EvidenceItem, JobRequirement, RequirementSupport
 from kb_config import get_model_for_step
@@ -17,13 +17,22 @@ from schemas.wiki_models import _normalize_employment_type
 
 
 def _strip_narrative_reflections(body: str) -> str:
-    """Remove Tier-2 Narrative & Reflections section so reflective prose is not treated as factual bullets."""
-    start_match = re.search(r"^##[ \t]+Narrative[ \t]*&[ \t]*Reflections\b", body, flags=re.MULTILINE)
-    if not start_match:
-        return body
-    next_heading = re.search(r"^##[ \t]+", body[start_match.end() :], flags=re.MULTILINE)
-    end_idx = start_match.end() + next_heading.start() if next_heading else len(body)
-    return (body[: start_match.start()] + body[end_idx:]).strip()
+    """Remove non-achievement sections (Narrative & Reflections, and Context when other sections exist)."""
+    cleaned = body
+    specs = (
+        (r"Narrative[ \t]*&[ \t]*Reflections", r"^##[ \t]+", True),
+        (r"Context", r"^(?:##[ \t]+|###[ \t]+|---\s*$)", False),
+    )
+    for heading, stop_pattern, allow_empty in specs:
+        start_match = re.search(rf"^##[ \t]+{heading}\b", cleaned, flags=re.MULTILINE)
+        if not start_match:
+            continue
+        next_heading = re.search(stop_pattern, cleaned[start_match.end() :], flags=re.MULTILINE)
+        end_idx = start_match.end() + next_heading.start() if next_heading else len(cleaned)
+        candidate = (cleaned[: start_match.start()] + cleaned[end_idx:]).strip()
+        if candidate or allow_empty:
+            cleaned = candidate
+    return cleaned
 
 
 def _extract_dates_display(fm: dict[str, Any]) -> str:
@@ -85,15 +94,15 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
         "dates_display": dates_display,
         "employment_type": _normalize_employment_type(fm.get("employment_type")),
         "score": min(1.0, max(0.1, score)),
-        "achievements": bullets or [strip_wikilinks(entry_str.strip())],
+        "achievements": bullets or [strip_wikilinks(body.strip())] if body.strip() else [],
     }
 
 
-def build_role_catalog(entries: list[str]) -> dict[str, dict[str, str]]:
+def build_role_catalog(entries: list[Any]) -> dict[str, dict[str, str]]:
     """Index canonical role metadata by source page slug."""
     catalog: dict[str, dict[str, str]] = {}
     for entry in entries:
-        parsed = parse_experience_entry_to_dict(entry)
+        parsed = entry if isinstance(entry, dict) else parse_experience_entry_to_dict(str(entry))
         slug = str(parsed.get("source_ref") or "")
         if slug:
             catalog[slug] = {
@@ -265,32 +274,14 @@ def extract_candidate_evidence_items(
     """Normalize retrieved candidate assets into atomic EvidenceItem records."""
     evidence_items = _extract_experience_evidence_items(experiences_raw)
     asset_specs: list[
-        tuple[
-            list[dict[str, Any]] | None,
-            Literal["project", "patent", "publication", "case_study", "note"],
-            str,
-            tuple[str, ...],
-            float,
-            str,
-            str,
-            float | None,
-        ]
+        tuple[list[dict[str, Any]] | None, Literal["project", "patent", "publication", "case_study", "note"], str, tuple[str, ...], float, str, str, float | None]
     ] = [
         (projects_raw, "project", "Project", ("description", "summary"), 0.5, "project", "description", None),
         (patents_raw, "patent", "Patent", ("abstract", "summary"), 0.5, "patent", "abstract", 0.8),
-        (
-            publications_raw,
-            "publication",
-            "Publication",
-            ("abstract", "summary", "description"),
-            0.5,
-            "publication",
-            "abstract",
-            0.8,
-        ),
-        (case_studies_raw, "case_study", "Case Study", ("summary", "description"), 0.7, "case-study", "summary", None),
+        (publications_raw, "publication", "Publication", ("abstract", "summary", "description"), 0.5, "publication", "abstract", 0.8),
         (notes_raw, "note", "Note", ("text", "description"), 0.6, "note", "text", None),
     ]
+    evidence_items.extend(extract_case_study_evidence_items(case_studies_raw))
     for records_raw, source_type, default_title, text_keys, default_score, ref_prefix, ref_suffix, fixed_impact in asset_specs:
         evidence_items.extend(
             _extract_single_text_evidence_items(
@@ -438,8 +429,8 @@ def map_roles_to_requirements(
         return
     role_groups: dict[str, list[EvidenceItem]] = {}
     for item in evidence_items:
-        if item.source_type == "experience":
-            slug = _extract_role_slug_from_source_ref(item.source_ref)
+        if item.source_type == "experience" or (item.source_type == "case_study" and item.parent_role_slug):
+            slug = item.parent_role_slug or _extract_role_slug_from_source_ref(item.source_ref)
             role_groups.setdefault(slug, []).append(item)
     if not role_groups:
         return
