@@ -25,10 +25,11 @@ from generation.state import CVPipelineState
 class TestGenerationNodes:
     """Deterministic offline unit tests for CV Generation Nodes."""
 
+    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_success(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
+    def test_node_analyzer_success(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_reqs):
         """Test node_analyzer successfully analyzes job description and suggest strategy."""
         mock_load_prompt.return_value = (
             "System template with {AVAILABLE_STRATEGIES}, {DEFAULT_STRATEGY}, and {JOB_DESCRIPTION}"
@@ -69,7 +70,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -89,10 +90,11 @@ class TestGenerationNodes:
         assert result["target_role"] == "Architect"
         assert result["target_track"] == "staff-principal"
 
+    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_with_track(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
+    def test_node_analyzer_with_track(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_reqs):
         """Test node_analyzer parses suggested_track and honors track_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
@@ -125,7 +127,7 @@ class TestGenerationNodes:
             "strategy_override": "",
             "track_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -175,7 +177,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -189,10 +191,11 @@ class TestGenerationNodes:
             node_analyzer(state)
         assert exc.value.__cause__ is not None
 
+    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
     @patch("generation.nodes.get_wiki_dir")
     @patch("generation.nodes.get_model_for_step")
     @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_strategy_override(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir):
+    def test_node_analyzer_strategy_override(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_reqs):
         """Test node_analyzer honors strategy_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
@@ -221,7 +224,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "eu",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -241,7 +244,7 @@ class TestGenerationNodes:
     @patch("generation.nodes.retrieve_raw_experiences")
     @patch("generation.nodes.retrieve_and_deduplicate_education")
     @patch("generation.nodes.retrieve_and_score_projects")
-    @patch("generation.nodes.retrieve_and_score_patents")
+    @patch("generation.nodes.retrieve_and_score_published_works")
     @patch("generation.nodes.retrieve_and_score_notes")
     @patch("generation.nodes.retrieve_few_shots")
     @patch("generation.nodes.generate_skill_bridging_map")
@@ -305,7 +308,7 @@ class TestGenerationNodes:
                 "iteration_count": 0,
                 "strategy_override": "",
                 "projects_entries": [],
-                "patents_entries": [],
+                "published_works_entries": [],
                 "notes_entries": [],
                 "few_shot_examples": [],
                 "skill_bridging_map": {},
@@ -319,7 +322,7 @@ class TestGenerationNodes:
             assert result["selected_entries"] == ["exp1", "exp2"]
             assert result["education_entries"] == ["edu1"]
             assert result["projects_entries"] == ["proj1"]
-            assert result["patents_entries"] == ["pat1"]
+            assert result["published_works_entries"] == ["pat1"]
             assert result["notes_entries"] == ["note1"]
             assert result["few_shot_examples"] == ["shot1"]
             assert result["skill_bridging_map"] == {"python": "advanced python"}
@@ -368,7 +371,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": ["proj1"],
-            "patents_entries": ["pat1"],
+            "published_works_entries": ["pat1"],
             "notes_entries": ["note1"],
             "few_shot_examples": ["shot1"],
             "skill_bridging_map": {"python": "expert"},
@@ -436,7 +439,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -470,7 +473,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -511,7 +514,7 @@ class TestGenerationNodes:
             "iteration_count": 1,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},

@@ -10,42 +10,42 @@ CareerOS is an AI-powered engine designed to generate high-fidelity, ATS-optimiz
 
 ## System Architecture
 
-CareerOS is built on the principle that your career is a dataset, not a static document.
+CareerOS is built on the principle that your career is a dataset, not a static document. It separates **knowledge ingestion** (`kb-init` / `kb-ingest`) from **tailored document generation** (`cv-gen`), connected by the canonical **LLM-Wiki** knowledge graph.
+
+### 1. Knowledge Base Bootstrapping & Ingestion (`kb-init` / `kb-ingest`)
 
 ```mermaid
 graph TD
-    subgraph BOOTSTRAP ["Bootstrapping"]
-        B_Helper["_bootstrap_wiki_structure<br>(Schema, Mappings, CSS Templates)"]
+    subgraph BOOTSTRAP ["Bootstrapping (kb-init)"]
+        B_Helper["_bootstrap_wiki_structure\n(Schema, Mappings, CSS Templates)"]
     end
 
-    subgraph INGESTION ["Foundation: Wiki Ingestion (kb-ingest)"]
+    subgraph INGESTION ["Wiki Ingestion (kb-ingest)"]
         direction TB
-        Raw["Raw Sources<br>(PDF / DOCX / MD)"] --> Parser["Parser<br>(pypdf / docling)"]
-        Parser --> Classifier["Classifier<br>(Ollama: Classify)"]
-        
+        Raw["Raw Sources\n(PDF / DOCX / MD)"] --> Parser["Parser\n(pypdf / docling)"]
+        Parser --> Classifier["Classifier\n(LLM: Classify)"]
+
         subgraph POLYMORPHIC ["Polymorphic Extraction Branching"]
             direction LR
-            Ext_Exp["Experience<br>(Roles, Edu, Projects, Patents)"]
-            Ext_CL["Cover Letter<br>(Target Org, Highlights, Body)"]
-            Ext_Supp["Supplemental<br>(Performance Review Note)"]
+            Ext_Exp["Experience\n(Roles, Edu, Projects, Patents)"]
+            Ext_CL["Cover Letter\n(Target Org, Highlights, Body)"]
+            Ext_Supp["Supplemental\n(Performance Review Note)"]
         end
-        
+
         Classifier -->|experience| Ext_Exp
         Classifier -->|cover_letter| Ext_CL
         Classifier -->|supplemental| Ext_Supp
-        
-        Resolver["Resolver<br>(Python: Map Aliases)"]
+
+        Resolver["Resolver\n(Python: Map Aliases)"]
         Ext_Exp --> Resolver
         Ext_CL --> Resolver
         Ext_Supp --> Resolver
-        
-        Resolver --> Generator["Generator<br>(LLM: Schema Entry)"]
-        Generator --> Merger["Merger<br>(LLM: Enrich/Create)"]
-        Merger --> Validator["Validator<br>(Python: Schema/YAML Check)"]
-        Validator --> Writer["Writer<br>(Python)"]
-    end
 
-    BOOTSTRAP -->|Init Directories| WIKI
+        Resolver --> Generator["Generator\n(LLM: Schema Entry)"]
+        Generator --> Merger["Merger\n(LLM: Enrich/Create)"]
+        Merger --> Validator["Validator\n(Python: Schema/YAML Check)"]
+        Validator --> Writer["Writer\n(Python)"]
+    end
 
     subgraph WIKI ["Semantic Database: Knowledge Graph (LLM-Wiki)"]
         direction LR
@@ -54,39 +54,61 @@ graph TD
         Education["wiki/education/"]
         Projects["wiki/projects/"]
         Patents["wiki/patents/"]
-        Notes["wiki/notes/<br>(Performance Reviews)"]
+        Notes["wiki/notes/\n(Performance Reviews)"]
         CoverLetters["wiki/cover-letters/"]
         Strategies["wiki/strategies/"]
     end
 
-    subgraph APPS ["Application Dossiers & CRM"]
-        Dossiers["applications/&lt;company&gt;/&lt;date&gt;-&lt;role&gt;/<br>(cv.md, jd.md, cv.docx, scorecard)"]
-        CRM["applications/applications.yaml"]
+    BOOTSTRAP -->|Init Directories| WIKI
+    Writer -->|Persist Canonical Records| WIKI
+```
+
+### 2. Tailored CV Generation (`cv-gen`)
+
+```mermaid
+graph TD
+    subgraph WIKI ["Semantic Database: Knowledge Graph (LLM-Wiki)"]
+        direction LR
+        Experiences["wiki/experiences/"]
+        Skills["wiki/skills/"]
+        Education["wiki/education/"]
+        Projects["wiki/projects/"]
+        Patents["wiki/patents/"]
+        Notes["wiki/notes/"]
+        CoverLetters["wiki/cover-letters/"]
+        Strategies["wiki/strategies/"]
     end
 
-    Writer --> WIKI
-
-    subgraph GENERATION ["Core: CV Generation (cv-gen)"]
+    subgraph GENERATION ["CV Generation Pipeline (cv-gen)"]
         direction TB
-        JD["Job Description<br>(raw .txt or frontmattered .md)"] --> Analyzer["ANALYSIS<br>(4-Axis HR Job Architecture:<br>stream, level, country, work mode, archetype)"]
-        Analyzer --> Retriever["RETRIEVAL<br>(Load raw canonical experiences,<br>resolve timeline overlaps, skill-bridge map)"]
-        Retriever --> RequirementMapper["REQUIREMENT MAPPING<br>(Parallel per-role semantic mapping<br>to JD requirements)"]
-        RequirementMapper --> EvidenceSelector["EVIDENCE SELECTION<br>(EarlierCareerPolicy + coverage knapsack,<br>sole-evidence protection)"]
-        EvidenceSelector --> Drafter["DRAFTING<br>(Locked-role DraftNarrativeOutput +<br>typed TailoredLongDraft)"]
-        Drafter --> Refiner["REFINER & COMPRESSOR<br>(Bottom-up trim with sole-evidence protection;<br>surfaces overflow warning)"]
-        Refiner --> EvidenceCheck["EVIDENCE VALIDATION<br>(Role metadata, bullet IDs,<br>numeric entailment, non-role lock-in)"]
-        EvidenceCheck --> Auditor["HR / ATS REVIEW<br>(Advisory critique)"]
-        
-        FinalCV["Deterministic ATS Formatter<br>(Markdown + _jd.md + context.json)"]
-        Auditor --> FinalCV
-        
-        PDF["PDF Compilation<br>(WeasyPrint via CSS template)"]
-        Word["Word Compilation<br>(markdown-it-py AST + python-docx)"]
+        JD["Job Description\n(raw .txt or frontmattered .md)"] --> Analyzer["ANALYSIS\n(4-Axis HR Job Architecture:\nstream, level, country, work mode, archetype)"]
+        Analyzer --> Retriever["RETRIEVAL\n(Load raw canonical experiences,\nresolve timeline overlaps, skill-bridge map)"]
+        Retriever --> RequirementMapper["REQUIREMENT MAPPING\n(Parallel per-role semantic mapping\nto JD requirements)"]
+        RequirementMapper --> EvidenceSelector["EVIDENCE SELECTION\n(EarlierCareerPolicy + coverage knapsack,\nsole-evidence protection)"]
+        EvidenceSelector --> Drafter["DRAFTING\n(Locked-role DraftNarrativeOutput +\ntyped TailoredLongDraft)"]
+        Drafter --> Refiner["REFINER GUARD\n(Check page budget & word/bullet limits)"]
+        Refiner -->|"Over budget (up to 2 passes)"| Compressor["FAST COMPRESSOR\n(Bottom-up trim with\nsole-evidence protection)"]
+        Compressor --> Refiner
+        Refiner -->|"Within budget"| EvidenceCheck["EVIDENCE VALIDATION\n(Role metadata, bullet IDs,\nnumeric entailment, non-role lock-in)"]
+        EvidenceCheck --> Auditor["HR / ATS REVIEW (AUDITOR)\n(Advisory critique & checklist)"]
+        Auditor -->|"Rewrite required\n(max 1 revision pass)"| Reviser["REVISER\n(Applies audit checklist\nunder locked evidence_ids)"]
+        Reviser -->|"Re-check budget, provenance & audit"| Refiner
+
+        FinalCV["Deterministic ATS Formatter\n(Clean Markdown CV Deliverable)"]
+        Auditor -->|"Pass or revision limit reached"| FinalCV
+
+        PDF["PDF Compilation\n(WeasyPrint via CSS template)"]
+        Word["Word Compilation\n(markdown-it-py AST + python-docx)"]
         FinalCV -->|--generate-pdf| PDF
         FinalCV -->|--generate-docx| Word
     end
 
-    WIKI -->|Read Profile Data| Retriever
+    subgraph APPS ["Application Dossiers & CRM"]
+        Dossiers["applications/<company>/<date>-<role>/\n(cv.md, jd.md, hr_review.md, selection_manifest.json, scorecard)"]
+        CRM["applications/applications.yaml"]
+    end
+
+    WIKI -->|Read Profile & Strategy Data| Retriever
     FinalCV -->|Automatic Dossier & CRM Archiving| Dossiers
     Dossiers --> CRM
 ```
@@ -183,13 +205,13 @@ Point the generator at a Job Description text file and specify your external wik
 
 #### 🗂️ Zero-Config Default (Highly Recommended)
 
-By default, you do not need to specify an output file! CareerOS automatically archives each application in a short, Windows-safe nested company dossier (`<LLM_WIKI_DIR>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md`, alongside `jd.md`, `audit-scorecard.json`, `long-matching-draft.json`, and `cv.docx`/`cv.pdf` when requested), logs the run in `<LLM_WIKI_DIR>/applications/applications.yaml`, and exports a clean copy to `OUTPUT_DIR` (`ai-generated-cvs/`):
+By default, you do not need to specify an output file! CareerOS automatically archives each application's text/Markdown/JSON dossier in a short, Windows-safe nested company folder (`<LLM_WIKI_DIR>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md`, alongside `jd.md`, `hr_review.md`, `selection_manifest.json`, `audit-scorecard.json`, and `long-matching-draft.json`), logs the run in `<LLM_WIKI_DIR>/applications/applications.yaml`, and exports a clean Markdown CV deliverable to `OUTPUT_DIR` (`ai-generated-cvs/`):
 
 ```bash
 uv run cv-gen --jd job-descriptions/target_jd.txt --wiki-dir /path/to/my-external-wiki
 ```
 
-If you append `--generate-pdf` or `--generate-docx`, CareerOS compiles clean PDF or Word (`.docx`) documents both in the application dossier (`cv.docx` / `cv.pdf`) and adjacent to your export path, automatically stripping YAML tracking frontmatter.
+If you append `--generate-pdf` or `--generate-docx`, CareerOS compiles clean PDF or Word (`.docx`) documents exclusively in `OUTPUT_DIR` (or `--out`), keeping binary files out of `<LLM_WIKI_DIR>` and automatically stripping YAML tracking frontmatter.
 
 To migrate legacy flat `applications/` folders or `wiki/synthesis/` files into the nested `applications/{company}/{YYYY-MM-DD}-{role}/cv.md` layout:
 
@@ -210,7 +232,7 @@ If you want to write a clean Markdown CV to a specific file outside of your LLM-
 uv run cv-gen --jd job-descriptions/target_jd.txt --out outputs/My_Tailored_CV.md --wiki-dir /path/to/my-external-wiki --generate-pdf --generate-docx --template executive
 ```
 
-*(When `--out` is specified, a backup duplicate copy is still archived under your wiki synthesis folder automatically for tracking. Context, selection manifest, normalized frontmattered JD (`<cv-name>_jd.md`), and the complete advisory HR/ATS critique (`<cv-name>_hr_review.md`) are saved beside the output as JSON/Markdown artifacts.)*
+*(When `--out` is specified, the clean CV deliverables—`.md`, plus `.docx`/`.pdf` if requested—are written to `--out`, while the full text/Markdown/JSON tracking dossier (`cv.md`, `jd.md`, `hr_review.md`, `selection_manifest.json`, `audit-scorecard.json`, `long-matching-draft.json`) is archived under `<LLM_WIKI_DIR>/applications/`.)*
 
 ### 5. Advanced CLI Strategy, PDF & Word Compilation
 
@@ -286,6 +308,21 @@ uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema
 # Explicit opt-in for LLM-powered experience deduplication (creates backup first)
 uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --consolidate-experiences --dry-run
 ```
+
+### 10. HR / ATS Review Triage CLI (`hr-review-triage`)
+
+Collects all `hr_review.md` and `audit-scorecard.json` files under `<LLM_WIKI_DIR>/applications/`, classifies findings into **wiki content gaps** (pinpointing which `wiki/experiences/*.md` file needs rewriting), **code/pipeline issues**, and **genuine JD gaps**, and synthesizes actionable recommendations for `kb-ingest`:
+
+```bash
+# Deterministic (zero-LLM) triage across the last 30 days (default)
+uv run hr-review-triage --wiki-dir /path/to/my-external-wiki
+
+# Scan all historical reviews, or optionally enable LLM classification
+uv run hr-review-triage --wiki-dir /path/to/my-external-wiki --all
+uv run hr-review-triage --wiki-dir /path/to/my-external-wiki --days 30 --llm
+```
+
+The report is written to `<LLM_WIKI_DIR>/applications/hr-review-triage-report.md` (or `--out <path>`).
 
 ---
 
@@ -516,7 +553,7 @@ When you compile a CV with PDF generation enabled (`--generate-pdf`), the engine
 * **Drafter:** A high-fidelity executive writer that applies acronym expansion, aggressive quantification, and regional profile tailoring.
 * **Refiner:** Validates document density and page limits, checking length constraints and adjusting formatting if necessary to guarantee professional layout presentation.
 * **Evidence Validator:** Checks that every experience and earlier-career achievement bullet cites selected evidence IDs backed by a wiki reference and raw source file. Export fails on a missing or invalid citation.
-* **HR/ATS Reviewer:** Acts as a **Brutally Honest Senior Recruiter**, evaluating positioning, JD fit, and style. The full critique is advisory, stored in the dossier, and written to `<cv-name>_hr_review.md` beside the CV.
+* **HR/ATS Reviewer:** Acts as a **Brutally Honest Senior Recruiter**, evaluating positioning, JD fit, and style. The full critique is advisory and written to `hr_review.md` and `audit-scorecard.json` in the application dossier.
 
 ---
 

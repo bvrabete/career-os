@@ -3,12 +3,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import re
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage
 
-from generation.formatting import invoke_structured_llm
-from generation.helpers import _parse_yaml_frontmatter_from_text, load_prompt, strip_wikilinks
+from generation.asset_retrieval import _parse_yaml_frontmatter_from_text, extract_case_study_evidence_items
+from generation.formatting import invoke_structured_llm, load_prompt, strip_wikilinks
 from generation.star_cleaning import coalesce_star_achievements
 from generation.state import EvidenceItem, JobRequirement, RequirementSupport
 from kb_config import get_model_for_step
@@ -17,13 +17,22 @@ from schemas.wiki_models import _normalize_employment_type
 
 
 def _strip_narrative_reflections(body: str) -> str:
-    """Remove Tier-2 Narrative & Reflections section so reflective prose is not treated as factual bullets."""
-    start_match = re.search(r"^##[ \t]+Narrative[ \t]*&[ \t]*Reflections\b", body, flags=re.MULTILINE)
-    if not start_match:
-        return body
-    next_heading = re.search(r"^##[ \t]+", body[start_match.end() :], flags=re.MULTILINE)
-    end_idx = start_match.end() + next_heading.start() if next_heading else len(body)
-    return (body[: start_match.start()] + body[end_idx:]).strip()
+    """Remove non-achievement sections (Narrative & Reflections, and Context when other sections exist)."""
+    cleaned = body
+    specs = (
+        (r"Narrative[ \t]*&[ \t]*Reflections", r"^##[ \t]+", True),
+        (r"Context", r"^(?:##[ \t]+|###[ \t]+|---\s*$)", False),
+    )
+    for heading, stop_pattern, allow_empty in specs:
+        start_match = re.search(rf"^##[ \t]+{heading}\b", cleaned, flags=re.MULTILINE)
+        if not start_match:
+            continue
+        next_heading = re.search(stop_pattern, cleaned[start_match.end() :], flags=re.MULTILINE)
+        end_idx = start_match.end() + next_heading.start() if next_heading else len(cleaned)
+        candidate = (cleaned[: start_match.start()] + cleaned[end_idx:]).strip()
+        if candidate or allow_empty:
+            cleaned = candidate
+    return cleaned
 
 
 def _extract_dates_display(fm: dict[str, Any]) -> str:
@@ -85,16 +94,17 @@ def parse_experience_entry_to_dict(entry_str: str) -> dict[str, Any]:
         "dates_display": dates_display,
         "employment_type": _normalize_employment_type(fm.get("employment_type")),
         "score": min(1.0, max(0.1, score)),
-        "achievements": bullets or [strip_wikilinks(entry_str.strip())],
+        "achievements": bullets or [strip_wikilinks(body.strip())] if body.strip() else [],
     }
 
 
-def build_role_catalog(entries: list[str]) -> dict[str, dict[str, str]]:
+def build_role_catalog(entries: list[Any]) -> dict[str, dict[str, str]]:
     """Index canonical role metadata by source page slug."""
     catalog: dict[str, dict[str, str]] = {}
     for entry in entries:
-        parsed = parse_experience_entry_to_dict(entry)
-        slug = str(parsed.get("source_ref") or "")
+        parsed = entry if isinstance(entry, dict) else parse_experience_entry_to_dict(str(entry))
+        raw_slug = str(parsed.get("slug") or parsed.get("source_ref") or "")
+        slug = raw_slug.removeprefix("wiki/experiences/").removesuffix(".md")
         if slug:
             catalog[slug] = {
                 key: str(parsed.get(key) or "")
@@ -182,125 +192,111 @@ def extract_requirements_from_jd(jd: str, target_persona: str = "") -> list[JobR
         raise RuntimeError("Requirement mapping failed") from e
 
 
+def _extract_experience_evidence_items(experiences_raw: list[dict[str, Any]] | None) -> list[EvidenceItem]:
+    """Normalize raw experience records into atomic EvidenceItem entries."""
+    if not experiences_raw:
+        return []
+    items: list[EvidenceItem] = []
+    for exp in experiences_raw:
+        role_title = str(exp.get("title") or exp.get("role") or exp.get("organization") or "Experience")
+        role_score = float(exp.get("score") or exp.get("final_score") or 0.5)
+        achievements = exp.get("achievements") or exp.get("bullets") or []
+        if isinstance(achievements, str):
+            achievements = [a.strip() for a in achievements.split("\n") if a.strip()]
+        role_source = str(exp.get("source_ref") or exp.get("title") or "experience")
+        source_files = [str(source) for source in exp.get("source_files", [])]
+
+        for b_idx, bullet_str in enumerate(coalesce_star_achievements(achievements)):
+            if len(bullet_str) < 10:
+                continue
+            items.append(
+                EvidenceItem(
+                    id=_stable_evidence_id("experience", role_source, bullet_str),
+                    source_ref=f"wiki/experiences/{role_source}#achievement-{b_idx + 1}",
+                    source_files=source_files,
+                    source_type="experience",
+                    role_or_project=role_title,
+                    text=bullet_str,
+                    existing_role_score=role_score,
+                    impact_assessment=_assess_impact_metrics(bullet_str),
+                    estimated_words=len(bullet_str.split()),
+                )
+            )
+    return items
+
+
+def _extract_single_text_evidence_items(
+    records_raw: list[dict[str, Any]] | None,
+    *,
+    source_type: Literal["project", "patent", "publication", "case_study", "note"],
+    default_title: str,
+    text_keys: tuple[str, ...],
+    default_score: float,
+    ref_prefix: str,
+    ref_suffix: str,
+    fixed_impact: float | None = None,
+) -> list[EvidenceItem]:
+    """Normalize non-experience records (projects, patents, case studies, notes) into EvidenceItem entries."""
+    if not records_raw:
+        return []
+    items: list[EvidenceItem] = []
+    for record in records_raw:
+        title = str(record.get("title") or record.get("name") or default_title)
+        raw_text = next((record.get(k) for k in text_keys if record.get(k)), "")
+        text = str(raw_text).strip()
+        if len(text) < 10:
+            continue
+        score = float(record.get("score") or default_score)
+        impact = fixed_impact if fixed_impact is not None else _assess_impact_metrics(text)
+        est_words = min(len(text.split()), 20) if source_type in {"patent", "publication"} else len(text.split())
+        items.append(
+            EvidenceItem(
+                id=_stable_evidence_id(source_type, title, text),
+                source_ref=str(record.get("source_ref") or f"{ref_prefix}:{title}#{ref_suffix}"),
+                source_files=_coerce_source_files(record.get("sources")),
+                source_type=source_type,
+                role_or_project=title,
+                text=text,
+                existing_role_score=score,
+                impact_assessment=impact,
+                estimated_words=est_words,
+            )
+        )
+    return items
+
+
 def extract_candidate_evidence_items(
     experiences_raw: list[dict[str, Any]] | None = None,
     projects_raw: list[dict[str, Any]] | None = None,
     patents_raw: list[dict[str, Any]] | None = None,
     case_studies_raw: list[dict[str, Any]] | None = None,
     notes_raw: list[dict[str, Any]] | None = None,
+    publications_raw: list[dict[str, Any]] | None = None,
 ) -> list[EvidenceItem]:
     """Normalize retrieved candidate assets into atomic EvidenceItem records."""
-    evidence_items: list[EvidenceItem] = []
-
-    if experiences_raw:
-        for exp_idx, exp in enumerate(experiences_raw):
-            role_title = str(exp.get("title") or exp.get("role") or exp.get("organization") or "Experience")
-            role_score = float(exp.get("score") or exp.get("final_score") or 0.5)
-            achievements = exp.get("achievements") or exp.get("bullets") or []
-            if isinstance(achievements, str):
-                achievements = [a.strip() for a in achievements.split("\n") if a.strip()]
-
-            for b_idx, bullet_str in enumerate(coalesce_star_achievements(achievements)):
-                if len(bullet_str) < 10:
-                    continue
-                role_source = str(exp.get("source_ref") or exp.get("title") or "experience")
-                item_id = _stable_evidence_id("experience", role_source, bullet_str)
-                impact = _assess_impact_metrics(bullet_str)
-                words = len(bullet_str.split())
-                evidence_items.append(
-                    EvidenceItem(
-                        id=item_id,
-                        source_ref=f"wiki/experiences/{role_source}#achievement-{b_idx + 1}",
-                        source_files=[str(source) for source in exp.get("source_files", [])],
-                        source_type="experience",
-                        role_or_project=role_title,
-                        text=bullet_str,
-                        existing_role_score=role_score,
-                        impact_assessment=impact,
-                        estimated_words=words,
-                    )
-                )
-
-    if projects_raw:
-        for p_idx, proj in enumerate(projects_raw):
-            title = str(proj.get("title") or proj.get("name") or "Project")
-            desc = str(proj.get("description") or proj.get("summary") or "").strip()
-            score = float(proj.get("score") or 0.5)
-            if len(desc) >= 10:
-                evidence_items.append(
-                    EvidenceItem(
-                        id=_stable_evidence_id("project", title, desc),
-                        source_ref=str(proj.get("source_ref") or f"project:{title}#description"),
-                        source_files=_coerce_source_files(proj.get("sources")),
-                        source_type="project",
-                        role_or_project=title,
-                        text=desc,
-                        existing_role_score=score,
-                        impact_assessment=_assess_impact_metrics(desc),
-                        estimated_words=len(desc.split()),
-                    )
-                )
-
-    if patents_raw:
-        for pat_idx, pat in enumerate(patents_raw):
-            title = str(pat.get("title") or "Patent")
-            abstract = str(pat.get("abstract") or pat.get("summary") or "").strip()
-            score = float(pat.get("score") or 0.5)
-            if len(abstract) >= 10:
-                evidence_items.append(
-                    EvidenceItem(
-                        id=_stable_evidence_id("patent", title, abstract),
-                        source_ref=str(pat.get("source_ref") or f"patent:{title}#abstract"),
-                        source_files=_coerce_source_files(pat.get("sources")),
-                        source_type="patent",
-                        role_or_project=title,
-                        text=abstract,
-                        existing_role_score=score,
-                        impact_assessment=0.8,  # Patents have inherent technical scope impact
-                        estimated_words=len(abstract.split()),
-                    )
-                )
-
-    if case_studies_raw:
-        for cs_idx, cs in enumerate(case_studies_raw):
-            title = str(cs.get("title") or "Case Study")
-            summary = str(cs.get("summary") or cs.get("description") or "").strip()
-            score = float(cs.get("score") or 0.7)
-            if len(summary) >= 10:
-                evidence_items.append(
-                    EvidenceItem(
-                        id=_stable_evidence_id("case_study", title, summary),
-                        source_ref=str(cs.get("source_ref") or f"case-study:{title}#summary"),
-                        source_files=_coerce_source_files(cs.get("sources")),
-                        source_type="case_study",
-                        role_or_project=title,
-                        text=summary,
-                        existing_role_score=score,
-                        impact_assessment=_assess_impact_metrics(summary),
-                        estimated_words=len(summary.split()),
-                    )
-                )
-
-    if notes_raw:
-        for n_idx, note in enumerate(notes_raw):
-            title = str(note.get("title") or "Note")
-            text = str(note.get("text") or note.get("description") or "").strip()
-            score = float(note.get("score") or 0.6)
-            if len(text) >= 10:
-                evidence_items.append(
-                    EvidenceItem(
-                        id=_stable_evidence_id("note", title, text),
-                        source_ref=str(note.get("source_ref") or f"note:{title}#text"),
-                        source_files=_coerce_source_files(note.get("sources")),
-                        source_type="note",
-                        role_or_project=title,
-                        text=text,
-                        existing_role_score=score,
-                        impact_assessment=_assess_impact_metrics(text),
-                        estimated_words=len(text.split()),
-                    )
-                )
-
+    evidence_items = _extract_experience_evidence_items(experiences_raw)
+    asset_specs: list[
+        tuple[list[dict[str, Any]] | None, Literal["project", "patent", "publication", "case_study", "note"], str, tuple[str, ...], float, str, str, float | None]
+    ] = [
+        (projects_raw, "project", "Project", ("description", "summary"), 0.5, "project", "description", None),
+        (patents_raw, "patent", "Patent", ("abstract", "summary"), 0.5, "patent", "abstract", 0.8),
+        (publications_raw, "publication", "Publication", ("abstract", "summary", "description"), 0.5, "publication", "abstract", 0.8),
+        (notes_raw, "note", "Note", ("text", "description"), 0.6, "note", "text", None),
+    ]
+    evidence_items.extend(extract_case_study_evidence_items(case_studies_raw))
+    for records_raw, source_type, default_title, text_keys, default_score, ref_prefix, ref_suffix, fixed_impact in asset_specs:
+        evidence_items.extend(
+            _extract_single_text_evidence_items(
+                records_raw,
+                source_type=source_type,
+                default_title=default_title,
+                text_keys=text_keys,
+                default_score=default_score,
+                ref_prefix=ref_prefix,
+                ref_suffix=ref_suffix,
+                fixed_impact=fixed_impact,
+            )
+        )
     return evidence_items
 
 
@@ -435,8 +431,8 @@ def map_roles_to_requirements(
         return
     role_groups: dict[str, list[EvidenceItem]] = {}
     for item in evidence_items:
-        if item.source_type == "experience":
-            slug = _extract_role_slug_from_source_ref(item.source_ref)
+        if item.source_type == "experience" or (item.source_type == "case_study" and item.parent_role_slug):
+            slug = item.parent_role_slug or _extract_role_slug_from_source_ref(item.source_ref)
             role_groups.setdefault(slug, []).append(item)
     if not role_groups:
         return

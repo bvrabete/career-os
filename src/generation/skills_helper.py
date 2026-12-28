@@ -71,116 +71,112 @@ def get_all_candidate_skills(wiki_dir: Path) -> list[str]:
     return sorted(list(all_skills))
 
 
+def _record_skill_source(skill_sources: dict[str, dict[str, Any]], raw_skill: str, source_slug: str) -> None:
+    """Normalize a skill name and record its source slug in skill_sources."""
+    if not raw_skill:
+        return
+    skill = raw_skill[:-3].strip() if raw_skill.lower().endswith(".md") else raw_skill
+    skill_slug = get_skill_slug(skill)
+    if skill_slug not in skill_sources:
+        skill_sources[skill_slug] = {"name": skill, "sources": {source_slug}}
+        return
+    current_name = skill_sources[skill_slug]["name"]
+    if sum(1 for c in skill if c.isupper()) > sum(1 for c in current_name if c.isupper()):
+        skill_sources[skill_slug]["name"] = skill
+    skill_sources[skill_slug]["sources"].add(source_slug)
+
+
+def _scan_skill_directory(directory: Path, skill_sources: dict[str, dict[str, Any]]) -> None:
+    """Scan a single wiki directory for skill references and record source slugs."""
+    if not directory.exists():
+        return
+    for f in directory.glob("*.md"):
+        for skill in extract_skills_from_file(f):
+            _record_skill_source(skill_sources, skill, f.stem)
+
+
+def _update_existing_skill_file(
+    skill_file: Path, slug: str, skill_name: str, new_related: list[str], dry_run: bool
+) -> bool:
+    """Merge new related experiences into an existing skill file; return True if modified."""
+    try:
+        content = skill_file.read_text(encoding="utf-8")
+        match = re.match(r"^---\n(.*?)\n---", content, re.DOTALL)
+        if match:
+            loaded_fm = yaml.safe_load(match.group(1))
+            fm = loaded_fm if isinstance(loaded_fm, dict) else {}
+            body = content[match.end():].strip()
+        else:
+            fm = {}
+            body = content.strip()
+    except Exception as e:
+        logger.error("Error reading existing skill %s.md: %s", slug, e)
+        return False
+
+    existing_related = extract_wikilink_list(fm.get("related_experiences", []))
+    merged_related = sorted(set(existing_related + new_related))
+    fm["type"] = "skill"
+    fm["title"] = fm.get("title", skill_name)
+    fm["category"] = fm.get("category", ["Framework"])
+    fm["related_experiences"] = [f"[[{r}]]" for r in merged_related]
+
+    fm_str = yaml.dump(fm, default_flow_style=False, sort_keys=False).strip()
+    new_content = f"---\n{fm_str}\n---\n\n{body}"
+    if content.strip() == new_content.strip():
+        return False
+
+    diff_count = len(merged_related) - len(existing_related)
+    logger.info("  [UPDATE] %s.md -> Added links to %d new sources.", slug, diff_count)
+    if not dry_run:
+        skill_file.write_text(new_content, encoding="utf-8")
+    return True
+
+
+def _create_new_skill_file(
+    skill_file: Path, slug: str, skill_name: str, new_related: list[str], dry_run: bool
+) -> None:
+    """Create a new skill markdown file linked to its source slugs."""
+    fm = {
+        "type": "skill",
+        "title": skill_name,
+        "category": ["Framework"],
+        "related_experiences": [f"[[{r}]]" for r in new_related],
+        "proficiency": ["Proficient"],
+    }
+    fm_str = yaml.dump(fm, default_flow_style=False, sort_keys=False).strip()
+    evidence_lines = "\n".join(f"- [[{r}]]" for r in new_related)
+    body_str = (
+        f"# {skill_name}\n\n## Description\nDefinition and details of {skill_name}.\n\n"
+        f"## Evidence & Accomplishments\nProven in action across:\n{evidence_lines}"
+    )
+    logger.info("  [NEW] Creating skill: %s.md (linked to %d sources)", slug, len(new_related))
+    if not dry_run:
+        skill_file.write_text(f"---\n{fm_str}\n---\n\n{body_str}", encoding="utf-8")
+
+
 def run_skills_sync(wiki_dir: Path, dry_run: bool = False) -> None:
     """Scan experiences, projects, case-studies, patents, and publications, compiling and linking all skills."""
-    experiences_dir = wiki_dir / "wiki" / "experiences"
-    projects_dir = wiki_dir / "wiki" / "projects"
-    case_studies_dir = wiki_dir / "wiki" / "case-studies"
-    patents_dir = wiki_dir / "wiki" / "patents"
-    publications_dir = wiki_dir / "wiki" / "publications"
     skills_dir = wiki_dir / "wiki" / "skills"
+    if not skills_dir.exists() and not dry_run:
+        skills_dir.mkdir(parents=True, exist_ok=True)
 
-    if not skills_dir.exists():
-        if not dry_run:
-            skills_dir.mkdir(parents=True, exist_ok=True)
-
-    # 1. Gather all unique skills mapped by slug to prevent duplicates
     skill_sources: dict[str, dict[str, Any]] = {}
-
-    def scan_directory(directory: Path) -> None:
-        if not directory.exists():
-            return
-        for f in directory.glob("*.md"):
-            slug = f.stem
-            skills = extract_skills_from_file(f)
-            for skill in skills:
-                if not skill:
-                    continue
-                if skill.lower().endswith(".md"):
-                    skill = skill[:-3].strip()
-                skill_slug = get_skill_slug(skill)
-                if skill_slug not in skill_sources:
-                    skill_sources[skill_slug] = {
-                        "name": skill,
-                        "sources": set()
-                    }
-                else:
-                    current_name = skill_sources[skill_slug]["name"]
-                    if sum(1 for c in skill if c.isupper()) > sum(1 for c in current_name if c.isupper()):
-                        skill_sources[skill_slug]["name"] = skill
-                skill_sources[skill_slug]["sources"].add(slug)
-
-    for src_dir in [experiences_dir, projects_dir, case_studies_dir, patents_dir, publications_dir]:
-        scan_directory(src_dir)
+    for subdir in ("experiences", "projects", "case-studies", "patents", "publications"):
+        _scan_skill_directory(wiki_dir / "wiki" / subdir, skill_sources)
 
     logger.info("Found %d unique skill slug(s) across experiences and projects.", len(skill_sources))
 
     created_count = 0
     updated_count = 0
-
     for slug, data in sorted(skill_sources.items()):
         skill_name = data["name"]
         skill_file = skills_dir / f"{slug}.md"
-        new_related = sorted(list(data["sources"]))
-
-        # Check if skill file already exists
+        new_related = sorted(data["sources"])
         if skill_file.exists():
-            try:
-                content = skill_file.read_text(encoding="utf-8")
-                match = re.match(r"^---\n(.*?)\n---", content, re.DOTALL)
-                if match:
-                    loaded_fm = yaml.safe_load(match.group(1))
-                    fm = loaded_fm if isinstance(loaded_fm, dict) else {}
-                    body = content[match.end():].strip()
-                else:
-                    fm = {}
-                    body = content.strip()
-            except Exception as e:
-                logger.error("Error reading existing skill %s.md: %s", slug, e)
-                continue
-
-            # Merge related experiences
-            existing_related_raw = fm.get("related_experiences", [])
-            existing_related = extract_wikilink_list(existing_related_raw)
-
-            merged_related = sorted(list(set(existing_related + new_related)))
-
-            # Update frontmatter
-            fm["type"] = "skill"
-            fm["title"] = fm.get("title", skill_name)
-            fm["category"] = fm.get("category", ["Framework"])
-            fm["related_experiences"] = [f"[[{r}]]" for r in merged_related]
-
-            # Reconstruct content
-            fm_str = yaml.dump(fm, default_flow_style=False, sort_keys=False).strip()
-            new_content = f"---\n{fm_str}\n---\n\n{body}"
-
-            if content.strip() != new_content.strip():
-                diff_count = len(merged_related) - len(existing_related)
-                logger.info("  [UPDATE] %s.md -> Added links to %d new sources.", slug, diff_count)
-                if not dry_run:
-                    skill_file.write_text(new_content, encoding="utf-8")
+            if _update_existing_skill_file(skill_file, slug, skill_name, new_related, dry_run):
                 updated_count += 1
         else:
-            # Create a brand new skill file
-            fm = {
-                "type": "skill",
-                "title": skill_name,
-                "category": ["Framework"],
-                "related_experiences": [f"[[{r}]]" for r in new_related],
-                "proficiency": ["Proficient"]
-            }
-            fm_str = yaml.dump(fm, default_flow_style=False, sort_keys=False).strip()
-            evidence_lines = "\n".join(f"- [[{r}]]" for r in new_related)
-            body_str = (
-                f"# {skill_name}\n\n## Description\nDefinition and details of {skill_name}.\n\n"
-                f"## Evidence & Accomplishments\nProven in action across:\n{evidence_lines}"
-            )
-            new_content = f"---\n{fm_str}\n---\n\n{body_str}"
-
-            logger.info("  [NEW] Creating skill: %s.md (linked to %d sources)", slug, len(new_related))
-            if not dry_run:
-                skill_file.write_text(new_content, encoding="utf-8")
+            _create_new_skill_file(skill_file, slug, skill_name, new_related, dry_run)
             created_count += 1
 
     logger.info("Skills compilation completed. Created: %d  Updated: %d", created_count, updated_count)

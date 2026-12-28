@@ -1,6 +1,6 @@
 """Typed models for evidence selection and long-form CV matching drafts."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -40,3 +40,49 @@ class TailoredLongDraft(BaseModel):
     standalone_projects: list[str] = Field(default_factory=list)
     standalone_patents_publications: list[str] = Field(default_factory=list)
     selected_non_role_entities: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ExperienceRecord(BaseModel):
+    """Typed experience record passed from retrieval to requirement mapping without regex re-parsing."""
+
+    slug: str
+    title: str
+    organization: str = ""
+    location: str = ""
+    dates_display: str = ""
+    employment_type: str = "Permanent"
+    score: float = 0.7
+    achievements: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    source_ref: str = ""
+    linked_case_studies: list[str] = Field(default_factory=list)
+    linked_projects: list[str] = Field(default_factory=list)
+    linked_published_works: list[str] = Field(default_factory=list)
+
+
+class CaseStudyRecord(BaseModel):
+    """Typed case-study record preserving structured Impact, Architecture, and Context sections."""
+
+    slug: str
+    title: str
+    related_experience: str = ""
+    sources: list[str] = Field(default_factory=list)
+    source_ref: str = ""
+    context_summary: str = ""
+    architecture_points: list[str] = Field(default_factory=list)
+    impact_points: list[str] = Field(default_factory=list)
+    attribution_notes: str = ""
+    keyword_score: int = 0
+
+
+class AssetRecord(BaseModel):
+    """Typed non-role wiki asset record (project, patent, publication, or note)."""
+
+    slug: str
+    asset_type: Literal["project", "patent", "publication", "note"]
+    title: str
+    body: str = ""
+    sources: list[str] = Field(default_factory=list)
+    source_ref: str = ""
+    related_experience: str = ""
+    score: float = 0.5

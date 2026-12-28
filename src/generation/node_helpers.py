@@ -5,7 +5,9 @@ import re
 from typing import Any
 
 import kb_config
+from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.formatting import strip_wikilinks
+from schemas.evidence_models import ExperienceRecord
 from generation.grouping import (
     _detect_employment_type,
     _extract_start_date_normalized,
@@ -47,16 +49,16 @@ def resolve_max_pages(state: CVPipelineState) -> int:
     return 2
 
 
-def retrieve_raw_experiences(
+def _load_and_resolve_experience_files(
     wiki_dir: Path | None = None,
     org_culture: str = "corporate",
     parallel_venture_policy: str = "strict_single_timeline",
-) -> tuple[list[str], list[str]]:
-    """Load all canonical experience entries with timeline resolution and zero bullet-dropping or LLM compression."""
+) -> list[tuple[int, str, str, str]]:
+    """Load canonical experience files from disk and resolve deduplication/timeline conflicts."""
     base_dir = wiki_dir if wiki_dir is not None else _get_wiki_dir()
     experiences_dir = base_dir / "wiki" / "experiences"
     if not experiences_dir.exists():
-        return [], []
+        return []
 
     loaded: list[tuple[int, str, str, str]] = []
     for entry_path in sorted(experiences_dir.glob("*.md")):
@@ -85,6 +87,64 @@ def retrieve_raw_experiences(
         key=lambda item: _extract_start_date_normalized(_parse_yaml_frontmatter_from_text(item[2])),
         reverse=True,
     )
+    return deduplicated
+
+
+def _coerce_linked_slugs(raw_val: Any) -> list[str]:
+    """Extract normalized wikilink slugs from a YAML list or scalar."""
+    items = raw_val if isinstance(raw_val, list) else ([raw_val] if raw_val else [])
+    return [str(x).strip().strip("[]").strip() for x in items if str(x).strip()]
+
+
+def retrieve_typed_experiences(
+    wiki_dir: Path | None = None,
+    org_culture: str = "corporate",
+    parallel_venture_policy: str = "strict_single_timeline",
+) -> tuple[list[ExperienceRecord], list[str]]:
+    """Load canonical experience files directly into typed ExperienceRecord models at the disk boundary."""
+    deduplicated = _load_and_resolve_experience_files(wiki_dir, org_culture, parallel_venture_policy)
+    records: list[ExperienceRecord] = []
+    slugs: list[str] = []
+    for _, name, content, _ in deduplicated:
+        slug = name.removesuffix(".md")
+        slugs.append(slug)
+        clean_content = re.sub(r"<!--.*?-->", "", content, flags=re.DOTALL).strip()
+        fm = _parse_yaml_frontmatter_from_text(clean_content)
+        org_slug = _get_org_slug(name, fm)
+        if org_slug and org_slug not in slugs:
+            slugs.append(org_slug)
+        parsed = parse_experience_entry_to_dict(clean_content)
+        records.append(
+            ExperienceRecord(
+                slug=slug,
+                title=str(parsed.get("title") or slug),
+                organization=str(parsed.get("organization") or ""),
+                location=str(parsed.get("location") or ""),
+                dates_display=str(parsed.get("dates_display") or ""),
+                employment_type=str(parsed.get("employment_type") or "Permanent"),
+                score=float(parsed.get("score") or 0.7),
+                achievements=list(parsed.get("achievements") or []),
+                sources=list(parsed.get("source_files") or []),
+                source_ref=slug,
+                linked_case_studies=_coerce_linked_slugs(fm.get("case_studies")),
+                linked_projects=_coerce_linked_slugs(fm.get("projects")),
+                linked_published_works=(
+                    _coerce_linked_slugs(fm.get("publications")) + _coerce_linked_slugs(fm.get("patents"))
+                ),
+            )
+        )
+    return records, slugs
+
+
+def retrieve_raw_experiences(
+    wiki_dir: Path | None = None,
+    org_culture: str = "corporate",
+    parallel_venture_policy: str = "strict_single_timeline",
+) -> tuple[list[str], list[str]]:
+    """Load all canonical experience entries with timeline resolution and zero bullet-dropping or LLM compression."""
+    deduplicated = _load_and_resolve_experience_files(wiki_dir, org_culture, parallel_venture_policy)
+    if not deduplicated:
+        return [], []
 
     entries: list[str] = []
     slugs: list[str] = []

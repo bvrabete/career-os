@@ -19,6 +19,8 @@ from generation.evidence_mapping import (
 )
 from generation.evidence_nodes import node_evidence_validator
 from generation.evidence_selection import optimize_evidence_selection
+from generation.node_helpers import retrieve_typed_languages
+from generation.retrieval import retrieve_and_score_published_works
 from generation.state import EvidenceItem, JobRequirement, SelectionConfig
 from ingestion.bootstrapping import is_wiki_initialized
 from schemas.cv_models import CompressionDecision, CVRoleEntry, StructuredCVDocument
@@ -312,3 +314,15 @@ def test_fictional_compression_rejects_dropped_source_reference() -> None:
 
     with pytest.raises(ValueError, match="resulting claim"):
         validate_compression_manifest(before, after)
+
+
+def test_fictional_published_works_and_languages_retrieval() -> None:
+    """Fictional wiki fixtures exercise published-works retrieval and typed language loading."""
+    works = retrieve_and_score_published_works(
+        EVAL_ROOT,
+        ["PostgreSQL", "Python"],
+        ["aster-loomworks-platform-reliability-engineer"],
+    )
+    assert any("PUBLICATION ENTRY: pub-postgresql-failover-runbooks.md" in entry for entry in works)
+    languages = retrieve_typed_languages(EVAL_ROOT)
+    assert any(lang.language == "English" and lang.cefr == "C1" for lang in languages)

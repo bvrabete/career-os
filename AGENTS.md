@@ -366,13 +366,13 @@ Keep cognitive complexity **strictly below 15** per function/method:
 
 ## 7. Definition of Done (Pre-Finalization Checklist)
 
-Before concluding any feature, refactor, or bug fix, the agent **MUST** execute and verify:
+Before declaring **any** task finished, the agent **MUST** run and verify unit tests, coverage, `mypy`, and `ruff`:
 
-1. **Unit Test Suite**:
+1. **Unit Test Suite & Coverage**:
    ```bash
-   uv run pytest
+   uv run pytest --cov=src --cov-report=term-missing
    ```
-   All tests must pass with 100% success.
+   All tests must pass with 100% success, and new/modified code must maintain **>= 80% line coverage** (matching the SonarQube Quality Gate).
 2. **Static Type Verification**:
    ```bash
    uv run mypy
@@ -383,8 +383,9 @@ Before concluding any feature, refactor, or bug fix, the agent **MUST** execute 
    uv run ruff check src tests evals
    ```
    Must pass with zero lint errors or warnings.
-4. **Complexity & Security Validation**:
-   - Verify cognitive complexity remains < 15 per function.
+4. **Complexity, Duplication & Security Validation (SonarQube Gates)**:
+   - Verify Cognitive Complexity remains **< 15** per function/method (check nesting depth as well as Ruff `C901`).
+   - Do not duplicate string literals (>= 5 characters) 3 or more times in a file; extract module constants (SonarQube `python:S1192`).
    - Confirm all file I/O operations utilize `validate_path()`.
 5. **Changelog, ADR & Documentation Maintenance (Mandatory for Every Change)**:
    - Update `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format (`Added`, `Changed`, `Fixed`, `Removed`) for every feature, refactor, or bug fix.

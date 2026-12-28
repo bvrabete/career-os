@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from generation.claim_validation import validate_bullet_factual_entailment, validate_selected_evidence_catalog
+from generation.drafter import _format_skills
 from generation.evidence_mapping import (
     assign_redundancy_groups,
     compute_requirement_supports,
@@ -533,3 +534,88 @@ class TestEvidenceSelection:
         config = SelectionConfig(target_page_budget=1, content_budget_words=200, max_bullets_primary_role=1)
         manifest = optimize_evidence_selection(reqs, [short_fragment, rich_achievement], config)
         assert [i.id for i in manifest.selected_evidence] == ["ev_rich"]
+
+    def test_optimize_evidence_selection_prefers_direct_keyword_evidence_over_weak_adjacent(self):
+        reqs = [
+            JobRequirement(
+                id="req-event",
+                text="Event-driven architecture and messaging",
+                priority="essential",
+                weight=1.8,
+                keywords=["event-driven architecture", "kafka", "messaging"],
+            ),
+            JobRequirement(
+                id="req-k8s",
+                text="Kubernetes infrastructure",
+                priority="important",
+                weight=1.0,
+                keywords=["kubernetes"],
+            ),
+        ]
+        ev_primary_generic = EvidenceItem(
+            id="ev_primary_generic",
+            source_ref="wiki/experiences/primary-role#achievement-1",
+            source_files=["cv.pdf"],
+            source_type="experience",
+            role_or_project="Engineering Manager",
+            text="Right-sized Kubernetes requests across staging clusters.",
+            existing_role_score=0.95,
+            impact_assessment=0.95,
+            estimated_words=20,
+            supports=[RequirementSupport(requirement_id="req-k8s", relevance_score=0.95)],
+            redundancy_group="g_k8s",
+        )
+        ev_primary_kafka = EvidenceItem(
+            id="ev_primary_kafka",
+            source_ref="wiki/experiences/primary-role#achievement-2",
+            source_files=["cv.pdf"],
+            source_type="experience",
+            role_or_project="Engineering Manager",
+            text="Designed asynchronous Kafka notification streaming with dead-letter queues.",
+            existing_role_score=0.95,
+            impact_assessment=0.75,
+            estimated_words=25,
+            supports=[RequirementSupport(requirement_id="req-event", relevance_score=0.75)],
+            redundancy_group="g_kafka",
+        )
+        ev_secondary_weak = EvidenceItem(
+            id="ev_secondary_weak",
+            source_ref="wiki/experiences/secondary-role#achievement-1",
+            source_files=["cv.pdf"],
+            source_type="experience",
+            role_or_project="Head of Engineering",
+            text="Established scalable microservices architecture on Kubernetes.",
+            existing_role_score=0.9,
+            impact_assessment=0.9,
+            estimated_words=15,
+            supports=[
+                RequirementSupport(requirement_id="req-event", relevance_score=0.9),
+                RequirementSupport(requirement_id="req-k8s", relevance_score=0.9),
+            ],
+            redundancy_group="g_ms",
+        )
+        config = SelectionConfig(
+            target_page_budget=1,
+            content_budget_words=300,
+            max_bullets_primary_role=1,
+            max_bullets_secondary_role=1,
+        )
+        manifest = optimize_evidence_selection(
+            reqs,
+            [ev_primary_generic, ev_primary_kafka, ev_secondary_weak],
+            config,
+        )
+        selected_ids = {i.id for i in manifest.selected_evidence}
+        assert "ev_primary_kafka" in selected_ids
+
+    def test_format_skills_surfaces_verified_jd_matched_skills(self):
+        state: CVPipelineState = {
+            "skills_entries": ["- **C#**", "- **Python**"],
+            "all_candidate_skills": ["C#", "Python", "Event-driven architecture", "Rust"],
+            "primary_keywords": ["C#", "Event-driven architecture", "Azure Functions"],
+        }
+        rendered = _format_skills(state)
+        assert "VERIFIED JD-MATCHED SKILLS" in rendered
+        assert "C#" in rendered
+        assert "Event-driven architecture" in rendered
+        assert "Azure Functions" not in rendered

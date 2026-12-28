@@ -2,6 +2,7 @@
 
 import logging
 import math
+import re
 import uuid
 
 from generation.state import EvidenceItem, JobRequirement, SelectionConfig, SelectionManifest
@@ -31,6 +32,7 @@ def optimize_evidence_selection(
     selected: list[EvidenceItem] = []
     remaining_candidates, excluded = _partition_supported_candidates(candidates)
     requirement_coverage_counts: dict[str, int] = {req.id: 0 for req in requirements}
+    direct_coverage_counts: dict[str, int] = {req.id: 0 for req in requirements}
     group_counts: dict[str, int] = {}
     role_counts: dict[str, int] = {}
     primary_role = config.primary_role_key or _infer_primary_role_key(remaining_candidates)
@@ -45,6 +47,7 @@ def optimize_evidence_selection(
             role_counts,
             primary_role,
             config,
+            direct_coverage_counts=direct_coverage_counts,
         )
 
         if best_item is None or best_utility <= 0.05:
@@ -68,7 +71,14 @@ def optimize_evidence_selection(
         remaining_candidates.pop(best_idx)
 
         current_words += best_item.estimated_words
-        _update_coverage_state(best_item, requirement_coverage_counts, group_counts, role_counts)
+        _update_coverage_state(
+            best_item,
+            requirement_coverage_counts,
+            group_counts,
+            role_counts,
+            requirements=requirements,
+            direct_coverage_counts=direct_coverage_counts,
+        )
 
     essential_sole_reqs = {
         req.id
@@ -154,6 +164,18 @@ def _is_role_capped(
     return cap is not None and role_counts.get(key, 0) >= cap
 
 
+def _has_direct_keyword_hit(text: str, req: JobRequirement) -> bool:
+    """Return True when evidence text directly contains at least one of the requirement's keywords."""
+    lowered = text.lower()
+    for raw_kw in req.keywords:
+        kw = raw_kw.strip().lower()
+        if len(kw) < 2:
+            continue
+        if re.search(rf"(?<!\w){re.escape(kw)}(?!\w)", lowered):
+            return True
+    return False
+
+
 def _find_best_candidate(
     candidates: list[EvidenceItem],
     requirements: list[JobRequirement],
@@ -162,6 +184,7 @@ def _find_best_candidate(
     role_counts: dict[str, int],
     primary_role: str,
     config: SelectionConfig,
+    direct_coverage_counts: dict[str, int] | None = None,
 ) -> tuple[EvidenceItem | None, float, int]:
     """Identify candidate offering highest marginal utility density within per-role caps."""
     best_item: EvidenceItem | None = None
@@ -177,6 +200,7 @@ def _find_best_candidate(
             requirement_coverage_counts,
             group_counts,
             config,
+            direct_coverage_counts=direct_coverage_counts,
         )
         words_denom = max(15, item.estimated_words)
         utility_density = utility / math.sqrt(words_denom / 25.0)
@@ -195,6 +219,7 @@ def calculate_marginal_utility(
     requirement_coverage_counts: dict[str, int],
     group_counts: dict[str, int],
     config: SelectionConfig,
+    direct_coverage_counts: dict[str, int] | None = None,
 ) -> float:
     """Calculate marginal utility U(e | S) = alpha*DeltaCoverage + beta*Quality + gamma*RoleScore - RedundancyPenalty."""
     if not item.supports:
@@ -208,7 +233,12 @@ def calculate_marginal_utility(
         if not req:
             continue
         curr_count = requirement_coverage_counts.get(req.id, 0)
-        diminishing_factor = 1.0 if curr_count == 0 else (0.4 if curr_count == 1 else 0.1)
+        needs_direct = (
+            direct_coverage_counts is not None
+            and direct_coverage_counts.get(req.id, 0) == 0
+            and _has_direct_keyword_hit(item.text, req)
+        )
+        diminishing_factor = 1.0 if (curr_count == 0 or needs_direct) else (0.4 if curr_count == 1 else 0.1)
         marginal_coverage += support.relevance_score * req.weight * diminishing_factor
 
     quality_score = item.impact_assessment
@@ -234,11 +264,17 @@ def _update_coverage_state(
     requirement_coverage_counts: dict[str, int],
     group_counts: dict[str, int],
     role_counts: dict[str, int],
+    requirements: list[JobRequirement] | None = None,
+    direct_coverage_counts: dict[str, int] | None = None,
 ) -> None:
     """Update requirement coverage counts, group counts, and per-role counts after selecting an item."""
+    req_map = {req.id: req for req in (requirements or [])}
     for support in item.supports:
         req_id = support.requirement_id
         requirement_coverage_counts[req_id] = requirement_coverage_counts.get(req_id, 0) + 1
+        req = req_map.get(req_id)
+        if direct_coverage_counts is not None and req is not None and _has_direct_keyword_hit(item.text, req):
+            direct_coverage_counts[req_id] = direct_coverage_counts.get(req_id, 0) + 1
 
     if item.redundancy_group:
         group_counts[item.redundancy_group] = group_counts.get(item.redundancy_group, 0) + 1

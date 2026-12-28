@@ -24,7 +24,7 @@ from generation.helpers import (
     prune_recent_experience,
     retrieve_and_deduplicate_education,
     retrieve_and_score_notes,
-    retrieve_and_score_patents,
+    retrieve_and_score_published_works,
     retrieve_and_score_projects,
     retrieve_few_shots,
     robust_json_loads,
@@ -288,20 +288,30 @@ Outro"""
             # Python project should be ranked first because of relevance score
             assert "p1.md" in res[0]
 
-    def test_retrieve_and_score_patents(self):
-        """Test patents retrieval, scoring, and sorting."""
+    def test_retrieve_and_score_published_works(self):
+        """Test patents and publications retrieval, scoring, and linked-slug boosting."""
         pat_dir = self.wiki_root / "patents"
+        pub_dir = self.wiki_root / "publications"
         pat_dir.mkdir(parents=True, exist_ok=True)
+        pub_dir.mkdir(parents=True, exist_ok=True)
 
         p1 = pat_dir / "pat1.md"
         p1.write_text("---\ntitle: Patent One\nid: US123456\norganization: '[[intel-corporation]]'\n---\nNovel neural networks.")
         p2 = pat_dir / "pat2.md"
         p2.write_text("---\ntitle: Patent Two\nid: US789101\ntenure: intel-platform-architect-and-tech-lead\n---\nCrypto security protocol.")
+        pub1 = pub_dir / "thin-translation-layer.md"
+        pub1.write_text("---\ntitle: Thin Translation Layer for Multi OS Kernel Development\n---\nHeader-only kernel abstraction.")
 
         with patch("generation.helpers.get_wiki_dir", return_value=self.wiki_dir):
-            res = retrieve_and_score_patents(self.wiki_dir, ["Neural", "networks"], ["intel-corporation", "intel-platform-architect-and-tech-lead"])
-            assert len(res) == 2
-            assert "pat1.md" in res[0]
+            res = retrieve_and_score_published_works(
+                self.wiki_dir,
+                ["Neural", "networks"],
+                ["intel-corporation", "intel-platform-architect-and-tech-lead"],
+                linked_slugs={"thin-translation-layer"},
+            )
+            assert len(res) == 3
+            assert any("PUBLICATION ENTRY: thin-translation-layer.md" in item for item in res)
+            assert any("PATENT ENTRY: pat1.md" in item for item in res)
 
     def test_compress_and_wrap_experiences_constituent_slugs(self):
         """Test that _compress_and_wrap_experiences populates constituent and org slugs."""

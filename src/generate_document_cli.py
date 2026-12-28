@@ -4,7 +4,6 @@ Allows converting compiled CV Markdown files into styled PDF or Word (.docx) doc
 """
 
 import argparse
-import json
 import logging
 import sys
 from pathlib import Path
@@ -17,20 +16,41 @@ from utils import validate_path
 logger = logging.getLogger(__name__)
 
 
+def _configure_stdio_utf8() -> None:
+    """Reconfigure stdout/stderr to UTF-8 when supported."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _resolve_doc_format(args: argparse.Namespace) -> str:
+    """Determine output format from explicit flag or --out extension."""
+    if args.format:
+        return str(args.format)
+    if args.out and Path(args.out).suffix.lower() == ".docx":
+        return "docx"
+    return "pdf"
+
+
+def _resolve_cli_output_path(args: argparse.Namespace, input_path: Path, doc_format: str) -> Path:
+    """Validate and resolve the target output file path."""
+    if not args.out:
+        return validate_path(input_path.with_suffix(f".{doc_format}"))
+    output_path = validate_path(args.out)
+    if output_path.is_dir() or args.out.endswith(("/", "\\")) or not output_path.suffix:
+        output_path = output_path / f"{input_path.stem}.{doc_format}"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    return output_path
+
+
 def main() -> None:
     """
     Main execution routine for the Markdown to Document generator CLI.
     """
-    if hasattr(sys.stdout, "reconfigure"):
-        try:
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    if hasattr(sys.stderr, "reconfigure"):
-        try:
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    _configure_stdio_utf8()
 
     parser = argparse.ArgumentParser(description="Standalone Markdown to PDF/DOCX Document Generator")
     parser.add_argument("--input", required=True, help="Path to the Markdown file")
@@ -70,29 +90,10 @@ def main() -> None:
         print(f"❌ Input file not found: {args.input}", file=sys.stderr)
         sys.exit(1)
 
-    # Determine format
-    doc_format = args.format
-    if not doc_format:
-        if args.out:
-            out_suffix = Path(args.out).suffix.lower()
-            if out_suffix == ".docx":
-                doc_format = "docx"
-            elif out_suffix == ".pdf":
-                doc_format = "pdf"
-            else:
-                doc_format = "pdf"
-        else:
-            doc_format = "pdf"
+    doc_format = _resolve_doc_format(args)
 
-    # Resolve output path
     try:
-        if args.out:
-            output_path = validate_path(args.out)
-            if output_path.is_dir() or args.out.endswith(("/", "\\")) or not output_path.suffix:
-                output_path = output_path / f"{input_path.stem}.{doc_format}"
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-        else:
-            output_path = validate_path(input_path.with_suffix(f".{doc_format}"))
+        output_path = _resolve_cli_output_path(args, input_path, doc_format)
     except ValueError as e:
         print(f"❌ {e}", file=sys.stderr)
         sys.exit(1)
@@ -108,17 +109,6 @@ def main() -> None:
             except ValueError as e:
                 print(f"❌ {e}", file=sys.stderr)
                 sys.exit(1)
-        else:
-            # Try to detect template from context.json if it exists
-            context_path = input_path.with_name(f"{input_path.stem}_context.json")
-            if context_path.exists():
-                try:
-                    context_data = json.loads(context_path.read_text(encoding="utf-8"))
-                    template_path = context_data.get("pdf_template")
-                    if template_path:
-                        print(f"✨ Detected PDF template from context: {template_path}")
-                except Exception as e:
-                    print(f"⚠️ Failed to parse context for template detection: {e}", file=sys.stderr)
 
         success = generate_pdf(md_content, str(output_path), template_path)
     else:

@@ -8,7 +8,7 @@ STRICT GROUNDING & REVISION RULES:
    - Shorten dense role bullets in `bullet_phrasings` (keyed by exact `evidence_id`) for readability while preserving key metrics and mechanisms.
    - Apply the active `Language / Spelling Standard` (`en-GB` vs `en-US`) consistently across all revised text.
    - Replace any vague or banned buzzwords (`Spearheaded`, `Pioneered`, `Orchestrated`, `robust`) with direct factual phrasing.
-   - Ensure `skill_categories` uses approved transferable bridges where appropriate and avoids ungrounded standalone claims.
+   - Ensure `skill_categories` retains all `VERIFIED JD-MATCHED SKILLS`, uses approved transferable bridges where appropriate, and avoids ungrounded standalone claims.
 3. OUTPUT CONTRACT: Return ONLY a valid JSON object matching `DraftNarrativeOutput`.
 
 Job Description:

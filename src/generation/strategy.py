@@ -362,6 +362,62 @@ def _classify_track_kind(slug: str, fm: dict[str, Any]) -> str:
     return "ic"
 
 
+def _first_track_of(
+    kind_to_tracks: dict[str, list[str]], fallback_track: str, avail_set: set[str], *kinds: str
+) -> str:
+    """Return the first available track slug matching any of the given kinds."""
+    for k in kinds:
+        if kind_to_tracks.get(k):
+            return kind_to_tracks[k][0]
+    return fallback_track if fallback_track in avail_set else ""
+
+
+def _reconcile_by_career_stream(
+    stream: str,
+    level: str,
+    archetype: str,
+    kind_to_tracks: dict[str, list[str]],
+    fallback_track: str,
+    avail_set: set[str],
+) -> str | None:
+    """Resolve a track slug from structured HR career_stream, career_level, and employer_archetype."""
+    if not stream:
+        return None
+    if archetype == "early_stage_startup" and kind_to_tracks.get("startup"):
+        return kind_to_tracks["startup"][0]
+    if stream == "executive":
+        return _first_track_of(kind_to_tracks, fallback_track, avail_set, "executive", "management")
+    if stream == "people_management":
+        return _first_track_of(kind_to_tracks, fallback_track, avail_set, "management", "executive")
+    if stream in {"professional_ic", "operations_support"}:
+        kinds = ("lead_ic", "ic") if level == "lead_principal" else ("ic", "lead_ic")
+        return _first_track_of(kind_to_tracks, fallback_track, avail_set, *kinds)
+    return None
+
+
+def _reconcile_by_role_title(
+    target_role: str,
+    track: str,
+    avail_set: set[str],
+    track_fms: dict[str, dict[str, Any]],
+    kind_to_tracks: dict[str, list[str]],
+) -> str:
+    """Fallback track reconciliation using target_role title keywords."""
+    role_lower = (target_role or "").strip().lower()
+    role_patterns: list[tuple[str, tuple[str, ...]]] = [
+        (r"\b(founding|co-founder|cofounder)\b", ("startup", "ic")),
+        (r"\b(vp|vice president|cto|cfo|coo|cmo|ciso|cio|chro|chief|director|head of|unit lead|c-level)\b", ("executive", "management")),
+        (r"\b(manager)\b", ("management", "executive")),
+        (r"\b(staff|principal|distinguished|architect|tech lead)\b", ("lead_ic", "ic")),
+    ]
+    for pattern, kinds in role_patterns:
+        if re.search(pattern, role_lower):
+            return _first_track_of(kind_to_tracks, track, avail_set, *kinds)
+    if track in avail_set and _classify_track_kind(track, track_fms.get(track, {})) in {"ic", "lead_ic"}:
+        return track
+    return _first_track_of(kind_to_tracks, track, avail_set, "ic", "lead_ic") or track
+
+
 def reconcile_track_strategy(
     suggested_track: str,
     target_role: str,
@@ -383,41 +439,18 @@ def reconcile_track_strategy(
         kind = _classify_track_kind(slug, track_fms.get(slug, {}))
         kind_to_tracks.setdefault(kind, []).append(slug)
 
-    def _first_of(*kinds: str) -> str:
-        for k in kinds:
-            if kind_to_tracks.get(k):
-                return kind_to_tracks[k][0]
-        return track if track in avail_set else ""
+    stream_match = _reconcile_by_career_stream(
+        (career_stream or "").strip().lower(),
+        (career_level or "").strip().lower(),
+        (employer_archetype or "").strip().lower(),
+        kind_to_tracks,
+        track,
+        avail_set,
+    )
+    if stream_match is not None:
+        return stream_match
 
-    stream = (career_stream or "").strip().lower()
-    level = (career_level or "").strip().lower()
-    archetype = (employer_archetype or "").strip().lower()
-
-    if stream:
-        if archetype == "early_stage_startup" and kind_to_tracks.get("startup"):
-            return kind_to_tracks["startup"][0]
-        if stream == "executive":
-            return _first_of("executive", "management")
-        if stream == "people_management":
-            return _first_of("management", "executive")
-        if stream in {"professional_ic", "operations_support"}:
-            if level == "lead_principal":
-                return _first_of("lead_ic", "ic")
-            return _first_of("ic", "lead_ic")
-
-    # Fallback when career_stream was not provided (e.g. legacy callers/tests)
-    role_lower = (target_role or "").strip().lower()
-    if re.search(r"\b(founding|co-founder|cofounder)\b", role_lower):
-        return _first_of("startup", "ic")
-    if re.search(r"\b(vp|vice president|cto|cfo|coo|cmo|ciso|cio|chro|chief|director|head of|unit lead|c-level)\b", role_lower):
-        return _first_of("executive", "management")
-    if re.search(r"\b(manager)\b", role_lower):
-        return _first_of("management", "executive")
-    if re.search(r"\b(staff|principal|distinguished|architect|tech lead)\b", role_lower):
-        return _first_of("lead_ic", "ic")
-    if track in avail_set and _classify_track_kind(track, track_fms.get(track, {})) in {"ic", "lead_ic"}:
-        return track
-    return _first_of("ic", "lead_ic") or track
+    return _reconcile_by_role_title(target_role, track, avail_set, track_fms, kind_to_tracks)
 
 
 def resolve_track_strategy(wiki_dir: Path, track: str) -> str:

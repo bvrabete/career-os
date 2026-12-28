@@ -18,23 +18,30 @@ from schemas.cv_models import (
 from utils import sanitize_ats_ascii
 
 SLASH_VERB_MAP = {
-    "Architected/deployed": "Architected and deployed",
-    "Architected/implemented": "Architected and implemented",
-    "Architected/launched": "Architected and launched",
-    "Engineered/automated": "Engineered and automated",
-    "Negotiated/executed": "Negotiated and executed",
-    "Designed/implemented": "Designed and implemented",
+    "Architected/deployed": "Architected and deployed", "Architected/implemented": "Architected and implemented",
+    "Architected/launched": "Architected and launched", "Engineered/automated": "Engineered and automated",
+    "Negotiated/executed": "Negotiated and executed", "Designed/implemented": "Designed and implemented",
     "Built/deployed": "Built and deployed",
 }
 
 
+_BANNED_BUZZWORD_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bSpearheaded\b"), "Led"), (re.compile(r"\bspearheaded\b"), "led"),
+    (re.compile(r"\bOrchestrated\b"), "Coordinated"), (re.compile(r"\borchestrated\b"), "coordinated"),
+    (re.compile(r"\bSynergized\b"), "Aligned"), (re.compile(r"\bsynergized\b"), "aligned"),
+)
+
+
 def _clean_slash_verbs(text: str) -> str:
-    """Replace mechanical slash-joined leading verbs (e.g. Architected/deployed) with natural phrasing."""
+    """Replace mechanical slash-joined leading verbs and banned AI buzzwords with direct phrasing."""
     cleaned = text.strip()
     for bad, good in SLASH_VERB_MAP.items():
         if cleaned.startswith(bad):
             cleaned = good + cleaned[len(bad) :]
-    return re.sub(r"^([A-Z][a-z]+ed)/([a-z]+ed)\b", r"\1 and \2", cleaned)
+    cleaned = re.sub(r"^([A-Z][a-z]+ed)/([a-z]+ed)\b", r"\1 and \2", cleaned)
+    for pattern, replacement in _BANNED_BUZZWORD_REPLACEMENTS:
+        cleaned = pattern.sub(replacement, cleaned)
+    return cleaned
 
 
 def _format_clickable_url(raw: str) -> str:
@@ -317,8 +324,7 @@ def _render_languages(items: list[LanguageItem]) -> list[str]:
 
 
 _MONTH_MAP: dict[str, int] = {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
 }
 
 
@@ -338,7 +344,7 @@ def _extract_role_year_bounds(dates_display: str) -> tuple[int, int]:
 
 
 def _extract_role_sort_key(dates_display: str) -> tuple[int, int, int, int]:
-    """Return reverse-chronological sort key (is_present, start_year, start_month, end_year)."""
+    """Return reverse-chronological sort key (start_year, start_month, is_present, end_year)."""
     text = dates_display or ""
     is_present = 1 if re.search(r"\b(present|current|ongoing)\b", text, re.IGNORECASE) else 0
     end_year, start_year = _extract_role_year_bounds(text)
@@ -348,7 +354,7 @@ def _extract_role_sort_key(dates_display: str) -> tuple[int, int, int, int]:
     else:
         month_match = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", text, re.IGNORECASE)
         start_month = _MONTH_MAP.get(month_match.group(1).lower()[:3], 0) if month_match else 0
-    return (is_present, start_year, start_month, end_year)
+    return (start_year, start_month, is_present, end_year)
 
 
 def _reconcile_earlier_career_roles(
@@ -399,15 +405,9 @@ def render_ats_markdown(
     cutoff_years: int = 15,
     section_order: list[str] | None = None,
 ) -> str:
-    """
-    Deterministic Final-Stage Renderer: converts a validated StructuredCVDocument into
-    100% ATS-safe, executive-grade Markdown without any LLM formatting involvement.
-    """
+    """Convert a validated StructuredCVDocument into ATS-safe Markdown without LLM involvement."""
     _ = strategy_region
-    blocks: list[list[str]] = []
-    header_block = _render_header(cv.contact)
-    if header_block:
-        blocks.append(header_block)
+    blocks = [header_block] if (header_block := _render_header(cv.contact)) else []
 
     mode = (earlier_career_mode or "compact_h3").strip().lower()
     exp_roles, early_roles = _reconcile_earlier_career_roles(
@@ -424,10 +424,8 @@ def render_ats_markdown(
         "languages": _render_languages(cv.languages),
     }
 
-    order = _resolve_section_order(section_order)
-    for key in order:
-        sec_lines = section_map.get(key, [])
-        if sec_lines:
+    for key in _resolve_section_order(section_order):
+        if sec_lines := section_map.get(key):
             blocks.append(sec_lines)
 
     return sanitize_ats_ascii("\n\n".join("\n".join(b) for b in blocks).strip() + "\n")

@@ -67,12 +67,18 @@ def _canonicalize_role(
 ) -> Any:
     """Resolve one output role from cited experience evidence or an exact source title."""
     cited_ids = {evidence_id for group in role.bullet_evidence_ids for evidence_id in group}
-    source_slugs = {
-        match.group(1)
-        for evidence_id in cited_ids
-        if evidence_id in evidence_by_id
-        and (match := re.match(r"^wiki/experiences/([^/#]+)(?:#|$)", str(evidence_by_id[evidence_id].get("source_ref", ""))))
-    }
+    source_slugs: set[str] = set()
+    for evidence_id in cited_ids:
+        item = evidence_by_id.get(evidence_id)
+        if not item:
+            continue
+        parent_slug = str(item.get("parent_role_slug") or "").strip().removeprefix("wiki/experiences/").removesuffix(".md")
+        if parent_slug:
+            source_slugs.add(parent_slug)
+            continue
+        match = re.match(r"^wiki/experiences/([^/#]+)(?:#|$)", str(item.get("source_ref", "")))
+        if match:
+            source_slugs.add(match.group(1).removesuffix(".md"))
     if len(source_slugs) > 1:
         raise ValueError(f"Role '{role.title}' cites experience evidence from multiple source roles.")
     if source_slugs:
@@ -171,7 +177,7 @@ def validate_non_role_provenance(
     allowed_patents = {
         str(item.get("role_or_project") or "").strip().lower()
         for item in entities
-        if item.get("source_type") == "patent"
+        if item.get("source_type") in {"patent", "publication"}
     }
     for proj in cv.selected_projects:
         if proj.title.strip().lower() not in allowed_projects:

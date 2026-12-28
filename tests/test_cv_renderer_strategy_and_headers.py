@@ -162,3 +162,89 @@ def test_render_ats_markdown_sorts_concurrent_roles_by_start_date_descending() -
     )
     md_iso = render_ats_markdown(cv_iso)
     assert md_iso.index("**RelayTech**") < md_iso.index("**BrightLoop**")
+
+
+def test_render_ats_markdown_sorts_ongoing_advisory_role_by_start_date_not_present() -> None:
+    cv = StructuredCVDocument(
+        contact=ContactHeader(full_name="Alex Mercer", location="Utrecht", phone="000", email="a@example.com"),
+        professional_summary="Summary",
+        experience_roles=[
+            CVRoleEntry(
+                title="Senior Engineering Manager",
+                organization="Northstar Systems",
+                location="Rotterdam",
+                dates_display="Apr 2024 - Present",
+                bullets=["Led platform team."],
+                bullet_evidence_ids=[["ev_1"]],
+            ),
+            CVRoleEntry(
+                title="Technical Advisor",
+                organization="AdvisoryCo",
+                location="Remote",
+                dates_display="May 2020 - Present",
+                employment_type="Advisory",
+                bullets=["Advised on architecture."],
+                bullet_evidence_ids=[["ev_2"]],
+            ),
+            CVRoleEntry(
+                title="Head of Engineering",
+                organization="Vertex Labs",
+                location="Amsterdam",
+                dates_display="Sep 2023 - Mar 2024",
+                employment_type="Contract",
+                bullets=["Scaled engineering."],
+                bullet_evidence_ids=[["ev_3"]],
+            ),
+            CVRoleEntry(
+                title="Engineering Manager",
+                organization="CoreSystems",
+                location="Utrecht",
+                dates_display="Nov 2021 - Sep 2023",
+                bullets=["Managed multi-cloud CI/CD."],
+                bullet_evidence_ids=[["ev_4"]],
+            ),
+        ],
+    )
+    md = render_ats_markdown(cv)
+    assert (
+        md.index("**Northstar Systems**")
+        < md.index("**Vertex Labs**")
+        < md.index("**CoreSystems**")
+        < md.index("**AdvisoryCo**")
+    )
+
+
+def test_render_ats_markdown_replaces_banned_buzzwords_in_bullets() -> None:
+    cv = _sample_cv().model_copy(
+        update={
+            "experience_roles": [
+                CVRoleEntry(
+                    title="Cloud Leader",
+                    organization="Northstar Systems",
+                    location="Rotterdam",
+                    dates_display="May 2020 - Nov 2021",
+                    bullets=[
+                        "Spearheaded migration to AWS microservices.",
+                        "Orchestrated cross-team releases.",
+                    ],
+                    bullet_evidence_ids=[["ev_1"], ["ev_2"]],
+                )
+            ],
+            "earlier_career_roles": [
+                CVRoleEntry(
+                    title="Team Leader",
+                    organization="LegacySoft",
+                    location="Timisoara",
+                    dates_display="Apr 1998 - Apr 2000",
+                    bullets=["Spearheaded the modernization of legacy systems."],
+                    bullet_evidence_ids=[["ev_3"]],
+                )
+            ],
+        }
+    )
+    md = render_ats_markdown(cv, earlier_career_mode="compact_bullets")
+    assert "Spearheaded" not in md
+    assert "Orchestrated" not in md
+    assert "- Led migration to AWS microservices." in md
+    assert "- Coordinated cross-team releases." in md
+    assert "Led the modernization of legacy systems." in md

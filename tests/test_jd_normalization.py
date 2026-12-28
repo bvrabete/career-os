@@ -72,12 +72,13 @@ def test_build_normalized_jd_markdown_produces_valid_frontmatter_and_raw_archive
     assert "## Raw Job Description\n\nAshby\nStaff Platform Engineer - EU" in md
 
 
-def test_save_outputs_writes_normalized_jd_beside_cv(tmp_path: Path, monkeypatch) -> None:
-    """save_outputs writes <cv-name>_jd.md with frontmatter alongside the exported CV."""
+def test_save_outputs_writes_normalized_jd_to_dossier_not_output_dir(tmp_path: Path, monkeypatch) -> None:
+    """save_outputs writes jd.md to the wiki dossier and keeps only the CV in the output dir."""
     import generate_cv_output
 
     monkeypatch.setattr(generate_cv_output, "validate_path", lambda p: Path(p))
     out_file = tmp_path / "out" / "ashby_cv.md"
+    dossier_cv = tmp_path / "wiki" / "applications" / "ashby" / "2026-12-23-staff-platform" / "cv.md"
     args = argparse.Namespace(jd="jd/ashby.txt", out=str(out_file))
     state = {
         "job_description_raw": "Ashby raw JD text.",
@@ -89,9 +90,16 @@ def test_save_outputs_writes_normalized_jd_beside_cv(tmp_path: Path, monkeypatch
         "hr_review_critique": "Looks strong.",
         "selection_manifest": {"selected_evidence": []},
     }
-    saved = save_outputs(args, "# CV", state, tmp_path / "syn.md", "synthesis")
-    jd_archive = saved.with_name("ashby_cv_jd.md")
+    saved = save_outputs(args, "# CV", state, dossier_cv, "synthesis")
+    assert saved == out_file
+    assert not out_file.with_name("ashby_cv_jd.md").exists()
+    assert not out_file.with_name("ashby_cv_hr_review.md").exists()
+    assert not out_file.with_name("ashby_cv_selection_manifest.json").exists()
+
+    jd_archive = dossier_cv.parent / "jd.md"
     assert jd_archive.exists()
     content = jd_archive.read_text(encoding="utf-8")
     assert "type: job-description" in content
     assert "Ashby raw JD text." in content
+    assert (dossier_cv.parent / "hr_review.md").exists()
+    assert (dossier_cv.parent / "selection_manifest.json").exists()
