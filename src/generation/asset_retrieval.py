@@ -7,6 +7,7 @@ import re
 from typing import Any
 import yaml
 
+from generation.star_cleaning import _strip_case_study_tail, _strip_status_tag_prefix
 from generation.state import EvidenceItem
 from schemas.evidence_models import AssetRecord, CaseStudyRecord
 
@@ -340,7 +341,13 @@ def extract_case_study_evidence_items(case_studies_raw: list[dict[str, Any]] | N
             fallback = str(record.get("context_summary") or record.get("summary") or record.get("description") or "").strip()
             raw_points = [fallback] if len(fallback) >= 10 else []
         for idx, pt in enumerate(raw_points, start=1):
-            text = str(pt).strip()
+            text = _strip_status_tag_prefix(_strip_case_study_tail(str(pt).strip()))
+            text = re.sub(
+                r"\s*\(`?\[(?:Delivered|In Progress|Planned|WIP|Ongoing|Draft)[^\]]*\]`?\)",
+                "",
+                text,
+                flags=re.IGNORECASE,
+            ).strip()
             if len(text) < 10:
                 continue
             ev_id = "ev_" + sha256(f"case_study::{title}::{text}".encode("utf-8")).hexdigest()[:20]

@@ -125,7 +125,7 @@ def retrieve_typed_experiences(
                 score=float(parsed.get("score") or 0.7),
                 achievements=list(parsed.get("achievements") or []),
                 sources=list(parsed.get("source_files") or []),
-                source_ref=f"wiki/experiences/{slug}",
+                source_ref=slug,
                 linked_case_studies=_coerce_linked_slugs(fm.get("case_studies")),
                 linked_projects=_coerce_linked_slugs(fm.get("projects")),
                 linked_published_works=(

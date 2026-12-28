@@ -17,7 +17,11 @@ from generation.claim_validation import (
     validate_compression_manifest,
     validate_cv_bullet_evidence,
 )
-from generation.evidence_mapping import extract_candidate_evidence_items, parse_experience_entry_to_dict
+from generation.evidence_mapping import (
+    build_role_catalog,
+    extract_candidate_evidence_items,
+    parse_experience_entry_to_dict,
+)
 from generation.formatting import _extract_compressed_summary
 from generation.grouping import _is_anchor_tenure, _is_old_role
 from generation.retrieval import retrieve_and_score_projects
@@ -558,10 +562,11 @@ def test_typed_case_studies_retrieve_all_linked_and_attach_to_parent_role(tmp_pa
         {
             "typed_experiences": [
                 {
+                    "slug": "virgin-media-role",
                     "title": "EM",
                     "organization": "Virgin Media",
                     "dates_display": "2024 - Present",
-                    "source_ref": "wiki/experiences/virgin-media-role#role",
+                    "source_ref": "wiki/experiences/virgin-media-role",
                 }
             ]
         },
@@ -569,4 +574,47 @@ def test_typed_case_studies_retrieve_all_linked_and_attach_to_parent_role(tmp_pa
     )
     assert len(long_draft["synthesized_roles"]) == 1
     assert long_draft["synthesized_roles"][0]["role_slug"] == "virgin-media-role"
+    assert long_draft["synthesized_roles"][0]["title"] == "EM"
     assert len(long_draft["synthesized_roles"][0]["bullets"]) == 2
+
+    cv = StructuredCVDocument(
+        experience_roles=[
+            CVRoleEntry(
+                title="EM",
+                organization="Virgin Media",
+                dates_display="2024 - Present",
+                bullets=[items[0].text],
+                bullet_evidence_ids=[[items[0].id]],
+            )
+        ]
+    )
+    catalog = build_role_catalog(
+        [{"slug": "virgin-media-role", "title": "EM", "organization": "Virgin Media", "dates_display": "2024 - Present", "source_ref": "wiki/experiences/virgin-media-role"}]
+    )
+    canonical = canonicalize_role_metadata(cv, [items[0].model_dump()], catalog)
+    assert canonical.experience_roles[0].title == "EM"
+
+
+def test_case_study_strips_status_tags_and_patents_use_compact_word_budget() -> None:
+    """Case-study extraction strips wiki status tags, and patents/publications use 1-line budget weights."""
+    cs_items = extract_case_study_evidence_items(
+        [
+            {
+                "slug": "ai-sdlc",
+                "title": "AI-SDLC",
+                "related_experience": "virgin-media",
+                "impact_points": [
+                    "**Organisational Standardisation (`[Delivered / In Progress]`):** Formally adopted `vmie-ai-sdlc`."
+                ],
+            }
+        ]
+    )
+    assert len(cs_items) == 1
+    assert "[Delivered / In Progress]" not in cs_items[0].text
+
+    long_abstract = " ".join(["word"] * 180)
+    pat_items = extract_candidate_evidence_items(
+        patents_raw=[{"title": "US-9990309-B2", "abstract": long_abstract}]
+    )
+    assert len(pat_items) == 1
+    assert pat_items[0].estimated_words == 20

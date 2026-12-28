@@ -30,7 +30,7 @@ def node_evidence_validator(state: CVPipelineState) -> dict[str, Any]:
     validate_cv_bullet_evidence(cv_doc, selected_ids)
     validate_bullet_factual_entailment(cv_doc, selected)
     validate_non_role_provenance(cv_doc, state.get("long_draft"))
-    entries = state.get("selected_entries") or []
+    entries = state.get("typed_experiences") or state.get("selected_entries") or []
     role_catalog = build_role_catalog(entries)
     canonical = canonicalize_role_metadata(cv_doc, selected, role_catalog)
     if canonical != cv_doc:

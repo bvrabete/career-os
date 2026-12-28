@@ -103,7 +103,8 @@ def build_role_catalog(entries: list[Any]) -> dict[str, dict[str, str]]:
     catalog: dict[str, dict[str, str]] = {}
     for entry in entries:
         parsed = entry if isinstance(entry, dict) else parse_experience_entry_to_dict(str(entry))
-        slug = str(parsed.get("source_ref") or "")
+        raw_slug = str(parsed.get("slug") or parsed.get("source_ref") or "")
+        slug = raw_slug.removeprefix("wiki/experiences/").removesuffix(".md")
         if slug:
             catalog[slug] = {
                 key: str(parsed.get(key) or "")
@@ -247,6 +248,7 @@ def _extract_single_text_evidence_items(
             continue
         score = float(record.get("score") or default_score)
         impact = fixed_impact if fixed_impact is not None else _assess_impact_metrics(text)
+        est_words = min(len(text.split()), 20) if source_type in {"patent", "publication"} else len(text.split())
         items.append(
             EvidenceItem(
                 id=_stable_evidence_id(source_type, title, text),
@@ -257,7 +259,7 @@ def _extract_single_text_evidence_items(
                 text=text,
                 existing_role_score=score,
                 impact_assessment=impact,
-                estimated_words=len(text.split()),
+                estimated_words=est_words,
             )
         )
     return items
