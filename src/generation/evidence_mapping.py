@@ -218,7 +218,7 @@ def _extract_experience_evidence_items(experiences_raw: list[dict[str, Any]] | N
 def _extract_single_text_evidence_items(
     records_raw: list[dict[str, Any]] | None,
     *,
-    source_type: Literal["project", "patent", "case_study", "note"],
+    source_type: Literal["project", "patent", "publication", "case_study", "note"],
     default_title: str,
     text_keys: tuple[str, ...],
     default_score: float,
@@ -260,13 +260,14 @@ def extract_candidate_evidence_items(
     patents_raw: list[dict[str, Any]] | None = None,
     case_studies_raw: list[dict[str, Any]] | None = None,
     notes_raw: list[dict[str, Any]] | None = None,
+    publications_raw: list[dict[str, Any]] | None = None,
 ) -> list[EvidenceItem]:
     """Normalize retrieved candidate assets into atomic EvidenceItem records."""
     evidence_items = _extract_experience_evidence_items(experiences_raw)
     asset_specs: list[
         tuple[
             list[dict[str, Any]] | None,
-            Literal["project", "patent", "case_study", "note"],
+            Literal["project", "patent", "publication", "case_study", "note"],
             str,
             tuple[str, ...],
             float,
@@ -277,6 +278,16 @@ def extract_candidate_evidence_items(
     ] = [
         (projects_raw, "project", "Project", ("description", "summary"), 0.5, "project", "description", None),
         (patents_raw, "patent", "Patent", ("abstract", "summary"), 0.5, "patent", "abstract", 0.8),
+        (
+            publications_raw,
+            "publication",
+            "Publication",
+            ("abstract", "summary", "description"),
+            0.5,
+            "publication",
+            "abstract",
+            0.8,
+        ),
         (case_studies_raw, "case_study", "Case Study", ("summary", "description"), 0.7, "case-study", "summary", None),
         (notes_raw, "note", "Note", ("text", "description"), 0.6, "note", "text", None),
     ]

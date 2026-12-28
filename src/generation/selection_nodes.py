@@ -50,12 +50,20 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
             raise ValueError("Requirement mapper received an invalid experience entry")
 
     projects_raw = state.get("projects_entries") or []
-    patents_raw = state.get("patents_entries") or []
+    published_works_raw = state.get("published_works_entries") or []
     case_studies_raw = state.get("case_studies_entries") or []
     notes_raw = state.get("notes_entries") or []
 
     proj_dicts = [_normalize_asset(p, "project") for p in projects_raw]
-    pat_dicts = [_normalize_asset(p, "patent") for p in patents_raw]
+    pat_dicts: list[dict[str, Any]] = []
+    pub_dicts: list[dict[str, Any]] = []
+    for work in published_works_raw:
+        if isinstance(work, str) and work.lstrip().startswith("--- PUBLICATION ENTRY:"):
+            pub_dicts.append(_normalize_asset(work, "publication"))
+        elif isinstance(work, dict) and work.get("type") == "publication":
+            pub_dicts.append(work)
+        else:
+            pat_dicts.append(_normalize_asset(work, "patent"))
     cs_dicts = [_normalize_asset(c, "case_study") for c in case_studies_raw]
     note_dicts = [_normalize_asset(n, "note") for n in notes_raw]
 
@@ -65,6 +73,7 @@ def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
         patents_raw=pat_dicts,
         case_studies_raw=cs_dicts,
         notes_raw=note_dicts,
+        publications_raw=pub_dicts,
     )
 
     # Compute supports: deterministic lexical for non-role assets, parallel per-role LLM semantic for experiences
@@ -159,7 +168,9 @@ def _build_tailored_long_draft(
         executive_summary_draft=str(state.get("target_persona") or ""),
         synthesized_roles=roles,
         standalone_projects=[i.text for i in selected_items if i.source_type == "project"][:5],
-        standalone_patents_publications=[i.text for i in selected_items if i.source_type == "patent"][:5],
+        standalone_patents_publications=[
+            i.text for i in selected_items if i.source_type in {"patent", "publication"}
+        ][:5],
         selected_non_role_entities=[
             item.model_dump() for item in selected_items if item.source_type != "experience"
         ],

@@ -102,3 +102,35 @@ def test_evidence_validator_rejects_unselected_project_or_patent() -> None:
 
     with pytest.raises(ValueError, match="selected wiki evidence"):
         node_evidence_validator(state)
+
+
+def test_evidence_validator_accepts_selected_publication() -> None:
+    """Provenance validation must accept publications present in selected_non_role_entities."""
+    state = _base_state(
+        bullets=["Reduced PostgreSQL p95 latency by 40%."],
+        source_text="Reduced PostgreSQL p95 latency by 40%.",
+        extra={
+            "long_draft": {
+                "selected_non_role_entities": [
+                    {
+                        "id": "ev_pub_1",
+                        "source_ref": "wiki/publications/thin-layer.md#abstract",
+                        "source_type": "publication",
+                        "role_or_project": "Thin Translation Layer for Multi OS Kernel Development",
+                        "text": "Header-only kernel abstraction for Linux and FreeBSD.",
+                    }
+                ]
+            }
+        },
+    )
+    cv = StructuredCVDocument.model_validate(state["structured_cv"])
+    cv.patents_and_publications = [
+        PatentOrPublicationItem(
+            title="Thin Translation Layer for Multi OS Kernel Development",
+            year="2009",
+        )
+    ]
+    state["structured_cv"] = cv.model_dump()
+
+    result = node_evidence_validator(state)
+    assert result["evidence_validation"]["status"] == "role_bullet_provenance_passed"

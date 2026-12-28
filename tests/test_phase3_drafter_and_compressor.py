@@ -118,7 +118,7 @@ def test_drafter_prompt_uses_typed_long_draft_and_excludes_unselected_raw_dumps(
         "job_description": "Need Staff Engineer.",
         "long_draft": long_draft.model_dump(),
         "projects_entries": ["UNSELECTED_RAW_PROJECT_TEXT"],
-        "patents_entries": ["UNSELECTED_RAW_PATENT_TEXT"],
+        "published_works_entries": ["UNSELECTED_RAW_PATENT_TEXT"],
         "notes_entries": ["UNSELECTED_RAW_NOTE_TEXT"],
         "case_studies_entries": ["UNSELECTED_RAW_CASE_STUDY_TEXT"],
         "education_entries": ["MSc Computer Science"],

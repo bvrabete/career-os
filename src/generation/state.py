@@ -281,12 +281,12 @@ class JobRequirement(BaseModel):
 
 
 class EvidenceItem(BaseModel):
-    """Normalized atomic unit of evidence (achievement bullet, project, patent, case_study, note) for selection."""
+    """Normalized atomic unit of evidence (achievement bullet, project, patent, publication, case_study, note) for selection."""
 
     id: str
     source_ref: str
     source_files: list[str] = Field(default_factory=list)
-    source_type: Literal["experience", "project", "patent", "case_study", "note"]
+    source_type: Literal["experience", "project", "patent", "publication", "case_study", "note"]
     role_or_project: str
     text: str
     existing_role_score: float = 0.0
@@ -387,7 +387,7 @@ class CVPipelineState(TypedDict, total=False):
     strategy_override: str
     track_override: str
     projects_entries: list[str]
-    patents_entries: list[str]
+    published_works_entries: list[str]
     notes_entries: list[str]
     case_studies_entries: list[str]
     few_shot_examples: list[str]

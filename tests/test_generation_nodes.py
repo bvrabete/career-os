@@ -69,7 +69,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -125,7 +125,7 @@ class TestGenerationNodes:
             "strategy_override": "",
             "track_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -175,7 +175,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -221,7 +221,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "eu",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -241,7 +241,7 @@ class TestGenerationNodes:
     @patch("generation.nodes.retrieve_raw_experiences")
     @patch("generation.nodes.retrieve_and_deduplicate_education")
     @patch("generation.nodes.retrieve_and_score_projects")
-    @patch("generation.nodes.retrieve_and_score_patents")
+    @patch("generation.nodes.retrieve_and_score_published_works")
     @patch("generation.nodes.retrieve_and_score_notes")
     @patch("generation.nodes.retrieve_few_shots")
     @patch("generation.nodes.generate_skill_bridging_map")
@@ -305,7 +305,7 @@ class TestGenerationNodes:
                 "iteration_count": 0,
                 "strategy_override": "",
                 "projects_entries": [],
-                "patents_entries": [],
+                "published_works_entries": [],
                 "notes_entries": [],
                 "few_shot_examples": [],
                 "skill_bridging_map": {},
@@ -319,7 +319,7 @@ class TestGenerationNodes:
             assert result["selected_entries"] == ["exp1", "exp2"]
             assert result["education_entries"] == ["edu1"]
             assert result["projects_entries"] == ["proj1"]
-            assert result["patents_entries"] == ["pat1"]
+            assert result["published_works_entries"] == ["pat1"]
             assert result["notes_entries"] == ["note1"]
             assert result["few_shot_examples"] == ["shot1"]
             assert result["skill_bridging_map"] == {"python": "advanced python"}
@@ -368,7 +368,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": ["proj1"],
-            "patents_entries": ["pat1"],
+            "published_works_entries": ["pat1"],
             "notes_entries": ["note1"],
             "few_shot_examples": ["shot1"],
             "skill_bridging_map": {"python": "expert"},
@@ -436,7 +436,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -470,7 +470,7 @@ class TestGenerationNodes:
             "iteration_count": 0,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},
@@ -511,7 +511,7 @@ class TestGenerationNodes:
             "iteration_count": 1,
             "strategy_override": "",
             "projects_entries": [],
-            "patents_entries": [],
+            "published_works_entries": [],
             "notes_entries": [],
             "few_shot_examples": [],
             "skill_bridging_map": {},

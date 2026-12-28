@@ -24,7 +24,7 @@ def is_wiki_initialized(wiki_dir: Path) -> bool:
 def _bootstrap_subdirs(wiki_root: Path) -> None:
     """Create all standard subdirectories under the wiki root with .gitkeep placeholders."""
     subdirs = [
-        "experiences", "education", "entities", "projects", "skills",
+        "experiences", "education", "entities", "projects", "skills", "languages",
         "sources", "concepts", "notes", "patents", "publications",
         "strategies", "queries", "media", "cover-letters", "case-studies", "voice"
     ]

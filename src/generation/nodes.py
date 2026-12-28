@@ -29,6 +29,7 @@ from generation.helpers import (
     _resolve_target_employer_slug,
     assemble_role_evidence_bundles,
     discover_available_strategies,
+    extract_linked_asset_slugs,
     generate_skill_bridging_map,
     get_subject_info,
     llm_text,
@@ -38,8 +39,8 @@ from generation.helpers import (
     retrieve_and_deduplicate_education,
     retrieve_and_score_case_studies,
     retrieve_and_score_notes,
-    retrieve_and_score_patents,
     retrieve_and_score_projects,
+    retrieve_and_score_published_works,
     retrieve_few_shots,
     retrieve_languages,
     retrieve_raw_experiences,
@@ -203,10 +204,20 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     skills_content = skills_helper.get_compact_skills_list(skills_dir, retrieved_exp_slugs)
     all_candidate_skills = skills_helper.get_all_candidate_skills(wiki_dir)
 
-    projects_entries = retrieve_and_score_projects(wiki_dir, keywords, retrieved_exp_slugs)
-    patents_entries = retrieve_and_score_patents(wiki_dir, keywords, retrieved_exp_slugs)
+    linked_project_slugs = extract_linked_asset_slugs(selected_content, "projects")
+    linked_work_slugs = extract_linked_asset_slugs(selected_content, "publications") | extract_linked_asset_slugs(
+        selected_content, "patents"
+    )
+    linked_cs_slugs = extract_linked_asset_slugs(selected_content, "case_studies")
+
+    projects_entries = retrieve_and_score_projects(wiki_dir, keywords, retrieved_exp_slugs, linked_project_slugs)
+    published_works_entries = retrieve_and_score_published_works(
+        wiki_dir, keywords, retrieved_exp_slugs, linked_work_slugs
+    )
     notes_entries = retrieve_and_score_notes(wiki_dir, keywords, retrieved_exp_slugs)
-    case_studies_entries = retrieve_and_score_case_studies(wiki_dir, keywords, retrieved_exp_slugs)
+    case_studies_entries = retrieve_and_score_case_studies(
+        wiki_dir, keywords, retrieved_exp_slugs, linked_cs_slugs
+    )
     few_shot_examples = retrieve_few_shots(wiki_dir, keywords)
     languages_content = retrieve_languages(wiki_dir)
     typed_languages = [item.model_dump() for item in retrieve_typed_languages(wiki_dir)]
@@ -239,7 +250,7 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
         "languages_entries": languages_content,
         "typed_languages": typed_languages,
         "projects_entries": projects_entries,
-        "patents_entries": patents_entries,
+        "published_works_entries": published_works_entries,
         "notes_entries": notes_entries,
         "case_studies_entries": case_studies_entries,
         "few_shot_examples": few_shot_examples,

@@ -296,13 +296,14 @@ def node_reviser(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
-def _format_non_role_entities(entities: list[dict[str, Any]], source_type: str) -> str:
+def _format_non_role_entities(entities: list[dict[str, Any]], source_type: str | tuple[str, ...]) -> str:
     """Format selected typed non-role entities for one section."""
+    allowed = {source_type} if isinstance(source_type, str) else set(source_type)
     lines = [
         f"- [Evidence ID: {item.get('id', '')}; Source: {item.get('source_ref', '')}; "
         f"Title: {item.get('role_or_project', '')}] {item.get('text', '')}"
         for item in entities
-        if item.get("source_type") == source_type
+        if item.get("source_type") in allowed
     ]
     return "\n".join(lines) if lines else "None"
 
@@ -384,13 +385,13 @@ def _build_drafter_prompt(
         non_role = [item for item in non_role_raw if isinstance(item, dict)]
         chronological_text = _format_long_draft_roles(long_draft, entries)
         projects_text = _format_non_role_entities(non_role, "project")
-        patents_text = _format_non_role_entities(non_role, "patent")
+        patents_text = _format_non_role_entities(non_role, ("patent", "publication"))
         notes_text = _format_non_role_entities(non_role, "note")
         case_studies_text = _format_non_role_entities(non_role, "case_study")
     else:
         chronological_text = format_experience_headers(entries)
         projects_text = "\n\n".join(state.get("projects_entries", []))
-        patents_text = "\n\n".join(state.get("patents_entries", []))
+        patents_text = "\n\n".join(state.get("published_works_entries", []))
         notes_text = "\n\n".join(state.get("notes_entries", []))
         case_studies_text = "\n\n".join(state.get("case_studies_entries", []))
 

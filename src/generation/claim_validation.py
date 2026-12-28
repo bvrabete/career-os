@@ -171,7 +171,7 @@ def validate_non_role_provenance(
     allowed_patents = {
         str(item.get("role_or_project") or "").strip().lower()
         for item in entities
-        if item.get("source_type") == "patent"
+        if item.get("source_type") in {"patent", "publication"}
     }
     for proj in cv.selected_projects:
         if proj.title.strip().lower() not in allowed_projects:

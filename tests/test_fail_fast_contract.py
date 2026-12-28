@@ -12,7 +12,7 @@ from generation.selection_nodes import _build_tailored_long_draft, node_evidence
 from generation.retrieval import (
     generate_skill_bridging_map,
     retrieve_and_score_projects,
-    retrieve_and_score_patents,
+    retrieve_and_score_published_works,
     retrieve_and_score_notes,
     retrieve_and_score_case_studies,
     retrieve_few_shots,
@@ -213,7 +213,7 @@ def test_project_retrieval_does_not_hide_unreadable_source(
 @pytest.mark.parametrize(
     ("folder", "retrieve"),
     [
-        ("patents", retrieve_and_score_patents),
+        ("patents", retrieve_and_score_published_works),
         ("notes", retrieve_and_score_notes),
         ("case-studies", retrieve_and_score_case_studies),
     ],
