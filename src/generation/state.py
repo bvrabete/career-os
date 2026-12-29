@@ -6,6 +6,14 @@ from typing import Any, Literal, TypedDict
 from pydantic import BaseModel, Field
 import yaml
 
+from schemas.analysis_models import (
+    InferredJobContext,
+    JobAnalysis,
+    LeadershipAssessment,
+    SourceQuoteStatus,
+    StatedJobFacts,
+    StatedRequirementLevel,
+)
 from schemas.cv_models import (
     ContactHeader,
     CVRoleEntry,
@@ -18,7 +26,6 @@ from schemas.cv_models import (
 )
 from schemas.evidence_models import SynthesizedBullet, SynthesizedRole, TailoredLongDraft
 from schemas.wiki_models import (
-    AnalyzerOutput,
     ATSScorecard,
     AuditOutput,
     RoleEvidenceBundle,
@@ -260,7 +267,7 @@ class RequirementSupport(BaseModel):
 
 
 class JobRequirement(BaseModel):
-    """Explicit, typed, weighted requirement extracted from a target job description."""
+    """Explicit, typed, traceable requirement extracted from a target job description."""
 
     id: str
     text: str
@@ -273,10 +280,20 @@ class JobRequirement(BaseModel):
         "business_impact",
         "cultural_soft_skill",
     ] = "core_technical"
+    stated_requirement_level: StatedRequirementLevel = "stated_unlabeled"
+    source_section: str | None = None
+    employer_label_text: str | None = None
     priority: Literal["essential", "important", "supporting"] = "important"
     weight: float = Field(default=1.0, ge=0.1, le=2.0)
+    required_ownership: str | None = None
+    importance_rationale: str = ""
     keywords: list[str] = Field(default_factory=list)
     source_text: str = ""
+    source_quote_verified: bool = True
+    source_quote_status: SourceQuoteStatus = "exact_match"
+    source_section_verified: bool | None = None
+    employer_label_verified: bool | None = None
+    eligible_for_selection: bool = True
     notes: str = ""
 
 
@@ -327,6 +344,7 @@ class SelectionManifest(BaseModel):
     content_budget_words: int = 700
     estimated_selected_words: int = 0
     requirements: list[JobRequirement] = Field(default_factory=list)
+    excluded_unverified_requirements: list[JobRequirement] = Field(default_factory=list)
     selected_evidence: list[EvidenceItem] = Field(default_factory=list)
     uncovered_requirements: list[JobRequirement] = Field(default_factory=list)
     excluded_evidence: list[EvidenceItem] = Field(default_factory=list)
@@ -340,6 +358,10 @@ class CVPipelineState(TypedDict, total=False):
 
     job_description: str
     job_description_raw: str
+    job_analysis: dict[str, Any]
+    stage1_run_metadata: dict[str, dict[str, Any]]
+    traceability_warnings: list[str]
+    excluded_unverified_requirements: list[dict[str, Any]]
     target_persona: str
     posting_organization_type: str
     recruitment_agency_name: str | None
@@ -419,7 +441,12 @@ __all__ = [
     "SelectionConfig",
     "SelectionManifest",
     "CVPipelineState",
-    "AnalyzerOutput",
+    "StatedJobFacts",
+    "LeadershipAssessment",
+    "InferredJobContext",
+    "JobAnalysis",
+    "StatedRequirementLevel",
+    "SourceQuoteStatus",
     "ATSScorecard",
     "AuditOutput",
     "RoleEvidenceBundle",

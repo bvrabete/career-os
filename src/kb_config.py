@@ -192,6 +192,23 @@ def get_model_for_step(step_name: str, temperature: float = 0, format: str | Non
     raise ValueError(f"Invalid TYPE for step '{step_name}': {model_type}")
 
 
+def get_step_config_summary(step_name: str) -> dict[str, Any]:
+    """Return configured provider, model name, and reasoning settings for a pipeline step."""
+    cfg = load_typed_config()
+    if step_name not in cfg.STEPS:
+        raise KeyError(f"Pipeline step '{step_name}' is not defined in config.yaml under 'STEPS'.")
+    step_config = cfg.STEPS[step_name]
+    model_type = step_config.TYPE
+    model_name = step_config.MODEL_NAME or (cfg.MODELS.get(model_type) if model_type else None)
+    return {
+        "step": step_name,
+        "provider": model_type,
+        "model_name": model_name,
+        "reasoning_effort": step_config.REASONING_EFFORT,
+        "config_file": str(_resolve_config_file()),
+    }
+
+
 def get_model(temperature: float = 0) -> Any:
     """Legacy wrapper for global model instantiation."""
     return get_model_for_step("REFINEMENT", temperature=temperature)

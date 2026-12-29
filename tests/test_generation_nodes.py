@@ -25,29 +25,43 @@ from generation.state import CVPipelineState
 class TestGenerationNodes:
     """Deterministic offline unit tests for CV Generation Nodes."""
 
-    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
+    @patch("generation.nodes.discover_available_strategies", return_value=(["us", "uk"], ["staff-principal"]))
+    @patch("generation.nodes.node_requirement_extractor", return_value={"requirements": []})
     @patch("generation.nodes.get_wiki_dir")
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_success(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_reqs):
-        """Test node_analyzer successfully analyzes job description and suggest strategy."""
-        mock_load_prompt.return_value = (
-            "System template with {AVAILABLE_STRATEGIES}, {DEFAULT_STRATEGY}, and {JOB_DESCRIPTION}"
-        )
+    @patch("generation.analysis_nodes.get_step_config_summary", return_value={"step": "ANALYSIS", "provider": "openai", "model_name": "test", "reasoning_effort": None})
+    @patch("generation.analysis_nodes.get_model_for_step")
+    @patch("generation.analysis_nodes.load_prompt")
+    def test_node_analyzer_success(
+        self, mock_load_prompt, mock_get_model, _mock_meta, mock_get_wiki_dir, _mock_reqs, _mock_discover
+    ):
+        """Test node_analyzer delegates to job_analyzer and reconciles location and track."""
+        mock_load_prompt.return_value = "System template with {JOB_DESCRIPTION}"
         mock_wiki = MagicMock()
         mock_strategy_dir = MagicMock()
         mock_strategy_dir.exists.return_value = True
         mock_file1 = MagicMock()
         mock_file1.stem = "strategy-us"
         mock_file2 = MagicMock()
-        mock_file2.stem = "strategy-eu"
+        mock_file2.stem = "strategy-uk"
         mock_strategy_dir.glob.return_value = [mock_file1, mock_file2]
         mock_wiki.__truediv__.return_value.__truediv__.return_value = mock_strategy_dir
         mock_get_wiki_dir.return_value = mock_wiki
 
         mock_llm = MagicMock()
         mock_response = AIMessage(
-            content='{"persona": "AI Leader", "keywords": ["python", "AI"], "locations": ["London"], "expectations": "Premium", "suggested_region": "eu", "target_organization_slug": "intel", "target_role": "Architect"}'
+            content=(
+                '{"stated": {"posting_organization_type": "direct_employer", "recruitment_agency_name": null, '
+                '"target_employer_name": "ExampleTech", "target_organization_slug": "exampletech", '
+                '"target_role": "Architect", "locations": ["London"], "host_country": "United Kingdom", '
+                '"work_mode": "hybrid", "employment_contract": "permanent", "working_schedule": null, '
+                '"stated_responsibilities": ["Lead AI architecture"]}, '
+                '"inferred": {"persona": "AI Leader", "career_stream": "professional_ic", '
+                '"career_level": "lead_principal", "leadership": {"has_direct_reports": "explicit_no", '
+                '"people_management_signals": [], "technical_leadership_signals": ["Lead AI architecture"], '
+                '"assessment_summary": "Technical leadership."}, "job_family": "Software Engineering", '
+                '"industry_domain": "Enterprise Software", "employer_archetype": "enterprise_corporate", '
+                '"keywords": ["python", "AI"], "expectations": "Premium", "interpretation_notes": []}}'
+            )
         )
         mock_llm.invoke.return_value = mock_response
         mock_get_model.return_value = mock_llm
@@ -83,19 +97,20 @@ class TestGenerationNodes:
         result = node_analyzer(state)
         assert result["target_persona"] == "AI Leader"
         assert result["primary_keywords"] == ["python", "AI"]
-        assert result["target_region"] == "eu"
+        assert result["target_region"] == "uk"
         assert result["target_locations"] == ["London"]
         assert result["cv_expectations"] == "Premium"
-        assert result["target_organization_slug"] == "intel"
+        assert result["target_organization_slug"] == "exampletech"
         assert result["target_role"] == "Architect"
-        assert result["target_track"] == "staff-principal"
+        assert "job_analysis" in result
 
-    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
+    @patch("generation.nodes.node_requirement_extractor", return_value={"requirements": []})
     @patch("generation.nodes.get_wiki_dir")
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_with_track(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_reqs):
-        """Test node_analyzer parses suggested_track and honors track_override."""
+    @patch("generation.analysis_nodes.get_step_config_summary", return_value={"step": "ANALYSIS", "provider": "openai", "model_name": "test", "reasoning_effort": None})
+    @patch("generation.analysis_nodes.get_model_for_step")
+    @patch("generation.analysis_nodes.load_prompt")
+    def test_node_analyzer_with_track(self, mock_load_prompt, mock_get_model, _mock_meta, mock_get_wiki_dir, _mock_reqs):
+        """Test node_analyzer honors track_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
         mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = False
@@ -103,7 +118,19 @@ class TestGenerationNodes:
 
         mock_llm = MagicMock()
         mock_response = AIMessage(
-            content='{"persona": "Staff SWE", "keywords": ["python"], "locations": [], "expectations": "", "suggested_region": "ireland", "suggested_track": "staff-principal", "target_organization_slug": "stripe", "target_role": "Staff Engineer"}'
+            content=(
+                '{"stated": {"posting_organization_type": "direct_employer", "recruitment_agency_name": null, '
+                '"target_employer_name": "Stripe", "target_organization_slug": "stripe", '
+                '"target_role": "Staff Engineer", "locations": [], "host_country": null, '
+                '"work_mode": "unspecified", "employment_contract": "unspecified", "working_schedule": null, '
+                '"stated_responsibilities": []}, '
+                '"inferred": {"persona": "Staff SWE", "career_stream": "professional_ic", '
+                '"career_level": "lead_principal", "leadership": {"has_direct_reports": "explicit_no", '
+                '"people_management_signals": [], "technical_leadership_signals": [], '
+                '"assessment_summary": "IC track."}, "job_family": "Software Engineering", '
+                '"industry_domain": null, "employer_archetype": "scaleup_growth", '
+                '"keywords": ["python"], "expectations": null, "interpretation_notes": []}}'
+            )
         )
         mock_llm.invoke.return_value = mock_response
         mock_get_model.return_value = mock_llm
@@ -125,7 +152,7 @@ class TestGenerationNodes:
             "refiner_feedback": "",
             "iteration_count": 0,
             "strategy_override": "",
-            "track_override": "",
+            "track_override": "executive",
             "projects_entries": [],
             "published_works_entries": [],
             "notes_entries": [],
@@ -137,19 +164,15 @@ class TestGenerationNodes:
             "languages_entries": [],
         }
 
-        result = node_analyzer(state)
-        assert result["target_track"] == "staff-principal"
-
-        state["track_override"] = "executive"
         result_override = node_analyzer(state)
         assert result_override["target_track"] == "executive"
 
     @patch("generation.nodes.get_strategy_default", return_value="emea")
     @patch("generation.nodes.get_wiki_dir")
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.load_prompt")
+    @patch("generation.analysis_nodes.get_model_for_step")
+    @patch("generation.analysis_nodes.load_prompt")
     def test_node_analyzer_fallback(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_default):
-        """Test node_analyzer falls back to default on JSON parsing failure."""
+        """Test node_analyzer fails fast on JSON parsing failure."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
         mock_wiki.__truediv__.return_value.__truediv__.return_value.exists.return_value = False
@@ -187,15 +210,16 @@ class TestGenerationNodes:
             "languages_entries": [],
         }
 
-        with pytest.raises(ValueError, match="Analyzer output or strategy reconciliation failed") as exc:
+        with pytest.raises(ValueError, match="Job analyzer output failed strict JobAnalysis validation") as exc:
             node_analyzer(state)
         assert exc.value.__cause__ is not None
 
-    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
+    @patch("generation.nodes.node_requirement_extractor", return_value={"requirements": []})
     @patch("generation.nodes.get_wiki_dir")
-    @patch("generation.nodes.get_model_for_step")
-    @patch("generation.nodes.load_prompt")
-    def test_node_analyzer_strategy_override(self, mock_load_prompt, mock_get_model, mock_get_wiki_dir, _mock_reqs):
+    @patch("generation.analysis_nodes.get_step_config_summary", return_value={"step": "ANALYSIS", "provider": "openai", "model_name": "test", "reasoning_effort": None})
+    @patch("generation.analysis_nodes.get_model_for_step")
+    @patch("generation.analysis_nodes.load_prompt")
+    def test_node_analyzer_strategy_override(self, mock_load_prompt, mock_get_model, _mock_meta, mock_get_wiki_dir, _mock_reqs):
         """Test node_analyzer honors strategy_override."""
         mock_load_prompt.return_value = "template"
         mock_wiki = MagicMock()
@@ -203,7 +227,21 @@ class TestGenerationNodes:
         mock_get_wiki_dir.return_value = mock_wiki
 
         mock_llm = MagicMock()
-        mock_llm.invoke.return_value = AIMessage(content='{"persona": "Staff", "suggested_region": "us"}')
+        mock_llm.invoke.return_value = AIMessage(
+            content=(
+                '{"stated": {"posting_organization_type": "unknown", "recruitment_agency_name": null, '
+                '"target_employer_name": null, "target_organization_slug": null, '
+                '"target_role": "Staff", "locations": [], "host_country": null, '
+                '"work_mode": "unspecified", "employment_contract": "unspecified", "working_schedule": null, '
+                '"stated_responsibilities": []}, '
+                '"inferred": {"persona": "Staff", "career_stream": "professional_ic", '
+                '"career_level": "lead_principal", "leadership": {"has_direct_reports": "not_stated", '
+                '"people_management_signals": [], "technical_leadership_signals": [], '
+                '"assessment_summary": "IC."}, "job_family": null, "industry_domain": null, '
+                '"employer_archetype": "unspecified", "keywords": ["Python"], "expectations": null, '
+                '"interpretation_notes": []}}'
+            )
+        )
         mock_get_model.return_value = mock_llm
 
         state: CVPipelineState = {

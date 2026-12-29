@@ -307,6 +307,10 @@ uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --sync-schema
 
 # Explicit opt-in for LLM-powered experience deduplication (creates backup first)
 uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --consolidate-experiences --dry-run
+
+# Audit and migrate wiki strategy frontmatter (prints exact diffs in --dry-run; never infers missing policy keys)
+uv run kb-fix --wiki-dir /path/to/my-external-wiki --dry-run --non-interactive
+uv run kb-fix --wiki-dir /path/to/my-external-wiki
 ```
 
 ### 10. HR / ATS Review Triage CLI (`hr-review-triage`)

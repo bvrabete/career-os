@@ -8,7 +8,7 @@ from langchain_ollama import ChatOllama
 import pytest
 
 from generation.formatting import invoke_structured_llm
-from generation.state import AnalyzerOutput
+from generation.state import JobAnalysis
 import kb_config
 
 
@@ -47,13 +47,13 @@ def test_ollama_num_ctx_and_structured_analyzer() -> None:
         format="json",
     )
     prompt = (
-        "Extract JSON matching AnalyzerOutput for this JD: "
+        "Extract JSON matching JobAnalysis (with nested 'stated' and 'inferred') for this JD: "
         "'Hays Recruitment is hiring a Principal Cloud Architect on behalf of our client Adyen in Amsterdam. "
         "Skills: Kubernetes, Go, Kafka.'"
     )
-    res = invoke_structured_llm(llm, AnalyzerOutput, [HumanMessage(content=prompt)])
-    assert isinstance(res, AnalyzerOutput)
-    assert res.target_role != ""
+    res = invoke_structured_llm(llm, JobAnalysis, [HumanMessage(content=prompt)])
+    assert isinstance(res, JobAnalysis)
+    assert res.stated.target_role != ""
 
 
 @pytest.mark.live_llm

@@ -14,13 +14,14 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 
 import generation.formatting as formatting
+from generation.analysis_nodes import node_job_analyzer
 from generation.evidence_mapping import compute_requirement_supports, parse_experience_entry_to_dict
 from generation.formatting import invoke_structured_llm
 from generation.grouping import _is_old_role
-from generation.nodes import node_analyzer, node_auditor, node_drafter
+from generation.nodes import node_auditor, node_drafter
 from generation.retrieval import assemble_role_evidence_bundles, retrieve_company_entity, retrieve_voice_guide
 from generation.selection_nodes import node_evidence_selector, node_requirement_mapper
-from generation.state import AnalyzerOutput, CVPipelineState, RegionalStrategy
+from generation.state import CVPipelineState, InferredJobContext, JobAnalysis, LeadershipAssessment, RegionalStrategy, StatedJobFacts
 from kb_cleanup import extract_voice_profile, normalize_wiki_frontmatter
 
 
@@ -75,24 +76,83 @@ class TestZeroTokenPipelineContracts:
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_invoke_structured_llm_positive_and_fallback(self) -> None:
-        """invoke_structured_llm validates JSON output into Pydantic schema without tokens."""
-        llm = DeterministicStructuredChatModel(
-            responses=[
-                '{"persona": "Principal Architect", "keywords": ["Kubernetes", "Go"], '
-                '"posting_organization_type": "direct_employer", "target_employer_name": "Acme Cloud", '
-                '"target_organization_slug": "acme-cloud", "target_role": "Principal Architect"}'
-            ]
+        """invoke_structured_llm validates JSON output into strict JobAnalysis schema without tokens."""
+        payload = JobAnalysis(
+            stated=StatedJobFacts(
+                posting_organization_type="direct_employer",
+                recruitment_agency_name=None,
+                target_employer_name="Acme Cloud",
+                target_organization_slug="acme-cloud",
+                target_role="Principal Architect",
+                locations=["Amsterdam"],
+                host_country="Netherlands",
+                work_mode="hybrid",
+                employment_contract="permanent",
+                working_schedule=None,
+                stated_responsibilities=["Design cloud architecture"],
+            ),
+            inferred=InferredJobContext(
+                persona="Principal Architect",
+                career_stream="professional_ic",
+                career_level="lead_principal",
+                leadership=LeadershipAssessment(
+                    has_direct_reports="explicit_no",
+                    people_management_signals=[],
+                    technical_leadership_signals=["Design cloud architecture"],
+                    assessment_summary="Technical architecture leadership.",
+                ),
+                job_family="Software Engineering",
+                industry_domain="Cloud Infrastructure",
+                employer_archetype="enterprise_corporate",
+                keywords=["Kubernetes", "Go"],
+                expectations="Concise technical CV",
+                interpretation_notes=[],
+            ),
         )
-        res = invoke_structured_llm(llm, AnalyzerOutput, [])
-        assert isinstance(res, AnalyzerOutput)
-        assert res.target_organization_slug == "acme-cloud"
+        llm = DeterministicStructuredChatModel(responses=[payload.model_dump_json()])
+        res = invoke_structured_llm(llm, JobAnalysis, [])
+        assert isinstance(res, JobAnalysis)
+        assert res.stated.target_organization_slug == "acme-cloud"
 
     def test_openai_structured_output_uses_json_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The configured OpenAI JSON-object mode must not use non-strict tool auto-parsing."""
+        sample = JobAnalysis(
+            stated=StatedJobFacts(
+                posting_organization_type="direct_employer",
+                recruitment_agency_name=None,
+                target_employer_name="Target Corp",
+                target_organization_slug="target-corp",
+                target_role="Platform Engineer",
+                locations=[],
+                host_country=None,
+                work_mode="unspecified",
+                employment_contract="unspecified",
+                working_schedule=None,
+                stated_responsibilities=[],
+            ),
+            inferred=InferredJobContext(
+                persona="Platform Engineer",
+                career_stream="professional_ic",
+                career_level="senior",
+                leadership=LeadershipAssessment(
+                    has_direct_reports="not_stated",
+                    people_management_signals=[],
+                    technical_leadership_signals=[],
+                    assessment_summary="Individual contributor role.",
+                ),
+                job_family="Software Engineering",
+                industry_domain=None,
+                employer_archetype="unspecified",
+                keywords=["Python"],
+                expectations=None,
+                interpretation_notes=[],
+            ),
+        )
+
         class StructuredRunnable:
-            def invoke(self, messages: list[BaseMessage]) -> AnalyzerOutput:
+            def invoke(self, messages: list[BaseMessage]) -> JobAnalysis:
                 _ = messages
-                return AnalyzerOutput(target_role="Platform Engineer")
+                return sample
 
         class OpenAIModel:
             method: str | None = None
@@ -105,50 +165,72 @@ class TestZeroTokenPipelineContracts:
         monkeypatch.setattr(formatting, "ChatOpenAI", OpenAIModel)
         llm = OpenAIModel()
 
-        result = invoke_structured_llm(llm, AnalyzerOutput, [])
+        result = invoke_structured_llm(llm, JobAnalysis, [])
 
-        assert result.target_role == "Platform Engineer"
+        assert result.stated.target_role == "Platform Engineer"
         assert llm.method == "json_mode"
 
-    @patch("generation.nodes.extract_requirements_from_jd", return_value=[])
-    @patch("generation.nodes.get_wiki_dir")
-    @patch("generation.nodes.get_model_for_step")
+    @patch("generation.analysis_nodes.get_step_config_summary", return_value={"step": "ANALYSIS", "provider": "openai", "model_name": "test", "reasoning_effort": None})
+    @patch("generation.analysis_nodes.get_model_for_step")
     def test_node_analyzer_recruitment_agency_never_used_as_employer(
-        self, mock_get_model: Any, mock_get_wiki_dir: Any, _mock_reqs: Any
+        self, mock_get_model: Any, _mock_meta: Any
     ) -> None:
         """When JD is posted by a recruitment agency, target_organization_slug uses the client employer, never the agency."""
-        mock_get_wiki_dir.return_value = self.temp_dir
-        # Case 1: LLM mistakenly puts agency slug in target_organization_slug, but provides target_employer_name
-        llm_agency_with_client = DeterministicStructuredChatModel(
-            responses=[
-                '{"persona": "Cloud Director", "keywords": ["AWS"], "locations": ["Amsterdam"], '
-                '"posting_organization_type": "recruitment_agency", '
-                '"recruitment_agency_name": "Hays Recruitment", '
-                '"target_employer_name": "Adyen FinTech", '
-                '"target_organization_slug": "hays-recruitment", '
-                '"target_role": "VP Engineering"}'
-            ]
+        agency_payload = JobAnalysis(
+            stated=StatedJobFacts(
+                posting_organization_type="recruitment_agency",
+                recruitment_agency_name="Hays Recruitment",
+                target_employer_name="Adyen FinTech",
+                target_organization_slug="hays-recruitment",
+                target_role="VP Engineering",
+                locations=["Amsterdam"],
+                host_country="Netherlands",
+                work_mode="hybrid",
+                employment_contract="permanent",
+                working_schedule=None,
+                stated_responsibilities=[],
+            ),
+            inferred=InferredJobContext(
+                persona="Cloud Director",
+                career_stream="executive",
+                career_level="director_vp",
+                leadership=LeadershipAssessment(
+                    has_direct_reports="explicit_yes",
+                    people_management_signals=["VP Engineering"],
+                    technical_leadership_signals=[],
+                    assessment_summary="Executive leadership.",
+                ),
+                job_family="Software Engineering",
+                industry_domain="FinTech",
+                employer_archetype="scaleup_growth",
+                keywords=["AWS"],
+                expectations=None,
+                interpretation_notes=[],
+            ),
         )
-        mock_get_model.return_value = llm_agency_with_client
+        mock_get_model.return_value = DeterministicStructuredChatModel(responses=[agency_payload.model_dump_json()])
         state: CVPipelineState = {"job_description": "Hays is recruiting on behalf of Adyen FinTech..."}
-        out = node_analyzer(state)
+        out = node_job_analyzer(state)
         assert out["posting_organization_type"] == "recruitment_agency"
         assert out["recruitment_agency_name"] == "Hays Recruitment"
         assert out["target_organization_slug"] == "adyen-fintech"
 
-        # Case 2: Confidential client with no employer name -> confidential-employer
-        llm_confidential = DeterministicStructuredChatModel(
-            responses=[
-                '{"persona": "CTO", "keywords": ["Rust"], '
-                '"posting_organization_type": "recruitment_agency", '
-                '"recruitment_agency_name": "Michael Page", '
-                '"target_employer_name": "", '
-                '"target_organization_slug": "michael-page", '
-                '"target_role": "CTO"}'
-            ]
+        confidential_payload = agency_payload.model_copy(
+            update={
+                "stated": agency_payload.stated.model_copy(
+                    update={
+                        "recruitment_agency_name": "Michael Page",
+                        "target_employer_name": None,
+                        "target_organization_slug": "michael-page",
+                        "target_role": "CTO",
+                    }
+                )
+            }
         )
-        mock_get_model.return_value = llm_confidential
-        out_conf = node_analyzer(state)
+        mock_get_model.return_value = DeterministicStructuredChatModel(
+            responses=[confidential_payload.model_dump_json()]
+        )
+        out_conf = node_job_analyzer(state)
         assert out_conf["target_organization_slug"] == "confidential-employer"
 
     def test_is_old_role_checks_end_date_for_long_tenures(self) -> None:
@@ -182,14 +264,18 @@ class TestZeroTokenPipelineContracts:
         assert "[[" not in parsed["achievements"][0]
         assert "[[" not in parsed["achievements"][1]
 
-    @patch("generation.evidence_mapping.get_model_for_step")
+    @patch("generation.analysis_nodes.get_model_for_step")
     def test_requirement_mapper_and_evidence_selector_produce_long_draft(self, mock_get_model: Any) -> None:
         """node_requirement_mapper + node_evidence_selector extract atomic bullets and synthesize TailoredLongDraft."""
         mock_get_model.return_value = DeterministicStructuredChatModel(
             responses=[
                 '{"requirements": [{"id": "req-1", "text": "Kubernetes and AWS FinOps", '
-                '"category": "system_architecture", "priority": "essential", "weight": 1.5, '
-                '"keywords": ["Kubernetes", "AWS", "FinOps"]}]}'
+                '"category": "system_architecture", "stated_requirement_level": "stated_unlabeled", '
+                '"source_section": null, "employer_label_text": null, "priority": "essential", '
+                '"weight": 1.5, "required_ownership": "architectural ownership", '
+                '"importance_rationale": "Core cloud architecture expertise requested.", '
+                '"keywords": ["Kubernetes", "AWS", "FinOps"], '
+                '"source_text": "Kubernetes and AWS FinOps expertise."}]}'
             ]
         )
         wrapped_entry = (

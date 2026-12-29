@@ -4,13 +4,13 @@ import datetime
 import logging
 from typing import Any
 
+from generation.analysis_nodes import extract_requirements_from_jd
 from generation.cv_renderer import _extract_role_year_bounds
 from generation.evidence_mapping import (
     assign_redundancy_groups,
     build_role_catalog,
     compute_requirement_supports,
     extract_candidate_evidence_items,
-    extract_requirements_from_jd,
     map_roles_to_requirements,
     parse_asset_entry_to_dict,
     parse_experience_entry_to_dict,

@@ -1,5 +1,15 @@
 """Centralized Pydantic v2 schemas for CareerOS wiki documents, configuration, and pipeline states."""
 
+from schemas.analysis_models import (
+    InferredJobContext,
+    JobAnalysis,
+    LeadershipAssessment,
+    RequirementMapperOutput,
+    RequirementMapping,
+    SourceQuoteStatus,
+    StatedJobFacts,
+    StatedRequirementLevel,
+)
 from schemas.config_models import (
     AppConfig,
     ApplicationRecord,
@@ -29,7 +39,6 @@ from schemas.cv_models import (
     LanguageItem,
     PatentOrPublicationItem,
     ProjectItem,
-    RequirementMapperOutput,
     SkillBridgingOutput,
     SkillCategory,
     StructuredCVDocument,
@@ -37,7 +46,6 @@ from schemas.cv_models import (
 )
 from schemas.evidence_models import SynthesizedBullet, SynthesizedRole, TailoredLongDraft
 from schemas.wiki_models import (
-    AnalyzerOutput,
     ATSScorecard,
     AuditOutput,
     CaseStudyFrontmatter,
@@ -77,7 +85,14 @@ __all__ = [
     "ScoringTiersConfig",
     "StepModelConfig",
     "WikiCatalog",
-    "AnalyzerOutput",
+    "StatedJobFacts",
+    "LeadershipAssessment",
+    "InferredJobContext",
+    "JobAnalysis",
+    "RequirementMapping",
+    "RequirementMapperOutput",
+    "StatedRequirementLevel",
+    "SourceQuoteStatus",
     "ATSScorecard",
     "AuditOutput",
     "CaseStudyFrontmatter",

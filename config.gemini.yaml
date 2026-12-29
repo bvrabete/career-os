@@ -34,6 +34,10 @@ STEPS:
     TYPE: "gemini"
     MODEL_NAME: "gemini-2.5-flash" # Rapid region and intent analyzer
 
+  REQUIREMENT_EXTRACTION:
+    TYPE: "gemini"
+    MODEL_NAME: "gemini-2.5-flash" # Stage 1 Step 2: traceable JD requirement extraction
+
   REQUIREMENT_MAPPING:
     TYPE: "gemini"
     MODEL_NAME: "gemini-2.5-flash" # Structured JD requirement extraction for coverage-aware selection

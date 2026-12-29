@@ -11,8 +11,7 @@ from generation.asset_retrieval import _parse_yaml_frontmatter_from_text, extrac
 from generation.formatting import invoke_structured_llm, load_prompt, strip_wikilinks
 from generation.star_cleaning import coalesce_star_achievements
 from generation.state import EvidenceItem, JobRequirement, RequirementSupport
-from kb_config import get_model_for_step
-from schemas.cv_models import RequirementMapperOutput, RoleEvidenceMappingOutput
+from schemas.cv_models import RoleEvidenceMappingOutput
 from schemas.wiki_models import _normalize_employment_type
 
 
@@ -153,43 +152,6 @@ def parse_asset_entry_to_dict(entry: str, asset_type: str) -> dict[str, Any]:
         "source_ref": f"wiki/{folder}/{page_name}",
         "sources": sources,
     }
-
-
-def extract_requirements_from_jd(jd: str, target_persona: str = "") -> list[JobRequirement]:
-    """Extract explicit, typed, weighted requirement records from a target job description."""
-    if not jd or not jd.strip():
-        return []
-
-    try:
-        llm = get_model_for_step("REQUIREMENT_MAPPING", format="json")
-        prompt_tmpl = load_prompt("requirement_mapper.txt")
-        prompt = prompt_tmpl.replace("{JOB_DESCRIPTION}", jd).replace("{TARGET_PERSONA}", target_persona)
-        parsed_reqs: RequirementMapperOutput = invoke_structured_llm(
-            llm, RequirementMapperOutput, [HumanMessage(content=prompt)]
-        )
-        reqs_raw = parsed_reqs.requirements
-
-        requirements: list[JobRequirement] = []
-        for index, r in enumerate(reqs_raw, start=1):
-            text = r.text.strip()
-            if not text:
-                continue
-            requirements.append(
-                JobRequirement(
-                    id=r.id or f"req-{index}",
-                    text=text,
-                    category=r.category,
-                    priority=r.priority,
-                    weight=r.weight,
-                    keywords=r.keywords,
-                    source_text=r.source_text,
-                )
-            )
-        if requirements:
-            return requirements
-        raise ValueError("Requirement mapping returned no requirements for a nonempty job description")
-    except Exception as e:
-        raise RuntimeError("Requirement mapping failed") from e
 
 
 def _extract_experience_evidence_items(experiences_raw: list[dict[str, Any]] | None) -> list[EvidenceItem]:

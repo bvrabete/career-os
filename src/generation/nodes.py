@@ -2,11 +2,12 @@
 
 import json
 import logging
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
+from generation.analysis_nodes import node_job_analyzer, node_requirement_extractor
 from generation.asset_retrieval import retrieve_typed_assets, retrieve_typed_case_studies
 from generation.audit_checks import evaluate_audit_result
 from generation.claim_validation import (
@@ -25,11 +26,10 @@ from generation.node_helpers import (
     retrieve_typed_experiences,
     retrieve_typed_languages,
 )
-from generation.evidence_mapping import extract_requirements_from_jd, parse_experience_entry_to_dict
+from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.helpers import (
     _resolve_compressed_cv_doc,
     _resolve_compressor_input,
-    _resolve_target_employer_slug,
     assemble_role_evidence_bundles,
     discover_available_strategies,
     extract_linked_asset_slugs,
@@ -48,13 +48,12 @@ from generation.helpers import (
     retrieve_languages,
     retrieve_raw_experiences,
     retrieve_voice_guide,
-    robust_json_loads,
 )
 from generation.drafter import node_drafter, node_reviser
 from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
 from schemas.cv_models import StructuredCVDocument
 import generation.skills_helper as skills_helper
-from generation.state import AnalyzerOutput, CVPipelineState, RegionalStrategy, TrackStrategy
+from generation.state import CVPipelineState, JobAnalysis, RegionalStrategy, TrackStrategy
 from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
 
 logger = logging.getLogger(__name__)
@@ -71,112 +70,55 @@ __all__ = [
 
 
 def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
-    """Analyze the job description, extract keywords, expected format, location, employer vs. agency, and strategy."""
-    logger.info("--- NODE A: ANALYZER ---")
-    llm = get_model_for_step("ANALYSIS", format="json")
-    jd = str(state.get("job_description") or state.get("job_description_raw") or "")
+    """Transitional Milestone 1 delegator: runs job_analyzer, requirement_extractor, and legacy strategy reconciliation."""
+    logger.info("--- NODE A: ANALYZER (DELEGATING TO STAGE 1A + 1B) ---")
+    analysis_out = node_job_analyzer(state)
+    combined_state = cast(CVPipelineState, {**dict(state), **analysis_out})
+    req_out = node_requirement_extractor(combined_state)
 
+    jd = str(analysis_out.get("job_description") or "")
+    analysis = JobAnalysis.model_validate(analysis_out["job_analysis"])
     wiki_dir = get_wiki_dir()
     available_locations, available_tracks = discover_available_strategies(wiki_dir)
     default_strategy = get_strategy_default()
-    if not available_tracks:
-        available_tracks = [
-            "engineering-management",
-            "staff-principal",
-            "executive",
-            "startup-founding-engineer",
-            "general-engineering",
-        ]
 
-    analyzer_template = load_prompt("analyzer.txt")
-    prompt = (
-        analyzer_template.replace("{AVAILABLE_STRATEGIES}", ", ".join(available_locations))
-        .replace("{AVAILABLE_TRACKS}", ", ".join(available_tracks))
-        .replace("{DEFAULT_STRATEGY}", default_strategy)
-        .replace("{JOB_DESCRIPTION}", jd)
+    region = reconcile_location_strategy(
+        "",
+        analysis.stated.locations,
+        jd,
+        available_locations,
+        default_strategy=default_strategy,
+        host_country=analysis.stated.host_country,
+        work_mode=analysis.stated.work_mode,
+        wiki_dir=wiki_dir,
     )
-
-    response = llm.invoke([HumanMessage(content=prompt)])
-    content = llm_text(response.content)
-
-    try:
-        raw_data = robust_json_loads(content)
-        parsed = AnalyzerOutput.model_validate(raw_data)
-        persona = raw_data.get("persona", content)
-        keywords = parsed.keywords
-        locations = parsed.locations
-        expectations = parsed.expectations
-        career_stream = str(raw_data.get("career_stream", ""))
-        career_level = str(raw_data.get("career_level", ""))
-        work_mode = parsed.work_mode
-        employment_contract = parsed.employment_contract
-        host_country = parsed.host_country
-        job_family = parsed.job_family
-        industry_domain = parsed.industry_domain
-        employer_archetype = parsed.employer_archetype
-        parallel_venture_policy = parsed.parallel_venture_policy
-        region = reconcile_location_strategy(
-            str(raw_data.get("suggested_region", default_strategy)).lower(),
-            locations,
-            jd,
-            available_locations,
-            default_strategy=default_strategy,
-            host_country=host_country,
-            work_mode=work_mode,
-            wiki_dir=wiki_dir,
-        )
-        org_type, agency_name, employer_name, target_org = _resolve_target_employer_slug(raw_data)
-        target_role = parsed.target_role
-        raw_track = str(raw_data.get("suggested_track", "")).lower()
-        track = reconcile_track_strategy(
-            raw_track,
-            target_role,
-            available_tracks,
-            career_stream=career_stream,
-            career_level=career_level,
-            employer_archetype=employer_archetype,
-            wiki_dir=wiki_dir,
-        )
-        if track == "startup-founding-engineer" or employer_archetype == "early_stage_startup":
-            parallel_venture_policy = "highlight_entrepreneurial"
-    except Exception as e:
-        raise ValueError("Analyzer output or strategy reconciliation failed") from e
+    track = reconcile_track_strategy(
+        "",
+        analysis.stated.target_role,
+        available_tracks,
+        career_stream=analysis.inferred.career_stream,
+        career_level=analysis.inferred.career_level,
+        employer_archetype=analysis.inferred.employer_archetype,
+        wiki_dir=wiki_dir,
+    )
+    parallel_venture_policy = (
+        "highlight_entrepreneurial"
+        if track == "startup-founding-engineer" or analysis.inferred.employer_archetype == "early_stage_startup"
+        else "strict_single_timeline"
+    )
 
     strategy_override = state.get("strategy_override", "")
     if strategy_override:
-        logger.info("Bypassing analyzer strategy inference. Using override: %s", strategy_override)
         region = strategy_override.lower()
-
     track_override = state.get("track_override", "")
     if track_override:
-        logger.info("Bypassing analyzer track inference. Using override: %s", track_override)
         track = track_override.lower()
 
-    req_models = extract_requirements_from_jd(jd, persona) if jd.strip() else []
-    req_dicts = [req.model_dump() for req in req_models]
-
     return {
-        "job_description": jd,
-        "target_persona": persona,
-        "primary_keywords": keywords,
-        "requirements": req_dicts,
+        **analysis_out,
+        **req_out,
         "target_region": region,
         "target_track": track,
-        "target_locations": locations,
-        "cv_expectations": expectations,
-        "posting_organization_type": org_type,
-        "recruitment_agency_name": agency_name,
-        "target_employer_name": employer_name,
-        "target_organization_slug": target_org,
-        "target_role": target_role,
-        "career_stream": career_stream or "professional_ic",
-        "career_level": career_level or "senior",
-        "work_mode": work_mode,
-        "employment_contract": employment_contract,
-        "host_country": host_country,
-        "job_family": job_family,
-        "industry_domain": industry_domain,
-        "employer_archetype": employer_archetype,
         "parallel_venture_policy": parallel_venture_policy,
     }
 

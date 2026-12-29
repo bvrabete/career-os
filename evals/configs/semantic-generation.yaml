@@ -8,6 +8,10 @@ STEPS:
     TYPE: "openai"
     MODEL_NAME: "gpt-6-luna"
     REASONING_EFFORT: "low"
+  REQUIREMENT_EXTRACTION:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low"
   REQUIREMENT_MAPPING:
     TYPE: "openai"
     MODEL_NAME: "gpt-6-luna"

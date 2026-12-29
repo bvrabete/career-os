@@ -7,5 +7,5 @@ __pycache__
 
 # Allow AI agents and subagents full access to plans and intermediary discussion files in conductor/
 !conductor/
-!conductor/**
+!conductor/*.md
 

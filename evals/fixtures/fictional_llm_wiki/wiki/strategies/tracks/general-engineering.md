@@ -1,6 +1,8 @@
 ---
 type: strategy-track
 title: "Fictional general engineering track"
+career_stream: professional_ic
+career_levels: ["mid", "senior"]
 seniority_levels: ["Mid", "Senior"]
 archetype: "Individual contributor in platform engineering"
 focus: ["Reliability", "Operational impact", "Collaboration"]

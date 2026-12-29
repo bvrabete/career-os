@@ -44,6 +44,11 @@ STEPS:
     MODEL_NAME: "gpt-6-luna"
     REASONING_EFFORT: "low" # Sharp 4-axis HR job classification & requirement extraction
 
+  REQUIREMENT_EXTRACTION:
+    TYPE: "openai"
+    MODEL_NAME: "gpt-6-luna"
+    REASONING_EFFORT: "low" # Stage 1 Step 2: traceable JD requirement extraction
+
   REQUIREMENT_MAPPING:
     TYPE: "openai"
     MODEL_NAME: "gpt-6-luna"

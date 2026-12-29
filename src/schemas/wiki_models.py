@@ -3,7 +3,7 @@
 import re
 from typing import Annotated, Any, Literal
 from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
-from schemas.cv_models import AnalyzerOutput as AnalyzerOutput
+from schemas.analysis_models import JobAnalysis as JobAnalysis
 from utils import extract_wikilink_list, extract_wikilink_slug
 
 DATE_ISO_PATTERN = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$|^Present$", re.IGNORECASE)

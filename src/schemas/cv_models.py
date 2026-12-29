@@ -4,46 +4,16 @@ import re
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-
-class AnalyzerOutput(BaseModel):
-    """Industry-agnostic 4-Axis HR Job Architecture output from the Strategic Analyzer node."""
-
-    model_config = ConfigDict(populate_by_name=True, extra="allow")
-
-    persona: str = "Experienced Professional"
-    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client"] = (
-        "direct_employer"
-    )
-    recruitment_agency_name: str | None = None
-    target_employer_name: str = "unknown-company"
-    target_organization_slug: str = "unknown-company"
-    target_role: str = "unknown-role"
-    career_stream: Literal["professional_ic", "people_management", "executive", "operations_support"] = (
-        "professional_ic"
-    )
-    career_level: Literal["entry", "mid", "senior", "lead_principal", "manager", "director_vp", "c_level"] = "senior"
-    work_mode: Literal["onsite", "hybrid", "remote", "unspecified"] = "unspecified"
-    employment_contract: Literal[
-        "permanent", "fixed_term", "contract_freelance", "part_time", "internship", "unspecified"
-    ] = "unspecified"
-    host_country: str | None = None
-    locations: list[str] = Field(default_factory=list)
-    job_family: str = ""
-    industry_domain: str = ""
-    employer_archetype: Literal[
-        "enterprise_corporate",
-        "intrapreneurial_bu",
-        "scaleup_growth",
-        "early_stage_startup",
-        "public_sector_nonprofit",
-        "consulting_agency",
-        "smb",
-    ] = "enterprise_corporate"
-    parallel_venture_policy: Literal["strict_single_timeline", "highlight_entrepreneurial"] = "strict_single_timeline"
-    keywords: list[str] = Field(default_factory=list)
-    expectations: str = "Standard professional CV"
-    suggested_region: str = "emea"
-    suggested_track: str = ""
+from schemas.analysis_models import (
+    InferredJobContext as InferredJobContext,
+    JobAnalysis as JobAnalysis,
+    LeadershipAssessment as LeadershipAssessment,
+    RequirementMapperOutput as RequirementMapperOutput,
+    RequirementMapping as RequirementMapping,
+    SourceQuoteStatus as SourceQuoteStatus,
+    StatedJobFacts as StatedJobFacts,
+    StatedRequirementLevel as StatedRequirementLevel,
+)
 
 
 class ExperienceScoreOutput(BaseModel):
@@ -78,36 +48,6 @@ class SkillBridgingOutput(BaseModel):
                 return data
             return {"mappings": data}
         return data
-
-
-class RequirementMapping(BaseModel):
-    """One typed job requirement extracted from a job description."""
-
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
-
-    id: str = ""
-    text: str = ""
-    category: Literal[
-        "core_technical",
-        "system_architecture",
-        "leadership_management",
-        "domain_specialization",
-        "delivery_methodology",
-        "business_impact",
-        "cultural_soft_skill",
-    ] = "core_technical"
-    priority: Literal["essential", "important", "supporting"] = "important"
-    weight: float = Field(default=1.0, ge=0.1, le=2.0)
-    keywords: list[str] = Field(default_factory=list)
-    source_text: str = ""
-
-
-class RequirementMapperOutput(BaseModel):
-    """Structured LLM output for JD requirement extraction."""
-
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
-
-    requirements: list[RequirementMapping] = Field(default_factory=list)
 
 
 class BulletSupportLink(BaseModel):

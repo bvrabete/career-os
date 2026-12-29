@@ -33,6 +33,10 @@ STEPS:
     TYPE: "ollama"
     MODEL_NAME: "qwen2.5:7b"
 
+  REQUIREMENT_EXTRACTION:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:7b"
+
   REQUIREMENT_MAPPING:
     TYPE: "ollama"
     MODEL_NAME: "qwen2.5:7b"

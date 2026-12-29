@@ -229,6 +229,13 @@ All contributions in `src/`, `tests/`, and `evals/` must observe these engineeri
 - Do not replace an existing Pydantic contract with ad hoc dictionaries or permissive parsing. Add or update model validators when fields, enums, aliases, or constraints change.
 - Keep schema validation distinct from semantic factuality validation: a valid Pydantic response can still contain unsupported claims.
 
+### Separation of Duties & Pipeline Node Boundaries
+- **One Logical Stage per Graph Node**: Each LangGraph node owns one distinct logical responsibility with its own dedicated typed Pydantic output in pipeline state. Do not bundle distinct stages that have separate prompts, separate failure modes, or independently inspectable handoffs (e.g., JD interpretation, requirement extraction, and strategy selection) into a single node.
+- **Per-Item Fan-Out Within One Stage Is Allowed**: A single-purpose node may invoke its configured step model across multiple items for that same responsibility (e.g., mapping multiple roles against requirements inside `requirement_mapper`) when the node's external contract remains one coherent stage.
+- **Strict Stage Ownership (No Silent Upstream Re-Execution)**: Downstream nodes consume upstream typed state and fail fast (`ValueError`) if a required upstream artifact is missing; never silently re-run an upstream stage inside a downstream node as a fallback.
+- **No Plausible Defaults for Missing Information**: Missing required information must never silently become a plausible fact. Structured LLM output models must use `extra="forbid"` and require every non-optional field without plausible defaults; genuinely absent source context must be represented explicitly with `null` / `"unknown"` / `"unspecified"` rather than fabricated defaults.
+- **No Silent Strategy Fallbacks**: Never hardcode strategy or track slugs in `src/` or silently guess when multiple strategies fit or none match. Either resolve unambiguously from explicit wiki strategy rules or expose candidates/options for explicit user selection (and halt full export before downstream generation until resolved).
+
 ### Skills and Framework Guidance
 Read the relevant repository skill before changing code that depends on its subject. Skill files are under `.agents/skills/`.
 
@@ -264,7 +271,7 @@ There is no standalone Python-only skill in the current repository skill set; do
 - Long prompt templates, system instructions, and few-shot examples must be externalized into plain text (`.txt`), Markdown (`.md`), or YAML files inside `src/prompts/`. Never hardcode multi-paragraph prompts in Python source.
 - **No Concrete Example Values in Output Schemas**: Never place concrete numeric scores (`"score": 45`, `"total_score": 90`), concrete pass booleans (`"pass": true`), fake person/company names (`"Jane Doe"`, `"Acme Corp"`), or hardcoded countries (`"Netherlands"`) inside JSON/YAML output blocks in prompts — smaller LLMs echo them verbatim. Always use neutral typed descriptors (`<integer 0-50>`, `<string: ...>`, `<enum1 | enum2>`).
 - **Profession- & Geography-Agnostic by Default**: Generic prompts, schemas (`VALID_SKILL_CATEGORIES`), and `src/` modules must support any industry, profession, or country. Regional and career-track rules live exclusively in `<wiki_dir>/wiki/strategies/` YAML frontmatter and `config.yaml`.
-- **Canonical Enum & Template Parity**: Every prompt (`analyzer.txt`, `drafter_system.txt`, `auditor.txt`) and `llm-wiki.template/wiki/strategies/` file must stay 100% 7-bit ASCII and match canonical Pydantic enums (`AnalyzerOutput.career_stream`, `VALID_EMPLOYMENT_TYPES`) and frontmatter keys (`type: strategy-location`, `regions`, `aliases`, `is_fallback`; `type: strategy-track`, `career_stream`, `career_levels`).
+- **Canonical Enum & Template Parity**: Every prompt (`analyzer.txt`, `drafter_system.txt`, `auditor.txt`) and `llm-wiki.template/wiki/strategies/` file must stay 100% 7-bit ASCII and match canonical Pydantic enums (`JobAnalysis.inferred.career_stream`, `VALID_EMPLOYMENT_TYPES`) and frontmatter keys (`type: strategy-location`, `regions`, `aliases`, `is_fallback`; `type: strategy-track`, `career_stream`, `career_levels`).
 - **Mandatory CI Hygiene Gate**: Every prompt or strategy template change must pass `tests/test_prompt_and_template_hygiene.py`.
 
 ### Error Handling & LLM Interfacing

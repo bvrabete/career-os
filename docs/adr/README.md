@@ -15,3 +15,4 @@ This directory contains the numbered Architecture Decision Records (ADRs) docume
 | [0009](0009-evidence-referenced-cv-claims-and-advisory-hr-review.md) | Evidence-Referenced Role Claims, Auditable Compression & Advisory HR Review | Accepted | 2026-12-14 |
 | [0010](0010-canonical-role-identity-and-json-mode-validation.md) | Canonical Role Identity & JSON-Mode Structured Output Validation | Accepted | 2026-12-19 |
 | [0011](0011-end-to-end-typed-node-handoffs.md) | End-to-End Typed Node Handoffs & Untrimmed Linked Case-Study Retrieval | Proposed | 2026-12-28 |
+| [0012](0012-evidence-aware-matching.md) | Evidence-Aware Matching and Strategy-Controlled Presentation | Proposed | 2026-12-28 |

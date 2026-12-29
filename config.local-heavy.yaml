@@ -47,6 +47,10 @@ STEPS:
     # TYPE: "openai"
     # MODEL_NAME: "gpt-4o"
 
+  REQUIREMENT_EXTRACTION:
+    TYPE: "ollama"
+    MODEL_NAME: "qwen2.5:14b" # Stage 1 Step 2: traceable JD requirement extraction
+
   REQUIREMENT_MAPPING:
     TYPE: "ollama"
     MODEL_NAME: "qwen2.5:14b" # Structured JD requirement extraction for coverage-aware selection

@@ -12,15 +12,22 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 import pytest
 
+import generation.analysis_nodes as analysis_nodes_module
 import generation.drafter as drafter_module
-import generation.evidence_mapping as evidence_mapping_module
 import generation.evidence_nodes as evidence_nodes_module
 import generation.graph as graph_module
 import generation.nodes as nodes_module
 import generation.pruning as pruning_module
 import generation.selection_nodes as selection_nodes_module
+from schemas.analysis_models import (
+    InferredJobContext,
+    JobAnalysis,
+    LeadershipAssessment,
+    RequirementMapperOutput,
+    RequirementMapping,
+    StatedJobFacts,
+)
 from schemas.cv_models import (
-    AnalyzerOutput,
     BulletPhrasing,
     BulletRequirementMatch,
     BulletSupportLink,
@@ -30,8 +37,6 @@ from schemas.cv_models import (
     CVRoleEntry,
     DraftNarrativeOutput,
     ExperienceScoreOutput,
-    RequirementMapperOutput,
-    RequirementMapping,
     RoleEvidenceMappingOutput,
     SkillBridgingOutput,
     SkillCategory,
@@ -149,16 +154,61 @@ def _patch_graph_dependencies(
     monkeypatch.setattr(nodes_module, "get_wiki_dir", lambda: wiki_dir)
     monkeypatch.setattr(pruning_module, "_get_wiki_dir", lambda: wiki_dir)
     monkeypatch.setattr(nodes_module, "get_strategy_default", lambda: "emea")
-    for module in (nodes_module, drafter_module, evidence_mapping_module, selection_nodes_module):
+    for module in (
+        analysis_nodes_module,
+        nodes_module,
+        drafter_module,
+        selection_nodes_module,
+    ):
         monkeypatch.setattr(
             module,
             "get_model_for_step",
             lambda step, **kwargs: step_models[step],
         )
+    monkeypatch.setattr(
+        analysis_nodes_module,
+        "get_step_config_summary",
+        lambda step: {"step": step, "provider": "test", "model_name": "faithful-double", "reasoning_effort": None},
+    )
+
+
+def _sample_job_analysis(role: str = "Staff Engineer", employer: str = "TargetCo", slug: str = "targetco") -> str:
+    return JobAnalysis(
+        stated=StatedJobFacts(
+            posting_organization_type="direct_employer",
+            recruitment_agency_name=None,
+            target_employer_name=employer,
+            target_organization_slug=slug,
+            target_role=role,
+            locations=["Amsterdam"],
+            host_country="Netherlands",
+            work_mode="hybrid",
+            employment_contract="permanent",
+            working_schedule=None,
+            stated_responsibilities=["Optimize PostgreSQL queries"],
+        ),
+        inferred=InferredJobContext(
+            persona="Staff Software Engineer specializing in PostgreSQL.",
+            career_stream="professional_ic",
+            career_level="lead_principal",
+            leadership=LeadershipAssessment(
+                has_direct_reports="explicit_no",
+                people_management_signals=[],
+                technical_leadership_signals=["Optimize PostgreSQL queries"],
+                assessment_summary="Senior technical leadership without direct reports.",
+            ),
+            job_family="Software Engineering",
+            industry_domain="Enterprise Software",
+            employer_archetype="enterprise_corporate",
+            keywords=["PostgreSQL", "Python"],
+            expectations="Concise technical CV",
+            interpretation_notes=[],
+        ),
+    ).model_dump_json()
 
 
 def _mapper(messages: list[BaseMessage], schema: Any | None) -> str:
-    """Deterministic REQUIREMENT_MAPPING responder for both JD extraction and per-role mapping."""
+    """Deterministic REQUIREMENT_EXTRACTION / REQUIREMENT_MAPPING responder."""
     if schema is RoleEvidenceMappingOutput:
         ev_ids = sorted(set(re.findall(r"ev_[0-9a-f]+", str(messages[-1].content))))
         return RoleEvidenceMappingOutput(
@@ -183,9 +233,16 @@ def _mapper(messages: list[BaseMessage], schema: Any | None) -> str:
             RequirementMapping(
                 id="req_pg",
                 text="PostgreSQL query optimization",
+                category="core_technical",
+                stated_requirement_level="explicit_required",
+                source_section=None,
+                employer_label_text=None,
                 priority="essential",
                 weight=1.5,
+                required_ownership="hands-on engineering",
+                importance_rationale="Core database skill requested in JD.",
                 keywords=["PostgreSQL"],
+                source_text="PostgreSQL",
             )
         ]
     ).model_dump_json()
@@ -198,16 +255,7 @@ def test_compiled_graph_happy_path_handoffs(monkeypatch: pytest.MonkeyPatch, tmp
 
     def _analyzer(messages: list[BaseMessage], schema: Any | None) -> str:
         _ = messages, schema
-        return AnalyzerOutput(
-            persona="Staff Software Engineer specializing in PostgreSQL.",
-            target_employer_name="TargetCo",
-            target_organization_slug="targetco",
-            target_role="Staff Engineer",
-            keywords=["PostgreSQL", "Python"],
-            locations=["Amsterdam"],
-            suggested_region="emea",
-            suggested_track="staff-principal",
-        ).model_dump_json()
+        return _sample_job_analysis()
 
     def _retrieval(messages: list[BaseMessage], schema: Any | None) -> str:
         _ = messages
@@ -266,6 +314,7 @@ def test_compiled_graph_happy_path_handoffs(monkeypatch: pytest.MonkeyPatch, tmp
 
     step_models = {
         "ANALYSIS": FaithfulStructuredModel(responder=_analyzer),
+        "REQUIREMENT_EXTRACTION": FaithfulStructuredModel(responder=_mapper),
         "RETRIEVAL": FaithfulStructuredModel(responder=_retrieval),
         "REQUIREMENT_MAPPING": FaithfulStructuredModel(responder=_mapper),
         "DRAFTING": FaithfulStructuredModel(responder=_drafter),
@@ -351,14 +400,8 @@ def test_compiled_graph_overflow_routes_through_compressor(
         ).model_dump_json()
 
     step_models = {
-        "ANALYSIS": FaithfulStructuredModel(
-            responder=lambda *_: AnalyzerOutput(
-                persona="Staff Engineer",
-                keywords=["PostgreSQL"],
-                suggested_region="emea",
-                suggested_track="staff-principal",
-            ).model_dump_json()
-        ),
+        "ANALYSIS": FaithfulStructuredModel(responder=lambda *_: _sample_job_analysis()),
+        "REQUIREMENT_EXTRACTION": FaithfulStructuredModel(responder=_mapper),
         "RETRIEVAL": FaithfulStructuredModel(
             responder=lambda _, schema: (
                 ExperienceScoreOutput(score=90, justification="Match").model_dump_json()
@@ -411,14 +454,8 @@ def test_compiled_graph_stops_on_drafter_failure_with_no_downstream_calls(
         raise RuntimeError("drafter provider timeout")
 
     step_models = {
-        "ANALYSIS": FaithfulStructuredModel(
-            responder=lambda *_: AnalyzerOutput(
-                persona="Staff Engineer",
-                keywords=["PostgreSQL"],
-                suggested_region="emea",
-                suggested_track="staff-principal",
-            ).model_dump_json()
-        ),
+        "ANALYSIS": FaithfulStructuredModel(responder=lambda *_: _sample_job_analysis()),
+        "REQUIREMENT_EXTRACTION": FaithfulStructuredModel(responder=_mapper),
         "RETRIEVAL": FaithfulStructuredModel(
             responder=lambda _, schema: (
                 ExperienceScoreOutput(score=90, justification="Match").model_dump_json()

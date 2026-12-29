@@ -85,26 +85,51 @@ class TestCVGeneratorPipeline:
         with pytest.raises(RuntimeError, match="Structured LLM invocation failed"):
             _generate_skill_bridging_map(mock_llm, [], ["AWS"])
 
-    @patch("generation.nodes.get_model_for_step")
+    @patch("generation.nodes.node_requirement_extractor", return_value={"requirements": []})
+    @patch("generation.analysis_nodes.get_step_config_summary", return_value={"step": "ANALYSIS", "provider": "openai", "model_name": "test", "reasoning_effort": None})
+    @patch("generation.analysis_nodes.get_model_for_step")
     @patch("generation.nodes.get_wiki_dir")
-    def test_node_analyzer_with_strategy_override(self, mock_get_wiki_dir, mock_get_model):
-        """Test node_analyzer respects strategy_override and bypasses suggested_region."""
-        # Mock strategy directory
+    def test_node_analyzer_with_strategy_override(
+        self, mock_get_wiki_dir, mock_get_model, _mock_meta, _mock_reqs
+    ):
+        """Test node_analyzer respects strategy_override."""
         mock_wiki_path = Path("/mock/wiki")
         mock_get_wiki_dir.return_value = mock_wiki_path
 
         mock_llm = MagicMock()
         mock_response = MagicMock()
-        # Analyzer LLM suggestions
         mock_response.content = json.dumps(
             {
-                "persona": "Staff Engineer",
-                "keywords": ["Python", "K8s"],
-                "locations": ["Remote"],
-                "expectations": "Standard CV",
-                "suggested_region": "emea",
-                "target_organization_slug": "mock-org",
-                "target_role": "Mock Role",
+                "stated": {
+                    "posting_organization_type": "direct_employer",
+                    "recruitment_agency_name": None,
+                    "target_employer_name": "Mock Org",
+                    "target_organization_slug": "mock-org",
+                    "target_role": "Mock Role",
+                    "locations": ["Remote"],
+                    "host_country": None,
+                    "work_mode": "remote",
+                    "employment_contract": "permanent",
+                    "working_schedule": None,
+                    "stated_responsibilities": [],
+                },
+                "inferred": {
+                    "persona": "Staff Engineer",
+                    "career_stream": "professional_ic",
+                    "career_level": "lead_principal",
+                    "leadership": {
+                        "has_direct_reports": "not_stated",
+                        "people_management_signals": [],
+                        "technical_leadership_signals": [],
+                        "assessment_summary": "IC.",
+                    },
+                    "job_family": "Software Engineering",
+                    "industry_domain": None,
+                    "employer_archetype": "unspecified",
+                    "keywords": ["Python", "K8s"],
+                    "expectations": "Standard CV",
+                    "interpretation_notes": [],
+                },
             }
         )
         mock_llm.invoke.return_value = mock_response

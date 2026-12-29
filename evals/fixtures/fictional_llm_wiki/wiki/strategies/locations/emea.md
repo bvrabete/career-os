@@ -1,7 +1,9 @@
 ---
-type: strategy
+type: strategy-location
 title: "Fictional EMEA strategy"
-region: ["Example Region"]
+regions: ["Example Region", "EMEA"]
+aliases: ["emea", "example-region"]
+is_fallback: true
 focus: ["Clear dates", "Evidence-backed outcomes"]
 pdf_template: "templates/base.css"
 max_pages: 2

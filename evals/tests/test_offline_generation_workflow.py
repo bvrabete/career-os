@@ -9,8 +9,8 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 import pytest
 
+import generation.analysis_nodes as analysis_nodes
 import generation.drafter as drafter
-import generation.evidence_mapping as evidence_mapping
 import generation.nodes as nodes
 import generation.selection_nodes as selection_nodes
 import kb_config
@@ -69,8 +69,18 @@ class FakeModel:
                 "ExperienceScoreOutput": {"score": 90, "justification": "Relevant experience"},
                 "SkillBridgingOutput": {"mappings": {}},
                 "RequirementMapperOutput": {"requirements": [{
-                    "id": "recovery", "text": "Service recovery and incident response",
+                    "id": "recovery",
+                    "text": "Service recovery and incident response",
+                    "category": "core_technical",
+                    "stated_requirement_level": "stated_unlabeled",
+                    "source_section": None,
+                    "employer_label_text": None,
+                    "priority": "essential",
+                    "weight": 1.8,
+                    "required_ownership": "hands-on reliability engineering",
+                    "importance_rationale": "Primary responsibility stated in JD.",
                     "keywords": ["incident", "recovery"],
+                    "source_text": "incident response and service recovery.",
                 }]},
             }
             return schema.model_validate(outputs[schema.__name__])
@@ -81,8 +91,36 @@ class FakeModel:
         self.seen.setdefault(self.step, []).append(prompt)
         if self.step == "ANALYSIS":
             return AIMessage(content=json.dumps({
-                "persona": "Reliability Engineer", "keywords": ["recovery", "incident"],
-                "target_role": "Reliability Engineer", "suggested_region": "emea",
+                "stated": {
+                    "posting_organization_type": "direct_employer",
+                    "recruitment_agency_name": None,
+                    "target_employer_name": "Example Corp",
+                    "target_organization_slug": "example-corp",
+                    "target_role": "Reliability Engineer",
+                    "locations": ["EMEA"],
+                    "host_country": None,
+                    "work_mode": "remote",
+                    "employment_contract": "permanent",
+                    "working_schedule": None,
+                    "stated_responsibilities": ["incident response and service recovery"],
+                },
+                "inferred": {
+                    "persona": "Reliability Engineer",
+                    "career_stream": "professional_ic",
+                    "career_level": "senior",
+                    "leadership": {
+                        "has_direct_reports": "not_stated",
+                        "people_management_signals": [],
+                        "technical_leadership_signals": ["incident response and service recovery"],
+                        "assessment_summary": "Individual contributor reliability role.",
+                    },
+                    "job_family": "Software Engineering",
+                    "industry_domain": "Enterprise Software",
+                    "employer_archetype": "enterprise_corporate",
+                    "keywords": ["recovery", "incident"],
+                    "expectations": "Concise evidence-backed CV",
+                    "interpretation_notes": [],
+                },
             }))
         if self.step == "DRAFTING":
             match = re.search(
@@ -112,9 +150,9 @@ def test_compiled_graph_preserves_selected_evidence_at_handoffs(monkeypatch: pyt
 
     monkeypatch.setenv("CONFIG_FILE", str(ROOT / "evals/configs/semantic-generation.yaml"))
     monkeypatch.setattr(kb_config, "_wiki_dir_override", ROOT / "evals/fixtures/fictional_llm_wiki")
+    monkeypatch.setattr(analysis_nodes, "get_model_for_step", factory)
     monkeypatch.setattr(nodes, "get_model_for_step", factory)
     monkeypatch.setattr(drafter, "get_model_for_step", factory)
-    monkeypatch.setattr(evidence_mapping, "get_model_for_step", factory)
     monkeypatch.setattr(selection_nodes, "get_model_for_step", factory)
 
     state = build_graph().invoke({
@@ -144,9 +182,9 @@ def test_compiled_graph_stops_after_model_failure(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setenv("CONFIG_FILE", str(ROOT / "evals/configs/semantic-generation.yaml"))
     monkeypatch.setattr(kb_config, "_wiki_dir_override", ROOT / "evals/fixtures/fictional_llm_wiki")
+    monkeypatch.setattr(analysis_nodes, "get_model_for_step", factory)
     monkeypatch.setattr(nodes, "get_model_for_step", factory)
     monkeypatch.setattr(drafter, "get_model_for_step", factory)
-    monkeypatch.setattr(evidence_mapping, "get_model_for_step", factory)
     monkeypatch.setattr(selection_nodes, "get_model_for_step", factory)
 
     with pytest.raises(RuntimeError, match="Structured LLM invocation failed") as exc:
