@@ -16,23 +16,32 @@ def _slugify_org_name(name: str) -> str:
     return re.sub(r"[\s_]+", "-", cleaned).strip("-")
 
 
-def resolve_target_employer_slug(data: dict[str, Any]) -> tuple[str, str, str, str]:
-    """Extract posting_organization_type, agency name, employer name, and safe employer slug."""
-    org_type = str(data.get("posting_organization_type") or "direct_employer").strip().lower()
-    if org_type not in {"direct_employer", "recruitment_agency", "confidential_client"}:
-        org_type = "direct_employer"
+_VALID_POSTING_TYPES = {
+    "direct_employer", "recruitment_agency", "confidential_employer",
+    "confidential_client", "generic_profile", "unknown",
+}
 
+
+def resolve_target_employer_slug(data: dict[str, Any]) -> tuple[str, str, str, str]:
+    """Return (org_type, agency, employer, archive_slug): employer -> agency -> generic -> confidential."""
+    org_type = str(data.get("posting_organization_type") or "direct_employer").strip().lower()
+    if org_type not in _VALID_POSTING_TYPES:
+        org_type = "direct_employer"
     agency_name = str(data.get("recruitment_agency_name") or "").strip()
     employer_name = str(data.get("target_employer_name") or "").strip()
-    raw_slug = str(data.get("target_organization_slug") or "unknown-company").strip().lower()
-
+    raw_slug = str(data.get("target_organization_slug") or "").strip().lower()
     agency_slug = _slugify_org_name(agency_name) if agency_name else ""
-    if org_type in {"recruitment_agency", "confidential_client"}:
-        if agency_slug and raw_slug == agency_slug:
-            raw_slug = _slugify_org_name(employer_name) if employer_name else "confidential-employer"
-        elif not raw_slug or raw_slug == "unknown-company":
-            raw_slug = _slugify_org_name(employer_name) if employer_name else "confidential-employer"
+    employer_slug = _slugify_org_name(employer_name) if employer_name else ""
 
+    if org_type == "generic_profile":
+        return org_type, "", "", "generic"
+    if employer_slug:
+        bad = {"", "unknown-company", "confidential-employer", agency_slug}
+        return org_type, agency_name, employer_name, (employer_slug if raw_slug in bad else raw_slug)
+    if org_type == "recruitment_agency" and agency_slug:
+        return org_type, agency_name, "", agency_slug
+    if org_type in {"recruitment_agency", "confidential_employer", "confidential_client"}:
+        return org_type, agency_name, "", "confidential-employer"
     return org_type, agency_name, employer_name, raw_slug or "unknown-company"
 
 

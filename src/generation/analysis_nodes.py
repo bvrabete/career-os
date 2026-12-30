@@ -10,11 +10,12 @@ from langchain_core.messages import HumanMessage
 from generation.formatting import invoke_structured_llm
 from generation.helpers import (
     _resolve_target_employer_slug,
+    _slugify_org_name,
     llm_text,
     load_prompt,
     robust_json_loads,
 )
-from generation.state import CVPipelineState, JobRequirement
+from generation.state import CVPipelineState, EligibilityConstraint, JobRequirement
 from kb_config import get_model_for_step, get_step_config_summary
 from schemas.analysis_models import JobAnalysis, RequirementMapperOutput, StatedJobFacts
 
@@ -55,17 +56,34 @@ def _build_step_metadata(step_name: str, prompt_file: str, prompt_text: str) -> 
 
 
 def _sanitize_stated_employer_slug(stated: StatedJobFacts) -> StatedJobFacts:
-    """Ensure agency/confidential postings never use the agency as target_organization_slug without inventing names."""
-    if stated.posting_organization_type not in {"recruitment_agency", "confidential_client"}:
+    """Keep stated.target_organization_slug strictly truthful to stated.target_employer_name (never agency/placeholder)."""
+    if stated.posting_organization_type == "generic_profile" or not stated.target_employer_name:
+        if stated.target_organization_slug is not None:
+            return stated.model_copy(update={"target_organization_slug": None})
         return stated
-    _org_type, _agency, _employer, safe_slug = _resolve_target_employer_slug(stated.model_dump())
-    return stated.model_copy(update={"target_organization_slug": safe_slug})
+
+    agency_slug = _slugify_org_name(stated.recruitment_agency_name) if stated.recruitment_agency_name else ""
+    employer_slug = _slugify_org_name(stated.target_employer_name)
+    if (
+        stated.posting_organization_type == "recruitment_agency"
+        and agency_slug
+        and stated.target_organization_slug == agency_slug
+    ):
+        return stated.model_copy(update={"target_organization_slug": employer_slug or None})
+    return stated
+
+
+def _compute_archive_organization_slug(stated: StatedJobFacts) -> str:
+    """Deterministically compute archive/dossier slug: employer -> agency -> 'generic' -> 'confidential-employer'."""
+    _org_type, _agency, _employer, archive_slug = _resolve_target_employer_slug(stated.model_dump())
+    return archive_slug
 
 
 def _project_flat_analysis_fields(jd: str, analysis: JobAnalysis) -> dict[str, Any]:
     """Project read-only flat state keys from authoritative JobAnalysis for downstream Stage 2-5 compatibility."""
     stated = analysis.stated
     inferred = analysis.inferred
+    archive_slug = _compute_archive_organization_slug(stated)
     return {
         "job_description": jd,
         "target_persona": inferred.persona,
@@ -75,7 +93,9 @@ def _project_flat_analysis_fields(jd: str, analysis: JobAnalysis) -> dict[str, A
         "posting_organization_type": stated.posting_organization_type,
         "recruitment_agency_name": stated.recruitment_agency_name or "",
         "target_employer_name": stated.target_employer_name or "",
-        "target_organization_slug": stated.target_organization_slug or "unknown-company",
+        "unnamed_employer_descriptor": stated.unnamed_employer_descriptor,
+        "archive_organization_slug": archive_slug,
+        "target_organization_slug": archive_slug,
         "target_role": stated.target_role,
         "career_stream": inferred.career_stream,
         "career_level": inferred.career_level,
@@ -120,10 +140,12 @@ def node_job_analyzer(state: CVPipelineState) -> dict[str, Any]:
     }
 
 
-def extract_requirements_from_jd(jd: str, job_analysis_context: str = "") -> list[JobRequirement]:
-    """Extract strict, typed, traceable requirement records from a target job description."""
+def extract_requirements_and_eligibility_from_jd(
+    jd: str, job_analysis_context: str = ""
+) -> tuple[list[JobRequirement], list[EligibilityConstraint]]:
+    """Extract strict, typed, traceable career requirements and separate eligibility/logistics constraints."""
     if not jd or not jd.strip():
-        return []
+        return [], []
 
     try:
         llm = get_model_for_step(STEP_REQUIREMENT_EXTRACTION, format="json")
@@ -133,11 +155,11 @@ def extract_requirements_from_jd(jd: str, job_analysis_context: str = "") -> lis
             .replace("{JOB_ANALYSIS_CONTEXT}", job_analysis_context)
             .replace("{TARGET_PERSONA}", job_analysis_context)
         )
-        parsed_reqs: RequirementMapperOutput = invoke_structured_llm(
+        parsed: RequirementMapperOutput = invoke_structured_llm(
             llm, RequirementMapperOutput, [HumanMessage(content=prompt)]
         )
         requirements: list[JobRequirement] = []
-        for index, r in enumerate(parsed_reqs.requirements, start=1):
+        for index, r in enumerate(parsed.requirements, start=1):
             text = r.text.strip()
             if not text:
                 continue
@@ -151,17 +173,38 @@ def extract_requirements_from_jd(jd: str, job_analysis_context: str = "") -> lis
                     employer_label_text=r.employer_label_text,
                     priority=r.priority,
                     weight=r.weight,
+                    match_logic=r.match_logic,
+                    alternatives=list(r.alternatives),
                     required_ownership=r.required_ownership,
                     importance_rationale=r.importance_rationale,
                     keywords=r.keywords,
                     source_text=r.source_text,
                 )
             )
+        constraints: list[EligibilityConstraint] = [
+            EligibilityConstraint(
+                id=c.id or f"elig-{idx}",
+                constraint_type=c.constraint_type,
+                text=c.text.strip(),
+                stated_requirement_level=c.stated_requirement_level,
+                source_section=c.source_section,
+                employer_label_text=c.employer_label_text,
+                source_text=c.source_text,
+            )
+            for idx, c in enumerate(parsed.eligibility_constraints, start=1)
+            if c.text.strip()
+        ]
         if requirements:
-            return requirements
+            return requirements, constraints
         raise ValueError("Requirement extraction returned no requirements for a nonempty job description")
     except Exception as exc:
         raise RuntimeError("Requirement extraction failed") from exc
+
+
+def extract_requirements_from_jd(jd: str, job_analysis_context: str = "") -> list[JobRequirement]:
+    """Extract strict, typed, traceable requirement records from a target job description."""
+    requirements, _constraints = extract_requirements_and_eligibility_from_jd(jd, job_analysis_context)
+    return requirements
 
 
 def _normalize_trace_text(text: str) -> str:
@@ -170,38 +213,46 @@ def _normalize_trace_text(text: str) -> str:
     return " ".join(ascii_punct.split()).casefold()
 
 
-def _verify_single_requirement(jd_text: str, jd_norm: str, req: JobRequirement) -> list[str]:
+def _verify_traceable_item(
+    jd_text: str,
+    jd_norm: str,
+    item: JobRequirement | EligibilityConstraint,
+    label_prefix: str,
+) -> list[str]:
     """Check presence of source_text, source_section, and employer_label_text in the input JD."""
     warnings: list[str] = []
-    quote = req.source_text.strip()
+    quote = item.source_text.strip()
     if quote and quote in jd_text:
-        req.source_quote_verified = True
-        req.source_quote_status = "exact_match"
+        item.source_quote_verified = True
+        item.source_quote_status = "exact_match"
     elif quote and _normalize_trace_text(quote) in jd_norm:
-        req.source_quote_verified = True
-        req.source_quote_status = "normalized_match"
+        item.source_quote_verified = True
+        item.source_quote_status = "normalized_match"
     else:
-        req.source_quote_verified = False
-        req.source_quote_status = "unmatched_quote"
-        warnings.append(f"Requirement '{req.id}' source_text was not found in the input JD.")
+        item.source_quote_verified = False
+        item.source_quote_status = "unmatched_quote"
+        warnings.append(f"{label_prefix} '{item.id}' source_text was not found in the input JD.")
 
-    if req.source_section is not None:
-        req.source_section_verified = _normalize_trace_text(req.source_section) in jd_norm
-        if not req.source_section_verified:
-            warnings.append(f"Requirement '{req.id}' source_section '{req.source_section}' was not found in JD.")
-    else:
-        req.source_section_verified = None
-
-    if req.employer_label_text is not None:
-        req.employer_label_verified = _normalize_trace_text(req.employer_label_text) in jd_norm
-        if not req.employer_label_verified:
+    if item.source_section is not None:
+        item.source_section_verified = _normalize_trace_text(item.source_section) in jd_norm
+        if not item.source_section_verified:
             warnings.append(
-                f"Requirement '{req.id}' employer_label_text '{req.employer_label_text}' was not found in JD."
+                f"{label_prefix} '{item.id}' source_section '{item.source_section}' was not found in JD."
             )
     else:
-        req.employer_label_verified = None
+        item.source_section_verified = None
 
-    req.eligible_for_selection = req.source_quote_verified
+    if item.employer_label_text is not None:
+        item.employer_label_verified = _normalize_trace_text(item.employer_label_text) in jd_norm
+        if not item.employer_label_verified:
+            warnings.append(
+                f"{label_prefix} '{item.id}' employer_label_text '{item.employer_label_text}' was not found in JD."
+            )
+    else:
+        item.employer_label_verified = None
+
+    if isinstance(item, JobRequirement):
+        item.eligible_for_selection = item.source_quote_verified
     return warnings
 
 
@@ -210,7 +261,16 @@ def verify_requirement_traceability(jd_text: str, requirements: list[JobRequirem
     jd_norm = _normalize_trace_text(jd_text)
     warnings: list[str] = []
     for req in requirements:
-        warnings.extend(_verify_single_requirement(jd_text, jd_norm, req))
+        warnings.extend(_verify_traceable_item(jd_text, jd_norm, req, "Requirement"))
+    return warnings
+
+
+def verify_eligibility_traceability(jd_text: str, constraints: list[EligibilityConstraint]) -> list[str]:
+    """Verify verbatim quote, heading, and label presence for extracted eligibility/logistics constraints."""
+    jd_norm = _normalize_trace_text(jd_text)
+    warnings: list[str] = []
+    for constraint in constraints:
+        warnings.extend(_verify_traceable_item(jd_text, jd_norm, constraint, "Eligibility constraint"))
     return warnings
 
 
@@ -221,18 +281,24 @@ def _format_job_analysis_context(analysis: JobAnalysis) -> str:
     leadership = inferred.leadership
     lines = [
         f"Target Role: {stated.target_role}",
+        f"Posting Type: {stated.posting_organization_type}",
         f"Career Stream / Level: {inferred.career_stream} / {inferred.career_level}",
-        f"Leadership Assessment: has_direct_reports={leadership.has_direct_reports}; {leadership.assessment_summary}",
+        (
+            f"Leadership Assessment: has_direct_reports={leadership.has_direct_reports}; "
+            f"role_balance={leadership.role_balance}; {leadership.assessment_summary}"
+        ),
         f"Job Family / Industry: {inferred.job_family or 'unspecified'} / {inferred.industry_domain or 'unspecified'}",
         f"Persona: {inferred.persona}",
     ]
+    if stated.unnamed_employer_descriptor:
+        lines.append(f"Unnamed Employer Context: {stated.unnamed_employer_descriptor}")
     if stated.stated_responsibilities:
         lines.append("Stated Responsibilities: " + "; ".join(stated.stated_responsibilities))
     return "\n".join(lines)
 
 
 def node_requirement_extractor(state: CVPipelineState) -> dict[str, Any]:
-    """Stage 1 Step 2: Extract traceable JD requirements and verify quote/section/label presence."""
+    """Stage 1 Step 2: Extract traceable JD requirements and eligibility constraints with quote checks."""
     logger.info("--- STAGE 1B: REQUIREMENT EXTRACTOR ---")
     jd = str(state.get("job_description") or state.get("job_description_raw") or "")
     if not jd.strip():
@@ -245,10 +311,12 @@ def node_requirement_extractor(state: CVPipelineState) -> dict[str, Any]:
 
     prompt_template = load_prompt(REQUIREMENT_PROMPT_FILE)
     analysis_context = _format_job_analysis_context(analysis)
-    req_models = extract_requirements_from_jd(jd, analysis_context)
+    req_models, elig_models = extract_requirements_and_eligibility_from_jd(jd, analysis_context)
     warnings = verify_requirement_traceability(jd, req_models)
+    warnings.extend(verify_eligibility_traceability(jd, elig_models))
 
     req_dicts = [req.model_dump() for req in req_models]
+    elig_dicts = [c.model_dump() for c in elig_models]
     excluded_dicts = [req.model_dump() for req in req_models if not req.eligible_for_selection]
 
     run_meta = dict(state.get("stage1_run_metadata") or {})
@@ -258,6 +326,7 @@ def node_requirement_extractor(state: CVPipelineState) -> dict[str, Any]:
 
     return {
         "requirements": req_dicts,
+        "eligibility_constraints": elig_dicts,
         "excluded_unverified_requirements": excluded_dicts,
         "traceability_warnings": warnings,
         "stage1_run_metadata": run_meta,

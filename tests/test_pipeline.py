@@ -105,6 +105,7 @@ class TestCVGeneratorPipeline:
                     "recruitment_agency_name": None,
                     "target_employer_name": "Mock Org",
                     "target_organization_slug": "mock-org",
+                    "unnamed_employer_descriptor": None,
                     "target_role": "Mock Role",
                     "locations": ["Remote"],
                     "host_country": None,
@@ -119,6 +120,7 @@ class TestCVGeneratorPipeline:
                     "career_level": "lead_principal",
                     "leadership": {
                         "has_direct_reports": "not_stated",
+                        "role_balance": "hands_on_tech_lead",
                         "people_management_signals": [],
                         "technical_leadership_signals": [],
                         "assessment_summary": "IC.",

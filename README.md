@@ -311,6 +311,12 @@ uv run kb-cleanup --wiki-dir /path/to/my-external-wiki --consolidate-experiences
 # Audit and migrate wiki strategy frontmatter (prints exact diffs in --dry-run; never infers missing policy keys)
 uv run kb-fix --wiki-dir /path/to/my-external-wiki --dry-run --non-interactive
 uv run kb-fix --wiki-dir /path/to/my-external-wiki
+
+# Run Stage 1A / 1B review steps into immutable run folders with verbatim prompt snapshots (zero changes to cv-gen)
+uv run stage1-review --jd jd/target-role.md --step 1a --tag v1-base
+uv run stage1-review --jd jd/target-role.md --step 1b --tag v2-prompt-edit
+uv run stage1-review --from-step1a conductor/stage1-runs/target-role/runs/<run-id>/1a_job_analysis.json
+uv run stage1-review --diff conductor/stage1-runs/target-role/runs/<run-a> conductor/stage1-runs/target-role/runs/<run-b>
 ```
 
 ### 10. HR / ATS Review Triage CLI (`hr-review-triage`)

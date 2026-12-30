@@ -7,9 +7,11 @@ from pydantic import BaseModel, Field
 import yaml
 
 from schemas.analysis_models import (
+    EligibilityConstraint,
     InferredJobContext,
     JobAnalysis,
     LeadershipAssessment,
+    MatchLogic,
     SourceQuoteStatus,
     StatedJobFacts,
     StatedRequirementLevel,
@@ -285,6 +287,8 @@ class JobRequirement(BaseModel):
     employer_label_text: str | None = None
     priority: Literal["essential", "important", "supporting"] = "important"
     weight: float = Field(default=1.0, ge=0.1, le=2.0)
+    match_logic: MatchLogic = "all"
+    alternatives: list[str] = Field(default_factory=list)
     required_ownership: str | None = None
     importance_rationale: str = ""
     keywords: list[str] = Field(default_factory=list)
@@ -362,6 +366,9 @@ class CVPipelineState(TypedDict, total=False):
     stage1_run_metadata: dict[str, dict[str, Any]]
     traceability_warnings: list[str]
     excluded_unverified_requirements: list[dict[str, Any]]
+    eligibility_constraints: list[dict[str, Any]]
+    archive_organization_slug: str
+    unnamed_employer_descriptor: str | None
     target_persona: str
     posting_organization_type: str
     recruitment_agency_name: str | None
@@ -437,6 +444,8 @@ __all__ = [
     "TrackStrategy",
     "RequirementSupport",
     "JobRequirement",
+    "EligibilityConstraint",
+    "MatchLogic",
     "EvidenceItem",
     "SelectionConfig",
     "SelectionManifest",

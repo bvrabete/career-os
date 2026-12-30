@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Added standalone `uv run stage1-review` CLI (`src/tools/stage1_review.py`) with immutable timestamped + prompt-hash run folders (`runs/<ts>_<step>[_<tag>]_p-<hash>/`), verbatim `prompts/*.txt` snapshots, `latest.json` pointer tracking, `parent_step1a_json` lineage, and `--diff` comparison without touching the production generator.
 - Added `uv run kb-fix` (`src/kb_fix.py`) to audit and migrate strategy YAML frontmatter with `--dry-run` unified diffs, interactive prompts for missing policy keys (`max_pages`, `pdf_template`, `is_fallback`, `org_culture`, `career_stream`, `career_levels`), matching-affecting `aliases` review, and explicit writeability reporting.
 - Added strict Stage 1 Pydantic contracts (`StatedJobFacts`, `LeadershipAssessment`, `InferredJobContext`, `JobAnalysis`, and traceable `RequirementMapping`) in `src/schemas/analysis_models.py`, dedicated single-responsibility nodes (`node_job_analyzer`, `node_requirement_extractor`, `verify_requirement_traceability`) in `src/generation/analysis_nodes.py`, `get_step_config_summary` in `src/kb_config.py`, and dedicated `STEPS.REQUIREMENT_EXTRACTION` bindings across all config YAML files.
 - Added `Separation of Duties & Pipeline Node Boundaries` governance rules to `AGENTS.md`.
@@ -30,7 +31,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Updated `src/prompts/cv_gen/analyzer.txt` and `src/prompts/cv_gen/requirement_mapper.txt` to separate stated JD facts from model interpretations (including explicit technical-leadership vs. people-management signals), preserve employer-stated priority (`stated_requirement_level`) separately from inferred importance, and enforce original-language verbatim `source_text` quotes.
-- Upgraded `notebooks/CV_Step_By_Step_Playground.ipynb` with a saved-JD picker, a read-only `kb-fix --dry-run` strategy audit button, and independent Cells `1a` (`node_job_analyzer`) and `1b` (`node_requirement_extractor` with presence-only heading/label verification).
+- Replaced `ipywidgets` handlers in Cells `0`, `1a`, and `1b` of `notebooks/CV_Step_By_Step_Playground.ipynb` with plain Python cells sharing `src/tools/stage1_review.py` per-step JSON/Markdown persistence (`1a_job_analysis.json` -> `1b_requirements.json`).
 - Updated `notebooks/CV_Step_By_Step_Playground.ipynb` and `notebooks/CV_Generator_UI.ipynb` to match the current LangGraph pipeline (`node_requirement_mapper`, `node_evidence_selector`, `node_evidence_validator`, `node_reviser`, `Command` routing, and `ats_scorecard` fields).
 - Reduced McCabe cyclomatic complexity (`C901 <= 15`) across `src/generation/evidence_mapping.py`, `src/generation/skills_helper.py`, `src/generation/strategy.py`, `src/ingestion/bootstrapping.py`, and `src/kb_cleanup.py`, and updated `AGENTS.md` to require running `pytest`, `mypy`, and `ruff` before declaring any task finished.
 - Switched default DOCX theme font family from `Calibri` to `Arial` in `src/docx_generator.py` and updated `llm-wiki.template/templates/` CSS (`base.css`, `compact.css`, `executive.css`) to prioritize `Arial`.

@@ -83,6 +83,7 @@ class TestZeroTokenPipelineContracts:
                 recruitment_agency_name=None,
                 target_employer_name="Acme Cloud",
                 target_organization_slug="acme-cloud",
+                unnamed_employer_descriptor=None,
                 target_role="Principal Architect",
                 locations=["Amsterdam"],
                 host_country="Netherlands",
@@ -97,6 +98,7 @@ class TestZeroTokenPipelineContracts:
                 career_level="lead_principal",
                 leadership=LeadershipAssessment(
                     has_direct_reports="explicit_no",
+                    role_balance="hands_on_tech_lead",
                     people_management_signals=[],
                     technical_leadership_signals=["Design cloud architecture"],
                     assessment_summary="Technical architecture leadership.",
@@ -122,6 +124,7 @@ class TestZeroTokenPipelineContracts:
                 recruitment_agency_name=None,
                 target_employer_name="Target Corp",
                 target_organization_slug="target-corp",
+                unnamed_employer_descriptor=None,
                 target_role="Platform Engineer",
                 locations=[],
                 host_country=None,
@@ -136,6 +139,7 @@ class TestZeroTokenPipelineContracts:
                 career_level="senior",
                 leadership=LeadershipAssessment(
                     has_direct_reports="not_stated",
+                    role_balance="hands_on_specialist",
                     people_management_signals=[],
                     technical_leadership_signals=[],
                     assessment_summary="Individual contributor role.",
@@ -182,6 +186,7 @@ class TestZeroTokenPipelineContracts:
                 recruitment_agency_name="Hays Recruitment",
                 target_employer_name="Adyen FinTech",
                 target_organization_slug="hays-recruitment",
+                unnamed_employer_descriptor=None,
                 target_role="VP Engineering",
                 locations=["Amsterdam"],
                 host_country="Netherlands",
@@ -196,6 +201,7 @@ class TestZeroTokenPipelineContracts:
                 career_level="director_vp",
                 leadership=LeadershipAssessment(
                     has_direct_reports="explicit_yes",
+                    role_balance="executive_strategic",
                     people_management_signals=["VP Engineering"],
                     technical_leadership_signals=[],
                     assessment_summary="Executive leadership.",
@@ -231,7 +237,30 @@ class TestZeroTokenPipelineContracts:
             responses=[confidential_payload.model_dump_json()]
         )
         out_conf = node_job_analyzer(state)
-        assert out_conf["target_organization_slug"] == "confidential-employer"
+        assert out_conf["job_analysis"]["stated"]["target_employer_name"] is None
+        assert out_conf["job_analysis"]["stated"]["target_organization_slug"] is None
+        assert out_conf["target_organization_slug"] == "michael-page"
+        assert out_conf["archive_organization_slug"] == "michael-page"
+
+        direct_conf_payload = agency_payload.model_copy(
+            update={
+                "stated": agency_payload.stated.model_copy(
+                    update={
+                        "posting_organization_type": "confidential_employer",
+                        "recruitment_agency_name": None,
+                        "target_employer_name": None,
+                        "target_organization_slug": None,
+                        "target_role": "CTO",
+                    }
+                )
+            }
+        )
+        mock_get_model.return_value = DeterministicStructuredChatModel(
+            responses=[direct_conf_payload.model_dump_json()]
+        )
+        out_direct_conf = node_job_analyzer(state)
+        assert out_direct_conf["job_analysis"]["stated"]["target_organization_slug"] is None
+        assert out_direct_conf["target_organization_slug"] == "confidential-employer"
 
     def test_is_old_role_checks_end_date_for_long_tenures(self) -> None:
         """A long tenure starting >10 years ago that ended recently or is Present is NOT an old role."""

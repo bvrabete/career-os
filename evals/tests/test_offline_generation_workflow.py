@@ -77,11 +77,13 @@ class FakeModel:
                     "employer_label_text": None,
                     "priority": "essential",
                     "weight": 1.8,
+                    "match_logic": "all",
+                    "alternatives": [],
                     "required_ownership": "hands-on reliability engineering",
                     "importance_rationale": "Primary responsibility stated in JD.",
                     "keywords": ["incident", "recovery"],
                     "source_text": "incident response and service recovery.",
-                }]},
+                }], "eligibility_constraints": []},
             }
             return schema.model_validate(outputs[schema.__name__])
         return RunnableLambda(respond)
@@ -96,6 +98,7 @@ class FakeModel:
                     "recruitment_agency_name": None,
                     "target_employer_name": "Example Corp",
                     "target_organization_slug": "example-corp",
+                    "unnamed_employer_descriptor": None,
                     "target_role": "Reliability Engineer",
                     "locations": ["EMEA"],
                     "host_country": None,
@@ -110,6 +113,7 @@ class FakeModel:
                     "career_level": "senior",
                     "leadership": {
                         "has_direct_reports": "not_stated",
+                        "role_balance": "hands_on_specialist",
                         "people_management_signals": [],
                         "technical_leadership_signals": ["incident response and service recovery"],
                         "assessment_summary": "Individual contributor reliability role.",

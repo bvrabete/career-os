@@ -102,30 +102,10 @@ from schemas.cv_models import CompressionPlanOutput
 logger = logging.getLogger(__name__)
 
 
-def _slugify_org_name(name: str) -> str:
-    """Convert an organization name into a kebab-case slug."""
-    cleaned = re.sub(r"[^a-z0-9\s\-]", "", name.strip().lower())
-    return re.sub(r"[\s_]+", "-", cleaned).strip("-")
-
-
-def _resolve_target_employer_slug(data: dict[str, Any]) -> tuple[str, str, str, str]:
-    """Extract posting_organization_type, agency name, employer name, and safe employer slug."""
-    org_type = str(data.get("posting_organization_type") or "direct_employer").strip().lower()
-    if org_type not in {"direct_employer", "recruitment_agency", "confidential_client"}:
-        org_type = "direct_employer"
-
-    agency_name = str(data.get("recruitment_agency_name") or "").strip()
-    employer_name = str(data.get("target_employer_name") or "").strip()
-    raw_slug = str(data.get("target_organization_slug") or "unknown-company").strip().lower()
-
-    agency_slug = _slugify_org_name(agency_name) if agency_name else ""
-    if org_type in {"recruitment_agency", "confidential_client"}:
-        if agency_slug and raw_slug == agency_slug:
-            raw_slug = _slugify_org_name(employer_name) if employer_name else "confidential-employer"
-        elif not raw_slug or raw_slug == "unknown-company":
-            raw_slug = _slugify_org_name(employer_name) if employer_name else "confidential-employer"
-
-    return org_type, agency_name, employer_name, raw_slug or "unknown-company"
+from generation.strategy import (
+    _slugify_org_name as _slugify_org_name,
+    resolve_target_employer_slug as _resolve_target_employer_slug,
+)
 
 
 def _resolve_compressor_input(state: CVPipelineState, draft: str) -> str:

@@ -179,6 +179,7 @@ def _sample_job_analysis(role: str = "Staff Engineer", employer: str = "TargetCo
             recruitment_agency_name=None,
             target_employer_name=employer,
             target_organization_slug=slug,
+            unnamed_employer_descriptor=None,
             target_role=role,
             locations=["Amsterdam"],
             host_country="Netherlands",
@@ -193,6 +194,7 @@ def _sample_job_analysis(role: str = "Staff Engineer", employer: str = "TargetCo
             career_level="lead_principal",
             leadership=LeadershipAssessment(
                 has_direct_reports="explicit_no",
+                role_balance="hands_on_tech_lead",
                 people_management_signals=[],
                 technical_leadership_signals=["Optimize PostgreSQL queries"],
                 assessment_summary="Senior technical leadership without direct reports.",
@@ -239,12 +241,15 @@ def _mapper(messages: list[BaseMessage], schema: Any | None) -> str:
                 employer_label_text=None,
                 priority="essential",
                 weight=1.5,
+                match_logic="all",
+                alternatives=[],
                 required_ownership="hands-on engineering",
                 importance_rationale="Core database skill requested in JD.",
                 keywords=["PostgreSQL"],
                 source_text="PostgreSQL",
             )
-        ]
+        ],
+        eligibility_constraints=[],
     ).model_dump_json()
 
 

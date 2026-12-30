@@ -10,6 +10,31 @@ StatedRequirementLevel = Literal[
     "not_stated",
 ]
 SourceQuoteStatus = Literal["exact_match", "normalized_match", "unmatched_quote"]
+PostingOrganizationType = Literal[
+    "direct_employer",
+    "recruitment_agency",
+    "confidential_employer",
+    "generic_profile",
+    "unknown",
+]
+DirectReportsStatus = Literal["explicit_yes", "inferred_yes", "explicit_no", "not_stated"]
+RoleBalance = Literal[
+    "hands_on_specialist",
+    "hands_on_tech_lead",
+    "hands_on_manager",
+    "management_focused",
+    "executive_strategic",
+    "unspecified",
+]
+MatchLogic = Literal["all", "any", "unspecified"]
+EligibilityConstraintType = Literal[
+    "work_authorization",
+    "language",
+    "location_work_mode",
+    "contract_duration",
+    "availability",
+    "other",
+]
 
 
 def _reject_blank_optional_str(value: str | None) -> str | None:
@@ -30,15 +55,27 @@ def _require_non_blank_str(value: str) -> str:
     return stripped
 
 
+def _validate_non_blank_str_list(values: list[str]) -> list[str]:
+    """Strip and reject empty or whitespace-only entries inside string lists."""
+    cleaned: list[str] = []
+    for item in values:
+        stripped = item.strip()
+        if not stripped:
+            raise ValueError("List entries must not be empty or whitespace-only.")
+        cleaned.append(stripped)
+    return cleaned
+
+
 class StatedJobFacts(BaseModel):
     """Facts explicitly stated in the Job Description (zero wiki or strategy coupling)."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    posting_organization_type: Literal["direct_employer", "recruitment_agency", "confidential_client", "unknown"]
+    posting_organization_type: PostingOrganizationType
     recruitment_agency_name: str | None
     target_employer_name: str | None
     target_organization_slug: str | None
+    unnamed_employer_descriptor: str | None
     target_role: str = Field(min_length=1)
     locations: list[str]
     host_country: str | None
@@ -58,6 +95,7 @@ class StatedJobFacts(BaseModel):
         "recruitment_agency_name",
         "target_employer_name",
         "target_organization_slug",
+        "unnamed_employer_descriptor",
         "host_country",
         "working_schedule",
     )
@@ -67,11 +105,12 @@ class StatedJobFacts(BaseModel):
 
 
 class LeadershipAssessment(BaseModel):
-    """Explicit separation between technical/domain leadership and direct people management."""
+    """Explicit separation between technical/domain leadership, hands-on balance, and direct people management."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    has_direct_reports: Literal["explicit_yes", "explicit_no", "not_stated"]
+    has_direct_reports: DirectReportsStatus
+    role_balance: RoleBalance
     people_management_signals: list[str]
     technical_leadership_signals: list[str]
     assessment_summary: str = Field(min_length=1)
@@ -130,7 +169,7 @@ class JobAnalysis(BaseModel):
 
 
 class RequirementMapping(BaseModel):
-    """One strict, traceable job requirement extracted from a job description."""
+    """One strict, traceable career-evidence requirement extracted from a job description."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
@@ -150,6 +189,8 @@ class RequirementMapping(BaseModel):
     employer_label_text: str | None
     priority: Literal["essential", "important", "supporting"]
     weight: float = Field(ge=0.1, le=2.0)
+    match_logic: MatchLogic
+    alternatives: list[str]
     required_ownership: str | None
     importance_rationale: str = Field(min_length=1)
     keywords: list[str]
@@ -165,10 +206,56 @@ class RequirementMapping(BaseModel):
     def _validate_nullable_fields(cls, value: str | None) -> str | None:
         return _reject_blank_optional_str(value)
 
+    @field_validator("alternatives")
+    @classmethod
+    def _validate_alternatives(cls, values: list[str]) -> list[str]:
+        return _validate_non_blank_str_list(values)
+
+
+class EligibilityConstraintMapping(BaseModel):
+    """One strict, traceable eligibility or engagement logistics gate extracted separately from career requirements."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    id: str = Field(min_length=1)
+    constraint_type: EligibilityConstraintType
+    text: str = Field(min_length=1)
+    stated_requirement_level: StatedRequirementLevel
+    source_section: str | None
+    employer_label_text: str | None
+    source_text: str = Field(min_length=1)
+
+    @field_validator("id", "text", "source_text")
+    @classmethod
+    def _validate_required_strings(cls, value: str) -> str:
+        return _require_non_blank_str(value)
+
+    @field_validator("source_section", "employer_label_text")
+    @classmethod
+    def _validate_nullable_fields(cls, value: str | None) -> str | None:
+        return _reject_blank_optional_str(value)
+
+
+class EligibilityConstraint(BaseModel):
+    """Verified eligibility or engagement logistics item tracked outside Stage 2 career-achievement scoring."""
+
+    id: str
+    constraint_type: EligibilityConstraintType = "other"
+    text: str
+    stated_requirement_level: StatedRequirementLevel = "stated_unlabeled"
+    source_section: str | None = None
+    employer_label_text: str | None = None
+    source_text: str = ""
+    source_quote_verified: bool = True
+    source_quote_status: SourceQuoteStatus = "exact_match"
+    source_section_verified: bool | None = None
+    employer_label_verified: bool | None = None
+
 
 class RequirementMapperOutput(BaseModel):
-    """Structured LLM output for Stage 1 Step 2 JD requirement extraction."""
+    """Structured LLM output for Stage 1 Step 2 JD requirement and eligibility extraction."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     requirements: list[RequirementMapping] = Field(min_length=1)
+    eligibility_constraints: list[EligibilityConstraintMapping]

@@ -178,15 +178,21 @@ def _triage_pipeline_exception(e: Exception) -> None:
         logger.info("   - Review your log files or run with verbose logging for more details.")
 
 
-def _resolve_synthesis_path(company_clean: str, role_clean: str, today_str: str) -> tuple[Path, str]:
-    """Find or construct the nested dossier CV path: <wiki_dir>/applications/{company}/{YYYY-MM-DD}-{role}/cv.md."""
-    company_dir = get_wiki_dir() / "applications" / company_clean
-    company_dir.mkdir(parents=True, exist_ok=True)
+def _resolve_synthesis_path(
+    company_clean: str, role_clean: str, today_str: str, is_generic: bool = False
+) -> tuple[Path, str]:
+    """Find or construct the nested dossier CV path (applications/{company} or wiki/synthesis/generic)."""
+    base_dir = (
+        get_wiki_dir() / "wiki" / "synthesis" / "generic"
+        if is_generic
+        else get_wiki_dir() / "applications" / company_clean
+    )
+    base_dir.mkdir(parents=True, exist_ok=True)
 
     existing_path: Path | None = None
     created_date = today_str
 
-    for dossier in sorted(company_dir.glob(f"*-{role_clean}")):
+    for dossier in sorted(base_dir.glob(f"*-{role_clean}")):
         candidate_cv = dossier / "cv.md"
         if not candidate_cv.is_file():
             continue
@@ -198,10 +204,10 @@ def _resolve_synthesis_path(company_clean: str, role_clean: str, today_str: str)
             break
 
     if existing_path:
-        logger.info("Reusing active 'Generated' application dossier: %s", existing_path.parent.name)
+        logger.info("Reusing active 'Generated' dossier: %s", existing_path.parent.name)
         return existing_path, created_date
 
-    dossier_dir = company_dir / f"{today_str}-{role_clean}"
+    dossier_dir = base_dir / f"{today_str}-{role_clean}"
     dossier_dir.mkdir(parents=True, exist_ok=True)
     return dossier_dir / "cv.md", created_date
 
@@ -268,6 +274,10 @@ updated: {today_str}
 
     pdf_file = str(out_path.with_suffix(".pdf")) if args.generate_pdf else None
     docx_file = str(out_path.with_suffix(".docx")) if args.generate_docx else None
+
+    if final_state.get("posting_organization_type") == "generic_profile":
+        logger.info("Generic CV profile detected; skipping CRM registry (applications.yaml).")
+        return
 
     crm_record = {
         "company": company,
@@ -411,7 +421,8 @@ def main() -> None:
     role_clean = slugify_path_segment(role, max_len=36, fallback="unknown-role")
     today_str = datetime.now().date().isoformat()
 
-    synthesis_path, created_date = _resolve_synthesis_path(company_clean, role_clean, today_str)
+    is_generic = final_state.get("posting_organization_type") == "generic_profile"
+    synthesis_path, created_date = _resolve_synthesis_path(company_clean, role_clean, today_str, is_generic=is_generic)
     _save_and_compile_outputs(args, final_state, synthesis_path, created_date, today_str)
 
 
