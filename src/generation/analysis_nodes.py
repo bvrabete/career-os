@@ -17,7 +17,7 @@ from generation.helpers import (
 )
 from generation.state import CVPipelineState, EligibilityConstraint, JobRequirement
 from kb_config import get_model_for_step, get_step_config_summary
-from schemas.analysis_models import JobAnalysis, RequirementMapperOutput, StatedJobFacts
+from schemas.analysis_models import JobAnalysis, RequirementMapperOutput, SourceQuoteStatus, StatedJobFacts
 
 logger = logging.getLogger(__name__)
 
@@ -175,10 +175,12 @@ def extract_requirements_and_eligibility_from_jd(
                     weight=r.weight,
                     match_logic=r.match_logic,
                     alternatives=list(r.alternatives),
+                    caveat=r.caveat,
                     required_ownership=r.required_ownership,
                     importance_rationale=r.importance_rationale,
                     keywords=r.keywords,
                     source_text=r.source_text,
+                    additional_source_texts=list(r.additional_source_texts),
                 )
             )
         constraints: list[EligibilityConstraint] = [
@@ -213,25 +215,58 @@ def _normalize_trace_text(text: str) -> str:
     return " ".join(ascii_punct.split()).casefold()
 
 
+def _check_single_quote(jd_text: str, jd_norm: str, raw_quote: str) -> SourceQuoteStatus:
+    """Return exact_match, normalized_match, or unmatched_quote for one verbatim passage."""
+    quote = raw_quote.strip()
+    if quote and quote in jd_text:
+        return "exact_match"
+    if quote and _normalize_trace_text(quote) in jd_norm:
+        return "normalized_match"
+    return "unmatched_quote"
+
+
+def _verify_item_quotes(
+    jd_text: str,
+    jd_norm: str,
+    item: JobRequirement | EligibilityConstraint,
+    label_prefix: str,
+) -> list[str]:
+    """Verify primary source_text plus any consolidated additional_source_texts against the input JD."""
+    warnings: list[str] = []
+    primary_status = _check_single_quote(jd_text, jd_norm, item.source_text)
+    statuses: list[SourceQuoteStatus] = [primary_status]
+    if primary_status == "unmatched_quote":
+        warnings.append(f"{label_prefix} '{item.id}' source_text was not found in the input JD.")
+
+    extra_quotes = item.additional_source_texts if isinstance(item, JobRequirement) else []
+    for idx, extra_quote in enumerate(extra_quotes, start=1):
+        extra_status = _check_single_quote(jd_text, jd_norm, extra_quote)
+        statuses.append(extra_status)
+        if extra_status == "unmatched_quote":
+            warnings.append(
+                f"{label_prefix} '{item.id}' additional_source_texts[{idx}] was not found in the input JD."
+            )
+
+    if "unmatched_quote" in statuses:
+        item.source_quote_verified = False
+        item.source_quote_status = "unmatched_quote"
+    elif "normalized_match" in statuses:
+        item.source_quote_verified = True
+        item.source_quote_status = "normalized_match"
+    else:
+        item.source_quote_verified = True
+        item.source_quote_status = "exact_match"
+    return warnings
+
+
 def _verify_traceable_item(
     jd_text: str,
     jd_norm: str,
     item: JobRequirement | EligibilityConstraint,
     label_prefix: str,
 ) -> list[str]:
-    """Check presence of source_text, source_section, and employer_label_text in the input JD."""
-    warnings: list[str] = []
-    quote = item.source_text.strip()
-    if quote and quote in jd_text:
-        item.source_quote_verified = True
-        item.source_quote_status = "exact_match"
-    elif quote and _normalize_trace_text(quote) in jd_norm:
-        item.source_quote_verified = True
-        item.source_quote_status = "normalized_match"
-    else:
-        item.source_quote_verified = False
-        item.source_quote_status = "unmatched_quote"
-        warnings.append(f"{label_prefix} '{item.id}' source_text was not found in the input JD.")
+    """Check presence of all source quotes, section heading, and employer label in the input JD."""
+    warnings = _verify_item_quotes(jd_text, jd_norm, item, label_prefix)
 
     if item.source_section is not None:
         item.source_section_verified = _normalize_trace_text(item.source_section) in jd_norm
@@ -292,8 +327,6 @@ def _format_job_analysis_context(analysis: JobAnalysis) -> str:
     ]
     if stated.unnamed_employer_descriptor:
         lines.append(f"Unnamed Employer Context: {stated.unnamed_employer_descriptor}")
-    if stated.stated_responsibilities:
-        lines.append("Stated Responsibilities: " + "; ".join(stated.stated_responsibilities))
     return "\n".join(lines)
 
 

@@ -10,6 +10,7 @@ import pytest
 
 from generate_cv import _resolve_synthesis_path
 from generation.analysis_nodes import (
+    _format_job_analysis_context,
     node_job_analyzer,
     node_requirement_extractor,
     verify_eligibility_traceability,
@@ -79,10 +80,12 @@ def _valid_requirement_dict(**overrides: Any) -> dict[str, Any]:
         "weight": 1.8,
         "match_logic": "all",
         "alternatives": [],
+        "caveat": None,
         "required_ownership": "hands-on production delivery",
         "importance_rationale": "Explicitly marked as Must have in Requirements.",
         "keywords": ["Python"],
         "source_text": "Must have: 5+ years of production Python backend engineering.",
+        "additional_source_texts": [],
     }
     base.update(overrides)
     return base
@@ -131,6 +134,32 @@ class TestStage1StrictSchemas:
             RequirementMapping.model_validate(_valid_requirement_dict(source_section="  "))
         with pytest.raises(ValidationError):
             RequirementMapping.model_validate(_valid_requirement_dict(match_logic="any", alternatives=["retail", "  "]))
+        with pytest.raises(ValidationError):
+            RequirementMapping.model_validate(_valid_requirement_dict(caveat="  "))
+        with pytest.raises(ValidationError):
+            RequirementMapping.model_validate(_valid_requirement_dict(additional_source_texts=["   "]))
+
+    def test_match_logic_and_alternatives_validator_enforces_boolean_consistency(self) -> None:
+        with pytest.raises(ValidationError, match="match_logic='all'"):
+            RequirementMapping.model_validate(
+                _valid_requirement_dict(match_logic="all", alternatives=["cloud ops", "SRE"])
+            )
+        with pytest.raises(ValidationError, match="match_logic='any'"):
+            RequirementMapping.model_validate(_valid_requirement_dict(match_logic="any", alternatives=[]))
+        with pytest.raises(ValidationError, match="match_logic='mixed'"):
+            RequirementMapping.model_validate(_valid_requirement_dict(match_logic="mixed", alternatives=[]))
+
+        mixed_req = RequirementMapping.model_validate(
+            _valid_requirement_dict(
+                match_logic="mixed",
+                alternatives=["cloud operations", "DevOps", "SRE"],
+                caveat="Must also demonstrate SLA track record.",
+                additional_source_texts=["Strong track record meeting SLAs."],
+            )
+        )
+        assert mixed_req.match_logic == "mixed"
+        assert mixed_req.caveat == "Must also demonstrate SLA track record."
+        assert mixed_req.additional_source_texts == ["Strong track record meeting SLAs."]
 
     def test_explicit_unknown_inferred_yes_generic_and_alternatives_are_valid(self) -> None:
         sparse = _valid_job_analysis_dict(
@@ -276,6 +305,13 @@ class TestNodeRequirementExtractorAndTraceability:
         with pytest.raises(ValueError, match="job_analysis"):
             node_requirement_extractor({"job_description": "Some JD text"})
 
+    def test_format_job_analysis_context_omits_paraphrased_stated_responsibilities(self) -> None:
+        analysis = JobAnalysis.model_validate(_valid_job_analysis_dict())
+        ctx = _format_job_analysis_context(analysis)
+        assert "Stated Responsibilities" not in ctx
+        assert "Lead platform architecture" not in ctx
+        assert "role_balance=hands_on_tech_lead" in ctx
+
     def test_verify_requirement_and_eligibility_traceability(self) -> None:
         jd = (
             "Functie-eisen\n"
@@ -317,6 +353,17 @@ class TestNodeRequirementExtractorAndTraceability:
                 weight=1.2,
                 source_text="This quote does not appear in the job description.",
             ),
+            JobRequirement(
+                id="req-4",
+                text="Consolidated requirement with one unmatched extra quote",
+                stated_requirement_level="explicit_required",
+                source_section="Functie-eisen",
+                employer_label_text="Vereist",
+                priority="essential",
+                weight=1.6,
+                source_text="Vereist: Ervaring met het aansturen van meerdere teams.",
+                additional_source_texts=["Invented second clause not in JD."],
+            ),
         ]
         eligs = [
             EligibilityConstraint(
@@ -338,6 +385,9 @@ class TestNodeRequirementExtractorAndTraceability:
         assert reqs[1].eligible_for_selection is True
         assert reqs[2].source_quote_status == "unmatched_quote"
         assert reqs[2].eligible_for_selection is False
+        assert reqs[3].source_quote_status == "unmatched_quote"
+        assert reqs[3].eligible_for_selection is False
+        assert any("req-4" in w and "additional_source_texts[1]" in w for w in warnings)
         assert eligs[0].source_quote_status == "exact_match"
         assert eligs[0].source_section_verified is True
         assert eligs[0].employer_label_verified is True

@@ -231,21 +231,26 @@ def _count_field(items: list[dict[str, Any]], key: str) -> dict[str, int]:
 
 
 def _render_requirement_block(req: dict[str, Any]) -> list[str]:
-    """Format one requirement entry with presence-only heading and label badges."""
+    """Format one requirement entry with Boolean logic, caveats, and multi-passage quotes."""
     elig = "ELIGIBLE" if req.get("eligible_for_selection") else "EXCLUDED"
     sec = _presence_badge(req.get("source_section_verified"))
     lbl = _presence_badge(req.get("employer_label_verified"))
     alts = req.get("alternatives") or []
     alt_suffix = f" | **Alternatives:** {alts}" if alts else ""
-    return [
+    caveat_suffix = f" | **Caveat:** {req.get('caveat')}" if req.get("caveat") else ""
+    extra_quotes = req.get("additional_source_texts") or []
+    lines = [
         f"### [{req.get('id')}] ({elig}) {req.get('text')}",
-        f"- **Stated Level:** `{req.get('stated_requirement_level')}` | **Inferred Priority:** `{req.get('priority')}` (weight: `{req.get('weight')}`) | **Category:** `{req.get('category')}` | **Match Logic:** `{req.get('match_logic', 'all')}`{alt_suffix}",
+        f"- **Stated Level:** `{req.get('stated_requirement_level')}` | **Inferred Priority:** `{req.get('priority')}` (weight: `{req.get('weight')}`) | **Category:** `{req.get('category')}` | **Match Logic:** `{req.get('match_logic', 'all')}`{alt_suffix}{caveat_suffix}",
         f"- **Ownership:** {req.get('required_ownership')} | **Quote Status:** `{req.get('source_quote_status')}` | **Heading (presence):** {sec} (`{req.get('source_section')}`) | **Label (presence):** {lbl} (`{req.get('employer_label_text')}`)",
         f"- **Rationale:** {req.get('importance_rationale')}",
         f"- **Keywords:** {req.get('keywords')}",
         f"- **Quote:** `{req.get('source_text')}`",
-        "",
     ]
+    if extra_quotes:
+        lines.append(f"- **Additional Quotes ({len(extra_quotes)}):** " + " | ".join(f"`{q}`" for q in extra_quotes))
+    lines.append("")
+    return lines
 
 
 def _render_eligibility_block(item: dict[str, Any]) -> list[str]:
@@ -456,16 +461,14 @@ def run_stage1_cli(
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Run Stage 1A/1B independently into immutable run folders with verbatim prompt snapshots."
-    )
-    parser.add_argument("--jd", nargs="*", default=[], help="One or more JD file paths (.txt or .md).")
-    parser.add_argument("--from-step1a", default=None, help="Saved 1a_job_analysis.json path to resume Step 1B.")
-    parser.add_argument("--step", choices=("1a", "1b", "both"), default="both", help="Stage 1 step(s) to run.")
-    parser.add_argument("--tag", default=None, help="Optional human-readable label for the run folder (e.g. v1-base).")
-    parser.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="Root output directory for versioned runs.")
-    parser.add_argument("--diff", nargs=2, metavar=("RUN_A", "RUN_B"), default=None, help="Diff two run folders.")
-    return parser.parse_args()
+    p = argparse.ArgumentParser(description="Run Stage 1A/1B into immutable run folders with prompt snapshots.")
+    p.add_argument("--jd", nargs="*", default=[], help="One or more JD file paths (.txt or .md).")
+    p.add_argument("--from-step1a", default=None, help="Saved 1a_job_analysis.json path to resume Step 1B.")
+    p.add_argument("--step", choices=("1a", "1b", "both"), default="both", help="Stage 1 step(s) to run.")
+    p.add_argument("--tag", default=None, help="Optional label for the run folder (e.g. v1-base).")
+    p.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="Root output directory for versioned runs.")
+    p.add_argument("--diff", nargs=2, metavar=("RUN_A", "RUN_B"), default=None, help="Diff two run folders.")
+    return p.parse_args()
 
 
 def main() -> None:
@@ -475,20 +478,17 @@ def main() -> None:
     if args.diff:
         print(diff_stage1_runs(Path(args.diff[0]), Path(args.diff[1])))
         return
-
     from_1a = Path(args.from_step1a) if args.from_step1a else None
     jd_paths = [Path(p) for p in args.jd]
     if from_1a is None and not jd_paths:
         raise ValueError("Provide --jd <path...>, --from-step1a <json>, or --diff <runA> <runB>.")
-
-    wiki_dir = get_wiki_dir()
     dirs = run_stage1_cli(
         jd_paths=jd_paths,
         out_dir=Path(args.out_dir),
         step=cast(StepChoice, args.step),
         from_step1a=from_1a,
         tag=args.tag,
-        wiki_dir=wiki_dir,
+        wiki_dir=get_wiki_dir(),
     )
     for d in dirs:
         print(f"✅ Saved immutable Stage 1 run under: {d}")

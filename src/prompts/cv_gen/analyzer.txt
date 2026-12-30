@@ -16,7 +16,7 @@ TASKS:
    - "target_organization_slug": Lower-case kebab-case slug of the explicitly named hiring employer; otherwise null (never use an agency slug or placeholder string like "confidential-employer").
    - "unnamed_employer_descriptor": Concise phrase from the JD describing an unnamed hiring organization (such as sector, type, or location descriptor), or null if the employer is named, generic, or no descriptor is provided.
    - "target_role": Official position title stated in the JD or target role brief.
-   - "locations": List of all cities, regions, or countries explicitly mentioned for the role (empty list if none).
+   - "locations": List of explicit work locations where the role can be based (cities, regions, countries, or explicit remote labels such as "Anywhere (Remote)"; empty list if none). Do NOT include legal work-authorization regions (right-to-work eligibility areas) or casually mentioned company offices where the role is not stated to be based.
    - "host_country": Single primary country where the role is legally based, or null if not stated or genuinely multi-country/global.
    - "work_mode": One of "onsite", "hybrid", "remote", "unspecified".
    - "employment_contract": One of "permanent", "fixed_term", "contract_freelance", "part_time", "internship", "unspecified".
@@ -34,10 +34,10 @@ TASKS:
    - "career_level": One of "entry", "mid", "senior", "lead_principal", "manager", "director_vp", "c_level", "unspecified".
    - "leadership": Explicitly separate technical/domain leadership, hands-on balance, and direct people management:
      * "has_direct_reports":
-       - "explicit_yes": ONLY when direct reporting lines or explicit line-management duties (directly managing reports, hiring authority, performance reviews) are explicitly stated.
-       - "inferred_yes": When team-ownership or people-development wording strongly implies people management without explicitly stating direct reporting lines (for example, leading multiple teams or engineers where reporting lines may be direct or indirect).
+       - "explicit_yes": ONLY when direct reporting lines, managing direct reports, or formal HR / performance-review responsibility are explicitly stated in the JD.
+       - "inferred_yes": ONLY when ongoing team ownership, hiring, or building/leading a team is a stated core accountability without explicitly stating direct reporting lines or formal HR / performance-review duties. Do NOT use "inferred_yes" for an incidental or future-oriented "opportunity to build/grow a team" in a technical-lead role; use "not_stated" instead.
        - "explicit_no": The JD explicitly states no direct reports.
-       - "not_stated": The JD does not state or imply direct reports.
+       - "not_stated": The JD does not state or establish ongoing direct-report accountability.
      * "role_balance":
        - "hands_on_specialist": Primarily individual technical or domain execution without broad cross-team technical leadership or team management.
        - "hands_on_tech_lead": Hands-on execution combined with architecture, standards, peer mentoring, or technical/delivery leadership, without core people-management accountability.
@@ -45,8 +45,8 @@ TASKS:
        - "management_focused": Primary focus on people development, priorities, delivery, and coordination while senior contributors own technical direction.
        - "executive_strategic": Department, multi-unit, P&L, or enterprise-level strategic leadership.
        - "unspecified": Insufficient evidence in the JD.
-     * "people_management_signals": List of JD phrases/signals showing people management (direct reports, owning/leading a team, hiring, performance reviews, team budgets). Empty list if none.
-     * "technical_leadership_signals": List of JD phrases/signals showing technical or domain leadership (architecture, technical roadmap, standards, peer mentoring, delivery ownership). Empty list if none.
+     * "people_management_signals": List ONLY JD phrases/signals showing people management (direct reports, owning/managing a team, hiring, performance reviews, career development, team budgets). NEVER place peer mentoring or leading engineers through technical/project delivery here. Empty list if none.
+     * "technical_leadership_signals": List of JD phrases/signals showing technical or domain leadership (architecture, technical roadmap, standards, peer mentoring, leading engineers through project/technical delivery). Empty list if none.
      * "assessment_summary": Short explanation of how the role balances hands-on work, technical leadership, and people management.
    - "job_family": Universal functional area derived from the JD, or null if not clear.
    - "industry_domain": Industry vertical derived STRICTLY from text in the JD, or null if the JD does not state an industry. NEVER infer industry from outside knowledge of a company brand.

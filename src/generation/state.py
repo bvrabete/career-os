@@ -289,10 +289,12 @@ class JobRequirement(BaseModel):
     weight: float = Field(default=1.0, ge=0.1, le=2.0)
     match_logic: MatchLogic = "all"
     alternatives: list[str] = Field(default_factory=list)
+    caveat: str | None = None
     required_ownership: str | None = None
     importance_rationale: str = ""
     keywords: list[str] = Field(default_factory=list)
     source_text: str = ""
+    additional_source_texts: list[str] = Field(default_factory=list)
     source_quote_verified: bool = True
     source_quote_status: SourceQuoteStatus = "exact_match"
     source_section_verified: bool | None = None

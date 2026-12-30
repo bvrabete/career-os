@@ -301,10 +301,12 @@ class TestZeroTokenPipelineContracts:
                 '{"requirements": [{"id": "req-1", "text": "Kubernetes and AWS FinOps", '
                 '"category": "system_architecture", "stated_requirement_level": "stated_unlabeled", '
                 '"source_section": null, "employer_label_text": null, "priority": "essential", '
-                '"weight": 1.5, "required_ownership": "architectural ownership", '
+                '"weight": 1.5, "match_logic": "all", "alternatives": [], "caveat": null, '
+                '"required_ownership": "architectural ownership", '
                 '"importance_rationale": "Core cloud architecture expertise requested.", '
                 '"keywords": ["Kubernetes", "AWS", "FinOps"], '
-                '"source_text": "Kubernetes and AWS FinOps expertise."}]}'
+                '"source_text": "Kubernetes and AWS FinOps expertise.", "additional_source_texts": []}], '
+                '"eligibility_constraints": []}'
             ]
         )
         wrapped_entry = (

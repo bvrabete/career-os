@@ -9,7 +9,6 @@ This module acts as a unified facade, re-exporting routines decomposed into:
 
 import json
 import logging
-import re
 from typing import Any
 from langchain_core.messages import HumanMessage
 from schemas.cv_models import StructuredCVDocument
@@ -97,15 +96,13 @@ from generation.pruning import (
     retrieve_and_score_experiences,
 )
 from generation.node_helpers import apply_compression_plan, retrieve_raw_experiences
-from schemas.cv_models import CompressionPlanOutput
-
-logger = logging.getLogger(__name__)
-
-
 from generation.strategy import (
     _slugify_org_name as _slugify_org_name,
     resolve_target_employer_slug as _resolve_target_employer_slug,
 )
+from schemas.cv_models import CompressionPlanOutput
+
+logger = logging.getLogger(__name__)
 
 
 def _resolve_compressor_input(state: CVPipelineState, draft: str) -> str:

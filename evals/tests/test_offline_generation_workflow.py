@@ -79,10 +79,12 @@ class FakeModel:
                     "weight": 1.8,
                     "match_logic": "all",
                     "alternatives": [],
+                    "caveat": None,
                     "required_ownership": "hands-on reliability engineering",
                     "importance_rationale": "Primary responsibility stated in JD.",
                     "keywords": ["incident", "recovery"],
                     "source_text": "incident response and service recovery.",
+                    "additional_source_texts": [],
                 }], "eligibility_constraints": []},
             }
             return schema.model_validate(outputs[schema.__name__])

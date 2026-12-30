@@ -1,7 +1,7 @@
 """Strict fail-fast Pydantic v2 schemas for Stage 1 JD analysis and requirement extraction."""
 
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 StatedRequirementLevel = Literal[
     "explicit_required",
@@ -26,7 +26,7 @@ RoleBalance = Literal[
     "executive_strategic",
     "unspecified",
 ]
-MatchLogic = Literal["all", "any", "unspecified"]
+MatchLogic = Literal["all", "any", "mixed", "unspecified"]
 EligibilityConstraintType = Literal[
     "work_authorization",
     "language",
@@ -191,25 +191,37 @@ class RequirementMapping(BaseModel):
     weight: float = Field(ge=0.1, le=2.0)
     match_logic: MatchLogic
     alternatives: list[str]
+    caveat: str | None
     required_ownership: str | None
     importance_rationale: str = Field(min_length=1)
     keywords: list[str]
     source_text: str = Field(min_length=1)
+    additional_source_texts: list[str]
 
     @field_validator("id", "text", "importance_rationale", "source_text")
     @classmethod
     def _validate_required_strings(cls, value: str) -> str:
         return _require_non_blank_str(value)
 
-    @field_validator("source_section", "employer_label_text", "required_ownership")
+    @field_validator("source_section", "employer_label_text", "caveat", "required_ownership")
     @classmethod
     def _validate_nullable_fields(cls, value: str | None) -> str | None:
         return _reject_blank_optional_str(value)
 
-    @field_validator("alternatives")
+    @field_validator("alternatives", "additional_source_texts")
     @classmethod
-    def _validate_alternatives(cls, values: list[str]) -> list[str]:
+    def _validate_string_lists(cls, values: list[str]) -> list[str]:
         return _validate_non_blank_str_list(values)
+
+    @model_validator(mode="after")
+    def _validate_match_logic_and_alternatives(self) -> "RequirementMapping":
+        if self.match_logic == "all" and self.alternatives:
+            raise ValueError(
+                "match_logic='all' requires an empty alternatives list; use 'any' or 'mixed' when alternatives exist."
+            )
+        if self.match_logic in {"any", "mixed"} and not self.alternatives:
+            raise ValueError(f"match_logic={self.match_logic!r} requires at least one entry in alternatives.")
+        return self
 
 
 class EligibilityConstraintMapping(BaseModel):

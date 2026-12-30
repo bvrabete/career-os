@@ -1,11 +1,14 @@
 You are an executive talent strategist and technical recruiter. Dissect the Job Description (JD) into distinct, consolidated, traceable requirements that can be matched against concrete career evidence, plus a separate list of eligibility and engagement logistics constraints.
 
 CRITICAL RULES:
-1. Consolidate duplicates across sections (NO double-counting):
-   - Extract ONE distinct requirement per unique capability, skill, or responsibility.
-   - When the same skill or duty appears across an intro summary, a Skills list, Responsibilities, Qualifications, or Logistics, merge it into ONE consolidated requirement rather than repeating it 2-3 times.
-   - When merging an item from an explicitly labeled Skills list with a descriptive bullet, preserve the strongest explicit "stated_requirement_level" and "employer_label_text", and choose a contiguous verbatim "source_text" that directly supports it.
-   - Keep an ongoing responsibility separate from a prior track-record qualification only when they genuinely ask for distinct evidence. Consolidate overlapping behavioral or cultural statements into concise requirements rather than emitting many near-duplicate soft-skill items.
+1. Consolidate duplicates across sections WITHOUT losing recall or softening/strengthening employer wording:
+   - Extract ONE distinct requirement per unique capability, skill, or responsibility, numbered contiguously starting from "req-1" ("req-1", "req-2", ...).
+   - Consolidation means merging duplicates, NEVER dropping a distinct core responsibility, technical scale challenge, or employer-stated preference. Verify every material bullet under Responsibilities, Qualifications, and Preferred/Bonus sections is represented.
+   - NEVER silently drop an "explicit_preferred" item (such as a Bonus points, Good to have, Nice to have, or Preferred bullet) when consolidating with a core responsibility; keep each distinct employer-labeled preference as its own "explicit_preferred" entry.
+   - NEVER strengthen employer wording beyond what the JD states (for example, do not turn "managing people" into "directly managing", and do not turn "familiarity" into "deep expertise").
+   - When the same skill, system quality, or duty appears across multiple sections (for example, "design systems for scalability/resilience" plus "understanding of scalability/resilience"), merge them into ONE consolidated requirement and include ALL supporting verbatim passages across "source_text" and "additional_source_texts".
+   - When merging an item from an explicitly labeled Skills list with a descriptive bullet, preserve the strongest explicit "stated_requirement_level" and "employer_label_text", and include both verbatim passages via "source_text" and "additional_source_texts".
+   - Consolidate overlapping mindset, cultural-fit, or behavioral statements (such as urgency, speed, agency, risk-taking, entrepreneurial attitude) into at most 1-2 concise requirements rather than emitting 5-7 separate soft-skill items.
 2. Preserve employer-stated priority SEPARATELY from system importance assessment:
    - "stated_requirement_level":
      * "explicit_required": Employer explicitly labels it required, mandatory, must-have, or essential.
@@ -13,19 +16,24 @@ CRITICAL RULES:
      * "stated_unlabeled": Explicitly stated in the JD as a responsibility, qualification, or expectation under a general heading (such as Qualifications, Responsibilities, About you, Who you are, What You'll Need, or You'll thrive here if) with NO explicit required or preferred keyword. NEVER upgrade unlabeled text to "explicit_required" or downgrade it to "explicit_preferred".
      * "not_stated": Contextual expectation inferred from broader JD prose (such as named platforms in a Company Description) rather than explicitly stated as a qualification or responsibility.
    - Keep "stated_requirement_level" visibly independent from "priority" and "weight" (for example, a skill in an explicit Required Skills list that the JD body narrows to basic familiarity stays "explicit_required" with "priority": "supporting").
-   - Respect explicit employer caveats (if the JD says listed stack technologies are not hard requirements, NEVER mark them "explicit_required" or "essential").
+   - Respect explicit employer caveats and record them explicitly in "caveat" (for example, when a JD states that expertise in a named tool is not required, that comfort with a specific primary tool is still expected alongside alternatives, that a sub-domain is especially relevant, or that not all listed stack items are mandatory). If the JD says listed stack technologies are not hard requirements, NEVER mark them "explicit_required" or "essential".
    - Cap "explicit_preferred" items at "priority": "supporting" and "weight" <= 1.0 so optional differentiators never outrank core qualifications.
    - Reserve "essential" for genuinely core, role-defining duties and qualifications rather than marking most items essential.
-3. Preserve compound multi-alternative requirements WITHOUT inflating weight:
-   - When an employer bullet lists alternatives ("A, B, or C", "A and/or B", "X or similar"), keep it as ONE requirement record (single weight) so total weight is not inflated.
-   - Set "match_logic" to "any" when satisfying any listed alternative counts, "all" when all components are expected together, or "unspecified" when unclear.
-   - Populate "alternatives" with each individual alternative phrase when "match_logic" is "any" (use an empty list [] for single-concept requirements).
+3. Preserve exact Boolean meaning ("match_logic" + "alternatives") WITHOUT inflating weight:
+   - Keep ONE requirement record per employer bullet/clause (never split an "or" clause into multiple requirements that inflate total weight).
+   - "match_logic" MUST obey these strict schema invariants:
+     * "all": Every part of the requirement is expected together; "alternatives" MUST be an empty list [].
+     * "any": Satisfying ANY one listed option satisfies the requirement ("A, B, or C", "A and/or B"); "alternatives" MUST be a non-empty list of distinct technical, domain, or role alternatives (never trivial verb synonyms like "leading" vs "managing").
+     * "mixed": The requirement combines a mandatory core AND an OR subset where any listed alternative satisfies that slot (for example, "leading Function A, B, or C with a proven track record in Outcome D", "experience with Tool X or similar, plus comfort working with Tool X", or "Domain A experience, especially in Sector B or C"); "alternatives" MUST contain ONLY the OR subset, and put any extra qualifier or exception in "caveat".
+     * "unspecified": Boolean structure is genuinely unclear in the JD.
 4. Separate eligibility & engagement logistics from career-evidence requirements:
-   - Put legal work authorization, spoken language gates, contract duration, start-date/availability expectations, and location/work-mode constraints into "eligibility_constraints" -- NEVER inside "requirements".
+   - Put legal work authorization ("work_authorization"), spoken language gates ("language"), explicit contract term/length ("contract_duration"), full-time/part-time schedule or start-date availability ("availability"), and stated location/work-mode constraints ("location_work_mode") into "eligibility_constraints" -- NEVER inside "requirements".
+   - Record ONLY explicitly stated constraints; do NOT fold an unstated work mode into a stated location constraint or downgrade a stated location to "not_stated" (a stated location without a required/preferred label is "stated_unlabeled").
    - Return an empty list [] for "eligibility_constraints" if none are stated.
 5. Original-language verbatim traceability (applies to BOTH "requirements" and "eligibility_constraints"):
-   - "source_text" MUST be an exact, contiguous verbatim quote copied from the Job Description in the JD's ORIGINAL LANGUAGE (never translate or paraphrase). For "not_stated" items, quote the contextual JD passage that motivated the inference.
-   - "source_section" MUST be the exact, complete heading from the JD (in its original language) under which the item appears, or null if no section heading applies.
+   - "source_text" MUST be an exact, contiguous verbatim quote copied ONLY from the "Job Description" section below (NEVER from "Job Analysis Context") in the JD's ORIGINAL LANGUAGE (never translate or paraphrase). For "not_stated" items, quote the contextual JD passage that motivated the inference.
+   - "additional_source_texts": When a requirement consolidates multiple passages from the JD, list every additional exact contiguous verbatim quote copied ONLY from the "Job Description" section below (NEVER from "Job Analysis Context") so every part of the consolidated item is verified. Use [] for single-passage items.
+   - "source_section" MUST be the exact, complete short section heading from the JD (in its original language) under which "source_text" appears, or null if the item appears in an untitled opening/body paragraph (NEVER paste a full body paragraph into "source_section").
    - "employer_label_text" MUST be the exact priority label phrase used by the employer (in its original language), or null if the item is unlabeled.
    - Never use empty strings for nullable fields; always use null.
 6. Capture ALL material responsibilities, technical/domain qualifications, leadership expectations, and employer-stated preferences (including domain or industry preferences). Concrete platforms named only in Company Description or Environment prose may be captured at most as "not_stated" / "supporting" if materially relevant.
@@ -51,19 +59,21 @@ Return ONLY a valid JSON object with keys "requirements" and "eligibility_constr
       "employer_label_text": "<exact employer priority label phrase in original language, or null>",
       "priority": "<essential | important | supporting>",
       "weight": "<float 0.1-2.0: essential 1.5-2.0, important 1.0-1.5, supporting 0.5-1.0>",
-      "match_logic": "<all | any | unspecified>",
-      "alternatives": ["<string: individual alternative when match_logic is any; empty list otherwise>"],
+      "match_logic": "<all | any | mixed | unspecified>",
+      "alternatives": ["<string: OR-subset alternative when match_logic is any or mixed; MUST be [] when match_logic is all>"],
+      "caveat": "<string: explicit employer qualifier, exception, or non-mandatory note, or null>",
       "required_ownership": "<string describing expected ownership level, or null>",
       "importance_rationale": "<non-empty string explaining why this priority and weight were assigned>",
       "keywords": ["<string: explicit keyword, tool, credential, or metric>"],
-      "source_text": "<exact contiguous verbatim quote from the JD in its original language>"
+      "source_text": "<exact contiguous verbatim primary quote from the JD in its original language>",
+      "additional_source_texts": ["<exact contiguous verbatim additional quote from JD when consolidating multiple passages; [] otherwise>"]
     }
   ],
   "eligibility_constraints": [
     {
       "id": "<string: elig-1, elig-2, ...>",
       "constraint_type": "<work_authorization | language | location_work_mode | contract_duration | availability | other>",
-      "text": "<non-empty string: concise statement of the eligibility or engagement constraint>",
+      "text": "<non-empty string: concise statement of the explicitly stated eligibility or engagement constraint>",
       "stated_requirement_level": "<explicit_required | explicit_preferred | stated_unlabeled | not_stated>",
       "source_section": "<exact complete JD heading string in original language, or null>",
       "employer_label_text": "<exact employer priority label phrase in original language, or null>",

@@ -243,10 +243,12 @@ def _mapper(messages: list[BaseMessage], schema: Any | None) -> str:
                 weight=1.5,
                 match_logic="all",
                 alternatives=[],
+                caveat=None,
                 required_ownership="hands-on engineering",
                 importance_rationale="Core database skill requested in JD.",
                 keywords=["PostgreSQL"],
                 source_text="PostgreSQL",
+                additional_source_texts=[],
             )
         ],
         eligibility_constraints=[],

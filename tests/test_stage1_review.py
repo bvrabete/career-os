@@ -100,10 +100,12 @@ def _sample_1b_output(state: dict[str, Any], prompt_sha: str = "b" * 64, extra_t
                 "weight": 1.8,
                 "match_logic": "all",
                 "alternatives": [],
+                "caveat": None,
                 "required_ownership": "hands-on delivery",
                 "importance_rationale": "Explicitly marked Must have.",
                 "keywords": ["Python"],
                 "source_text": "Must have: Python backend engineering.",
+                "additional_source_texts": ["Python"],
                 "source_quote_verified": True,
                 "source_quote_status": "exact_match",
                 "source_section_verified": True,
@@ -119,12 +121,14 @@ def _sample_1b_output(state: dict[str, Any], prompt_sha: str = "b" * 64, extra_t
                 "employer_label_text": "Nice to have",
                 "priority": "supporting",
                 "weight": 0.7,
-                "match_logic": "any",
+                "match_logic": "mixed",
                 "alternatives": ["Retail", "Supply Chain"],
+                "caveat": "Optional bonus domain.",
                 "required_ownership": None,
                 "importance_rationale": "Listed as bonus.",
                 "keywords": ["Retail"],
                 "source_text": "Not in JD.",
+                "additional_source_texts": [],
                 "source_quote_verified": False,
                 "source_quote_status": "unmatched_quote",
                 "source_section_verified": False,
@@ -253,13 +257,20 @@ class TestStage1ReviewTool:
         md_1a = render_stage1a_markdown("sample-role.txt", state_1a)
         assert "Lead Platform Engineer" in md_1a
         assert "Technical Leadership vs. People Management" in md_1a
+        assert "Role Balance" in md_1a
+        assert "hands_on_tech_lead" in md_1a
         assert "inferred.industry_domain=None" in md_1a
         assert "test-1a" in md_1a
 
         full_state = {**state_1a, **_sample_1b_output(state_1a)}
         md_1b = render_stage1b_markdown("sample-role.txt", full_state)
-        assert "Heading in JD? (presence only)" in md_1b
-        assert "Label in JD? (presence only)" in md_1b
+        assert "Heading (presence)" in md_1b
+        assert "Label (presence)" in md_1b
+        assert "Alternatives" in md_1b
+        assert "Caveat" in md_1b
+        assert "Additional Quotes (1)" in md_1b
+        assert "## Eligibility & Logistics (1)" in md_1b
+        assert "Fluent English required" in md_1b
         assert "Employer-Stated Levels" in md_1b
         assert "System-Inferred Priorities" in md_1b
         assert "EXCLUDED" in md_1b
