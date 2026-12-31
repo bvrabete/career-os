@@ -10,15 +10,19 @@ from tools.stage1_review import (
     LATEST_JSON,
     STEP_1A_JSON,
     STEP_1B_JSON,
+    STEP_1C_JSON,
+    STEP_1C_MD,
     diff_stage1_runs,
     load_jd_text,
     load_step_state,
     render_stage1a_markdown,
     render_stage1b_markdown,
+    render_stage1c_markdown,
     resolve_latest_step1a,
     run_stage1_cli,
     run_step_1a_and_save,
     run_step_1b_from_saved_1a,
+    run_step_1c_from_saved_1a,
 )
 
 
@@ -325,3 +329,76 @@ class TestStage1ReviewTool:
         assert dirs_1b[0] != both_dir
         assert (dirs_1b[0] / STEP_1B_JSON).is_file()
         assert (both_dir / STEP_1B_JSON).is_file()
+
+    def test_step_1c_runs_deterministically_from_saved_1a_and_supports_all_and_diff(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        wiki = tmp_path / "wiki"
+        loc_dir = wiki / "wiki" / "strategies" / "locations"
+        trk_dir = wiki / "wiki" / "strategies" / "tracks"
+        loc_dir.mkdir(parents=True)
+        trk_dir.mkdir(parents=True)
+        (loc_dir / "netherlands.md").write_text(
+            "---\ntype: strategy-location\nregions: [Netherlands, Amsterdam]\n"
+            "aliases: [nl, netherlands]\nis_fallback: false\nmax_pages: 3\n"
+            "pdf_template: templates/nl_modern.css\n---\n# NL\n",
+            encoding="utf-8",
+        )
+        (trk_dir / "staff-principal.md").write_text(
+            "---\ntype: strategy-track\ntitle: Staff & Principal\ncareer_stream: professional_ic\n"
+            "career_levels: [lead_principal]\norg_culture: corporate\n---\n# Staff\n",
+            encoding="utf-8",
+        )
+        (trk_dir / "executive.md").write_text(
+            "---\ntype: strategy-track\ntitle: Executive\ncareer_stream: executive\n"
+            "career_levels: [director_vp, c_level]\norg_culture: corporate\n---\n# Exec\n",
+            encoding="utf-8",
+        )
+
+        jd_file = tmp_path / "demo-1c.txt"
+        jd_file.write_text("Requirements\nMust have: Python backend engineering.\n", encoding="utf-8")
+        out_dir = tmp_path / "out"
+        calls: list[str] = []
+        monkeypatch.setattr(
+            "tools.stage1_review.node_job_analyzer",
+            lambda s: (calls.append("1a") or _sample_1a_output(str(s["job_description"]))),
+        )
+        monkeypatch.setattr(
+            "tools.stage1_review.node_requirement_extractor",
+            lambda s: (calls.append("1b") or _sample_1b_output(s)),
+        )
+
+        # --step all runs 1a + 1b + 1c into one shared immutable folder
+        dirs_all = run_stage1_cli(
+            jd_paths=[jd_file], out_dir=out_dir, step="all", tag="m2", wiki_dir=wiki
+        )
+        assert calls == ["1a", "1b"]
+        all_dir = dirs_all[0]
+        assert (all_dir / STEP_1A_JSON).is_file()
+        assert (all_dir / STEP_1B_JSON).is_file()
+        assert (all_dir / STEP_1C_JSON).is_file()
+        assert (all_dir / STEP_1C_MD).is_file()
+
+        # --step 1c with override runs 0 LLM calls and produces a distinct diffable folder
+        state_1c, json_1c, md_1c = run_step_1c_from_saved_1a(
+            all_dir / STEP_1A_JSON, track_override="executive", tag="exec-ovr", wiki_dir=wiki
+        )
+        assert calls == ["1a", "1b"]
+        assert state_1c["target_region"] == "netherlands"
+        assert state_1c["target_track"] == "executive"
+        md_text = render_stage1c_markdown("demo-1c.txt", state_1c)
+        assert "Stage 1C — Deterministic Strategy Selection" in md_text
+        assert "T0_cli_override" in md_text
+        assert "declared_frontmatter" in md_text
+        assert md_1c.read_text(encoding="utf-8") == md_text
+
+        diff_text = diff_stage1_runs(all_dir, json_1c.parent)
+        assert "staff-principal" in diff_text
+        assert "executive" in diff_text
+
+        # --step 1c via --jd resolves latest_1a automatically
+        dirs_1c_cli = run_stage1_cli(
+            jd_paths=[jd_file], out_dir=out_dir, step="1c", tag="auto", wiki_dir=wiki
+        )
+        assert calls == ["1a", "1b"]
+        assert (dirs_1c_cli[0] / STEP_1C_JSON).is_file()

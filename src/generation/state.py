@@ -16,6 +16,12 @@ from schemas.analysis_models import (
     StatedJobFacts,
     StatedRequirementLevel,
 )
+from schemas.strategy_models import (
+    StrategyCandidate,
+    StrategyDecision,
+    StrategyDirectives,
+    TimelinePolicyStatus,
+)
 from schemas.cv_models import (
     ContactHeader,
     CVRoleEntry,
@@ -365,6 +371,7 @@ class CVPipelineState(TypedDict, total=False):
     job_description: str
     job_description_raw: str
     job_analysis: dict[str, Any]
+    strategy_decision: dict[str, Any]
     stage1_run_metadata: dict[str, dict[str, Any]]
     traceability_warnings: list[str]
     excluded_unverified_requirements: list[dict[str, Any]]
@@ -456,6 +463,10 @@ __all__ = [
     "LeadershipAssessment",
     "InferredJobContext",
     "JobAnalysis",
+    "StrategyCandidate",
+    "StrategyDecision",
+    "StrategyDirectives",
+    "TimelinePolicyStatus",
     "StatedRequirementLevel",
     "SourceQuoteStatus",
     "ATSScorecard",

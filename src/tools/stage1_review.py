@@ -18,7 +18,14 @@ from generation.analysis_nodes import (
 from generation.helpers import load_prompt
 from generation.jd_normalizer import RAW_JD_HEADING, extract_distilled_jd_body
 from generation.state import CVPipelineState
+from generation.strategy_selection import build_strategy_decision
 from kb_config import get_wiki_dir
+from schemas.analysis_models import JobAnalysis
+from tools.stage1_review_render import (
+    render_stage1a_markdown,
+    render_stage1b_markdown,
+    render_stage1c_markdown,
+)
 from utils import slugify_path_segment, validate_path
 
 logger = logging.getLogger(__name__)
@@ -27,12 +34,14 @@ STEP_1A_JSON = "1a_job_analysis.json"
 STEP_1A_MD = "1a_job_analysis.md"
 STEP_1B_JSON = "1b_requirements.json"
 STEP_1B_MD = "1b_requirements.md"
+STEP_1C_JSON = "1c_strategy_decision.json"
+STEP_1C_MD = "1c_strategy_decision.md"
 STAGE1_SUMMARY_MD = "stage1_summary.md"
 LATEST_JSON = "latest.json"
 PROMPTS_SUBDIR = "prompts"
 RUNS_SUBDIR = "runs"
 DEFAULT_OUT_DIR = Path("conductor/stage1-runs")
-StepChoice = Literal["1a", "1b", "both"]
+StepChoice = Literal["1a", "1b", "1c", "both", "all"]
 
 
 def load_jd_text(jd_path: Path) -> str:
@@ -65,6 +74,17 @@ def _short_hash(*parts: str) -> str:
     """Return an 8-character SHA-256 fingerprint across one or more text parts."""
     digest = hashlib.sha256("\n---\n".join(parts).encode("utf-8")).hexdigest()
     return digest[:8]
+
+
+def _strategy_files_fingerprint(wiki_dir: Path, strategy_override: str | None, track_override: str | None) -> str:
+    """Compute a deterministic fingerprint over strategy files and CLI overrides."""
+    parts: list[str] = [f"strategy={strategy_override or ''}", f"track={track_override or ''}"]
+    strat_root = validate_path(wiki_dir / "wiki" / "strategies")
+    if strat_root.is_dir():
+        for md_file in sorted(strat_root.rglob("*.md")):
+            safe_file = validate_path(md_file)
+            parts.append(f"{safe_file.name}:{safe_file.read_text(encoding='utf-8')}")
+    return _short_hash(*parts)
 
 
 def _create_immutable_run_dir(
@@ -152,167 +172,6 @@ def load_step_state(json_path: Path) -> dict[str, Any]:
     return parsed
 
 
-def _format_metadata_line(label: str, meta: dict[str, Any]) -> str:
-    """Format one concise metadata summary line for a Stage 1 LLM call."""
-    sha = str(meta.get("prompt_sha256") or "")[:12]
-    return (
-        f"- **{label}:** step=`{meta.get('step')}` | model=`{meta.get('provider')}/{meta.get('model_name')}` | "
-        f"reasoning=`{meta.get('reasoning_effort')}` | prompt=`{meta.get('prompt_file')}` (`{sha}`) | "
-        f"utc=`{meta.get('timestamp_utc')}`"
-    )
-
-
-def render_stage1a_markdown(jd_label: str, state: dict[str, Any]) -> str:
-    """Render Step 1A (`job_analysis`) as structured, human-reviewable Markdown."""
-    ja = state.get("job_analysis") or {}
-    stated = ja.get("stated") or {}
-    inferred = ja.get("inferred") or {}
-    leadership = inferred.get("leadership") or {}
-    meta = (state.get("stage1_run_metadata") or {}).get("job_analyzer") or {}
-
-    resps = stated.get("stated_responsibilities") or []
-    uncertain = [
-        f"stated.{k}={v!r}" for k, v in stated.items() if v in (None, "unknown", "unspecified")
-    ] + [
-        f"inferred.{k}={v!r}" for k, v in inferred.items() if v in (None, "unknown", "unspecified")
-    ]
-
-    lines = [
-        f"# Stage 1A — Job Analysis (`{jd_label}`)",
-        "",
-        "## Run Metadata",
-        f"- **Run ID:** `{state.get('run_id', 'untracked')}`",
-        _format_metadata_line("job_analyzer", meta),
-        "",
-        "## Stated JD Facts",
-        f"- **Role:** {stated.get('target_role')}",
-        f"- **Employer:** {stated.get('target_employer_name')} (stated slug: `{stated.get('target_organization_slug')}` | archive slug: `{state.get('archive_organization_slug') or state.get('target_organization_slug')}`)",
-        f"- **Unnamed Employer Descriptor:** {stated.get('unnamed_employer_descriptor')}",
-        f"- **Posting Type:** `{stated.get('posting_organization_type')}` | **Agency:** {stated.get('recruitment_agency_name')}",
-        f"- **Host Country:** {stated.get('host_country')} | **Locations:** {stated.get('locations')}",
-        f"- **Work Mode:** `{stated.get('work_mode')}` | **Contract:** `{stated.get('employment_contract')}` | **Schedule:** {stated.get('working_schedule')}",
-        f"- **Stated Responsibilities ({len(resps)}):**",
-        *[f"  {idx}. {resp}" for idx, resp in enumerate(resps, start=1)],
-        "",
-        "## Technical Leadership vs. People Management",
-        f"- **Direct Reports:** `{leadership.get('has_direct_reports')}` | **Role Balance:** `{leadership.get('role_balance')}`",
-        f"- **People Management Signals:** {leadership.get('people_management_signals')}",
-        f"- **Technical Leadership Signals:** {leadership.get('technical_leadership_signals')}",
-        f"- **Assessment Summary:** {leadership.get('assessment_summary')}",
-        "",
-        "## Inferred Context",
-        f"- **Career Stream / Level:** `{inferred.get('career_stream')}` / `{inferred.get('career_level')}`",
-        f"- **Employer Archetype:** `{inferred.get('employer_archetype')}`",
-        f"- **Job Family / Industry:** {inferred.get('job_family')} / {inferred.get('industry_domain')}",
-        f"- **Persona:** {inferred.get('persona')}",
-        f"- **Keywords ({len(inferred.get('keywords') or [])}):** {inferred.get('keywords')}",
-        f"- **Expectations:** {inferred.get('expectations')}",
-        f"- **Interpretation Notes:** {inferred.get('interpretation_notes')}",
-        "",
-        f"## Explicit Uncertainty Fields ({len(uncertain)})",
-        *(["- " + item for item in uncertain] if uncertain else ["- None"]),
-        "",
-    ]
-    return "\n".join(lines)
-
-
-def _presence_badge(flag: bool | None) -> str:
-    """Format a nullable presence-check boolean cleanly."""
-    return "—" if flag is None else ("✓" if flag else "✗")
-
-
-def _count_field(items: list[dict[str, Any]], key: str) -> dict[str, int]:
-    """Count occurrences of string values for one key across requirement dicts."""
-    counts: dict[str, int] = {}
-    for item in items:
-        val = str(item.get(key) or "unknown")
-        counts[val] = counts.get(val, 0) + 1
-    return counts
-
-
-def _render_requirement_block(req: dict[str, Any]) -> list[str]:
-    """Format one requirement entry with Boolean logic, caveats, and multi-passage quotes."""
-    elig = "ELIGIBLE" if req.get("eligible_for_selection") else "EXCLUDED"
-    sec = _presence_badge(req.get("source_section_verified"))
-    lbl = _presence_badge(req.get("employer_label_verified"))
-    alts = req.get("alternatives") or []
-    alt_suffix = f" | **Alternatives:** {alts}" if alts else ""
-    caveat_suffix = f" | **Caveat:** {req.get('caveat')}" if req.get("caveat") else ""
-    extra_quotes = req.get("additional_source_texts") or []
-    lines = [
-        f"### [{req.get('id')}] ({elig}) {req.get('text')}",
-        f"- **Stated Level:** `{req.get('stated_requirement_level')}` | **Inferred Priority:** `{req.get('priority')}` (weight: `{req.get('weight')}`) | **Category:** `{req.get('category')}` | **Match Logic:** `{req.get('match_logic', 'all')}`{alt_suffix}{caveat_suffix}",
-        f"- **Ownership:** {req.get('required_ownership')} | **Quote Status:** `{req.get('source_quote_status')}` | **Heading (presence):** {sec} (`{req.get('source_section')}`) | **Label (presence):** {lbl} (`{req.get('employer_label_text')}`)",
-        f"- **Rationale:** {req.get('importance_rationale')}",
-        f"- **Keywords:** {req.get('keywords')}",
-        f"- **Quote:** `{req.get('source_text')}`",
-    ]
-    if extra_quotes:
-        lines.append(f"- **Additional Quotes ({len(extra_quotes)}):** " + " | ".join(f"`{q}`" for q in extra_quotes))
-    lines.append("")
-    return lines
-
-
-def _render_eligibility_block(item: dict[str, Any]) -> list[str]:
-    """Format one eligibility or engagement logistics constraint separately from career requirements."""
-    sec = _presence_badge(item.get("source_section_verified"))
-    lbl = _presence_badge(item.get("employer_label_verified"))
-    return [
-        f"- **[{item.get('id')}] (`{item.get('constraint_type')}` | `{item.get('stated_requirement_level')}`)** {item.get('text')} — quote=`{item.get('source_quote_status')}`, heading={sec} (`{item.get('source_section')}`), label={lbl} (`{item.get('employer_label_text')}`): `{item.get('source_text')}`"
-    ]
-
-
-def render_stage1b_markdown(jd_label: str, state: dict[str, Any]) -> str:
-    """Render Step 1B (`requirements`, `eligibility_constraints`, and presence-only checks) as Markdown."""
-    reqs = [r for r in (state.get("requirements") or []) if isinstance(r, dict)]
-    eligs = [e for e in (state.get("eligibility_constraints") or []) if isinstance(e, dict)]
-    excluded = [r for r in (state.get("excluded_unverified_requirements") or []) if isinstance(r, dict)]
-    warnings = [str(w) for w in (state.get("traceability_warnings") or [])]
-    meta_all = state.get("stage1_run_metadata") or {}
-    verified = sum(1 for r in reqs if r.get("eligible_for_selection"))
-
-    lines = [
-        f"# Stage 1B — Requirement Extraction (`{jd_label}`)",
-        "",
-        "## Run Metadata",
-        f"- **Run ID:** `{state.get('run_id', 'untracked')}`",
-    ]
-    if state.get("parent_step1a_json"):
-        lines.append(f"- **Parent Step 1A JSON:** `{state.get('parent_step1a_json')}`")
-    if "job_analyzer" in meta_all:
-        lines.append(_format_metadata_line("job_analyzer", meta_all["job_analyzer"]))
-    if "requirement_extractor" in meta_all:
-        lines.append(_format_metadata_line("requirement_extractor", meta_all["requirement_extractor"]))
-
-    lines.extend([
-        "",
-        "## Summary",
-        f"- **Quote-Verified Eligible:** {verified}/{len(reqs)} ({len(excluded)} excluded from selection) | **Eligibility / Logistics Gates:** {len(eligs)}",
-        f"- **Employer-Stated Levels:** {_count_field(reqs, 'stated_requirement_level')}",
-        f"- **System-Inferred Priorities:** {_count_field(reqs, 'priority')}",
-        "- *Note: Heading and label flags check string presence in the JD only, not semantic applicability.*",
-        "",
-        "## Extracted Requirements",
-    ])
-    if verified == 0:
-        lines.extend([
-            "> **Warning:** 0 quote-verified requirements; inspectable here, but a full pipeline run would stop before evidence mapping.",
-            "",
-        ])
-    for req in reqs:
-        lines.extend(_render_requirement_block(req))
-    lines.append(f"## Eligibility & Logistics ({len(eligs)})")
-    if eligs:
-        for item in eligs:
-            lines.extend(_render_eligibility_block(item))
-    else:
-        lines.append("- None stated.")
-    lines.append("")
-    if warnings:
-        lines.extend(["## Traceability Warnings", *[f"- {w}" for w in warnings], ""])
-    return "\n".join(lines)
-
-
 def _infer_jd_root_from_1a_json(step1a_json_path: Path) -> Path:
     """Resolve the <out_dir>/<jd-stem> root from a saved 1a_job_analysis.json path."""
     parent = step1a_json_path.resolve().parent
@@ -362,7 +221,7 @@ def run_step_1b_from_saved_1a(
     wiki_dir: Path | None = None,
     run_dir: Path | None = None,
 ) -> tuple[dict[str, Any], Path, Path]:
-    """Load saved Step 1A JSON, run Stage 1B into a new immutable run folder (or shared `both` folder)."""
+    """Load saved Step 1A JSON, run Stage 1B into a new immutable run folder (or shared folder)."""
     state_1a = load_step_state(step1a_json_path)
     jd_root = _guard_not_in_wiki_applications(_infer_jd_root_from_1a_json(step1a_json_path), wiki_dir)
     prompt_text = load_prompt(REQUIREMENT_PROMPT_FILE)
@@ -394,6 +253,63 @@ def run_step_1b_from_saved_1a(
     return combined, json_path, md_path
 
 
+def run_step_1c_from_saved_1a(
+    step1a_json_path: Path,
+    strategy_override: str | None = None,
+    track_override: str | None = None,
+    tag: str | None = None,
+    wiki_dir: Path | None = None,
+    run_dir: Path | None = None,
+) -> tuple[dict[str, Any], Path, Path]:
+    """Load saved Step 1A JSON and run deterministic Stage 1C strategy selection (zero LLM tokens)."""
+    state_1a = load_step_state(step1a_json_path)
+    raw_analysis = state_1a.get("job_analysis")
+    if not raw_analysis:
+        raise ValueError(f"Saved Step 1A state lacks job_analysis: {step1a_json_path}")
+    analysis = JobAnalysis.model_validate(raw_analysis)
+
+    resolved_wiki = wiki_dir if wiki_dir is not None else get_wiki_dir()
+    jd_root = _guard_not_in_wiki_applications(_infer_jd_root_from_1a_json(step1a_json_path), resolved_wiki)
+
+    decision, loc_chosen, trk_chosen = build_strategy_decision(
+        analysis=analysis,
+        wiki_dir=resolved_wiki,
+        strategy_override=strategy_override,
+        track_override=track_override,
+    )
+
+    fp = _strategy_files_fingerprint(resolved_wiki, strategy_override, track_override)
+    target_run_dir = (
+        _guard_not_in_wiki_applications(run_dir, resolved_wiki)
+        if run_dir is not None
+        else _create_immutable_run_dir(jd_root, "1c", fp, tag=tag)
+    )
+
+    state_1c: dict[str, Any] = {
+        "jd_source_path": state_1a.get("jd_source_path"),
+        "run_id": target_run_dir.name,
+        "parent_step1a_json": str(step1a_json_path),
+        "wiki_dir": str(resolved_wiki),
+        "strategy_override": strategy_override,
+        "track_override": track_override,
+        "strategy_decision": decision.model_dump(),
+    }
+    if loc_chosen is not None:
+        state_1c["target_region"] = loc_chosen.slug
+        state_1c["pdf_template"] = loc_chosen.pdf_template
+    if trk_chosen is not None:
+        state_1c["target_track"] = trk_chosen.slug
+    if decision.parallel_venture_policy is not None:
+        state_1c["parallel_venture_policy"] = decision.parallel_venture_policy
+
+    jd_label = Path(str(state_1a.get("jd_source_path") or jd_root.name)).name
+    json_path = save_step_state(target_run_dir / STEP_1C_JSON, state_1c)
+    md_path = validate_path(target_run_dir / STEP_1C_MD)
+    md_path.write_text(render_stage1c_markdown(jd_label, state_1c), encoding="utf-8")
+    _update_latest_pointer(jd_root, "latest_1c", json_path)
+    return state_1c, json_path, md_path
+
+
 def _unified_file_diff(path_a: Path, path_b: Path, label: str) -> str:
     """Return unified diff between two optional text files."""
     text_a = path_a.read_text(encoding="utf-8").splitlines(keepends=True) if path_a.is_file() else []
@@ -412,6 +328,7 @@ def diff_stage1_runs(run_dir_a: Path, run_dir_b: Path) -> str:
         f"{PROMPTS_SUBDIR}/{REQUIREMENT_PROMPT_FILE}",
         STEP_1A_MD,
         STEP_1B_MD,
+        STEP_1C_MD,
     ]
     chunks: list[str] = []
     for rel in targets:
@@ -421,6 +338,40 @@ def diff_stage1_runs(run_dir_a: Path, run_dir_b: Path) -> str:
     return "\n\n".join(chunks) if chunks else "No differences between the selected Stage 1 runs."
 
 
+def _run_shared_stage1_bundle(
+    jd_path: Path,
+    out_dir: Path,
+    include_1c: bool,
+    tag: str | None,
+    wiki_dir: Path | None,
+    strategy_override: str | None,
+    track_override: str | None,
+) -> Path:
+    """Run 1A + 1B (+ optional 1C) into one shared immutable run folder with combined summary."""
+    jd_root = _guard_not_in_wiki_applications(out_dir / jd_path.stem, wiki_dir)
+    fp = _short_hash(load_prompt(ANALYZER_PROMPT_FILE), load_prompt(REQUIREMENT_PROMPT_FILE))
+    step_label = "all" if include_1c else "both"
+    shared_dir = _create_immutable_run_dir(jd_root, step_label, fp, tag=tag)
+    _, json_1a, md_1a = run_step_1a_and_save(
+        jd_path, out_dir=out_dir, tag=tag, wiki_dir=wiki_dir, run_dir=shared_dir
+    )
+    _, _, md_1b = run_step_1b_from_saved_1a(json_1a, tag=tag, wiki_dir=wiki_dir, run_dir=shared_dir)
+    md_parts = [md_1a.read_text(encoding="utf-8"), md_1b.read_text(encoding="utf-8")]
+    if include_1c:
+        _, _, md_1c = run_step_1c_from_saved_1a(
+            json_1a,
+            strategy_override=strategy_override,
+            track_override=track_override,
+            tag=tag,
+            wiki_dir=wiki_dir,
+            run_dir=shared_dir,
+        )
+        md_parts.append(md_1c.read_text(encoding="utf-8"))
+    summary_path = validate_path(shared_dir / STAGE1_SUMMARY_MD)
+    summary_path.write_text("\n---\n\n".join(md_parts), encoding="utf-8")
+    return shared_dir
+
+
 def run_stage1_cli(
     jd_paths: list[Path],
     out_dir: Path = DEFAULT_OUT_DIR,
@@ -428,13 +379,24 @@ def run_stage1_cli(
     from_step1a: Path | None = None,
     tag: str | None = None,
     wiki_dir: Path | None = None,
+    strategy_override: str | None = None,
+    track_override: str | None = None,
 ) -> list[Path]:
     """Execute Stage 1 review step(s) across JD paths or a saved Step 1A JSON handoff."""
-    written_dirs: list[Path] = []
     if from_step1a is not None:
+        if step == "1c":
+            _, json_1c, _ = run_step_1c_from_saved_1a(
+                from_step1a,
+                strategy_override=strategy_override,
+                track_override=track_override,
+                tag=tag,
+                wiki_dir=wiki_dir,
+            )
+            return [json_1c.parent]
         _, json_1b, _ = run_step_1b_from_saved_1a(from_step1a, tag=tag, wiki_dir=wiki_dir)
         return [json_1b.parent]
 
+    written_dirs: list[Path] = []
     for jd_path in jd_paths:
         if step == "1a":
             _, json_1a, _ = run_step_1a_and_save(jd_path, out_dir=out_dir, tag=tag, wiki_dir=wiki_dir)
@@ -443,28 +405,43 @@ def run_stage1_cli(
             saved_1a = resolve_latest_step1a(out_dir, jd_path.stem)
             _, json_1b, _ = run_step_1b_from_saved_1a(saved_1a, tag=tag, wiki_dir=wiki_dir)
             written_dirs.append(json_1b.parent)
+        elif step == "1c":
+            saved_1a = resolve_latest_step1a(out_dir, jd_path.stem)
+            _, json_1c, _ = run_step_1c_from_saved_1a(
+                saved_1a,
+                strategy_override=strategy_override,
+                track_override=track_override,
+                tag=tag,
+                wiki_dir=wiki_dir,
+            )
+            written_dirs.append(json_1c.parent)
         else:
-            jd_root = _guard_not_in_wiki_applications(out_dir / jd_path.stem, wiki_dir)
-            fp = _short_hash(load_prompt(ANALYZER_PROMPT_FILE), load_prompt(REQUIREMENT_PROMPT_FILE))
-            shared_dir = _create_immutable_run_dir(jd_root, "both", fp, tag=tag)
-            _, json_1a, md_1a = run_step_1a_and_save(
-                jd_path, out_dir=out_dir, tag=tag, wiki_dir=wiki_dir, run_dir=shared_dir
+            written_dirs.append(
+                _run_shared_stage1_bundle(
+                    jd_path=jd_path,
+                    out_dir=out_dir,
+                    include_1c=(step == "all"),
+                    tag=tag,
+                    wiki_dir=wiki_dir,
+                    strategy_override=strategy_override,
+                    track_override=track_override,
+                )
             )
-            _, _, md_1b = run_step_1b_from_saved_1a(json_1a, tag=tag, wiki_dir=wiki_dir, run_dir=shared_dir)
-            summary_path = validate_path(shared_dir / STAGE1_SUMMARY_MD)
-            summary_path.write_text(
-                md_1a.read_text(encoding="utf-8") + "\n---\n\n" + md_1b.read_text(encoding="utf-8"),
-                encoding="utf-8",
-            )
-            written_dirs.append(shared_dir)
     return written_dirs
 
 
 def _parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Run Stage 1A/1B into immutable run folders with prompt snapshots.")
+    p = argparse.ArgumentParser(description="Run Stage 1A/1B/1C into immutable run folders with prompt snapshots.")
     p.add_argument("--jd", nargs="*", default=[], help="One or more JD file paths (.txt or .md).")
-    p.add_argument("--from-step1a", default=None, help="Saved 1a_job_analysis.json path to resume Step 1B.")
-    p.add_argument("--step", choices=("1a", "1b", "both"), default="both", help="Stage 1 step(s) to run.")
+    p.add_argument("--from-step1a", default=None, help="Saved 1a_job_analysis.json path to resume Step 1B or 1C.")
+    p.add_argument(
+        "--step",
+        choices=("1a", "1b", "1c", "both", "all"),
+        default="both",
+        help="Stage 1 step(s) to run ('both'=1a+1b, 'all'=1a+1b+1c, '1c'=0-token strategy selection).",
+    )
+    p.add_argument("--strategy", default=None, help="Optional location strategy override slug/alias for Step 1C.")
+    p.add_argument("--track", default=None, help="Optional career-track strategy override slug for Step 1C.")
     p.add_argument("--tag", default=None, help="Optional label for the run folder (e.g. v1-base).")
     p.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="Root output directory for versioned runs.")
     p.add_argument("--diff", nargs=2, metavar=("RUN_A", "RUN_B"), default=None, help="Diff two run folders.")
@@ -489,6 +466,8 @@ def main() -> None:
         from_step1a=from_1a,
         tag=args.tag,
         wiki_dir=get_wiki_dir(),
+        strategy_override=args.strategy,
+        track_override=args.track,
     )
     for d in dirs:
         print(f"✅ Saved immutable Stage 1 run under: {d}")

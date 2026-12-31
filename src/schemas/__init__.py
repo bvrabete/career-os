@@ -33,6 +33,16 @@ from schemas.config_models import (
     StepModelConfig,
     WikiCatalog,
 )
+from schemas.strategy_models import (
+    CandidateMatchKind,
+    DirectiveOrigin,
+    ParallelVenturePolicy,
+    StrategyCandidate,
+    StrategyDecision,
+    StrategyDirectives,
+    StrategyResolutionStatus,
+    TimelinePolicyStatus,
+)
 from schemas.cv_models import (
     CaseStudyExtractionOutput,
     ClassifierOutput,
@@ -92,6 +102,14 @@ __all__ = [
     "ScoringTiersConfig",
     "StepModelConfig",
     "WikiCatalog",
+    "CandidateMatchKind",
+    "DirectiveOrigin",
+    "ParallelVenturePolicy",
+    "StrategyCandidate",
+    "StrategyDecision",
+    "StrategyDirectives",
+    "StrategyResolutionStatus",
+    "TimelinePolicyStatus",
     "DirectReportsStatus",
     "EligibilityConstraint",
     "EligibilityConstraintMapping",
