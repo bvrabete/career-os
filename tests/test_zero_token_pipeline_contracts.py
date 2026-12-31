@@ -321,6 +321,17 @@ class TestZeroTokenPipelineContracts:
             "job_description": "Seeking Principal Architect with Kubernetes and AWS FinOps expertise.",
             "target_persona": "Principal Cloud Architect",
             "primary_keywords": ["Kubernetes", "AWS", "FinOps"],
+            "requirements": [
+                {
+                    "id": "req-1",
+                    "text": "Kubernetes and AWS FinOps",
+                    "category": "system_architecture",
+                    "priority": "essential",
+                    "weight": 1.5,
+                    "keywords": ["Kubernetes", "AWS", "FinOps"],
+                    "eligible_for_selection": True,
+                }
+            ],
             "selected_entries": [wrapped_entry],
             "strategy_metadata": RegionalStrategy(max_pages=1),
         }

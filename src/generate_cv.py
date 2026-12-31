@@ -13,7 +13,12 @@ from ingestion.bootstrapping import is_wiki_initialized
 from kb_config import get_wiki_dir, set_wiki_dir
 from tools.crm import record_application
 from utils import slugify_path_segment, validate_path
-from generate_cv_output import EnhancedJSONEncoder, compile_optional_formats, save_outputs
+from generate_cv_output import (
+    EnhancedJSONEncoder,
+    compile_optional_formats,
+    save_failed_stage1_snapshot,
+    save_outputs,
+)
 
 logger = logging.getLogger("cv_gen")
 SUGGESTION_STR = "💡 Suggestion:"
@@ -299,17 +304,30 @@ updated: {today_str}
 
 def _print_node_feedback(node_name: str, node_state: dict[str, Any]) -> None:
     """Logs user-facing status for an individual executed node."""
-    if node_name == "analyzer":
+    if node_name == "job_analyzer":
         role = node_state.get("target_role", "N/A")
-        company = node_state.get("target_organization_slug", "N/A")
-        strategy = node_state.get("target_region", "N/A")
-        track = node_state.get("target_track", "N/A")
+        company = node_state.get("archive_organization_slug") or node_state.get("target_organization_slug", "N/A")
+        logger.info("  🔍 [Stage 1A: Job Analyzer] Role: '%s' | Archive Org: '%s'", role, company)
+    elif node_name == "requirement_extractor":
+        extracted_reqs = [r for r in (node_state.get("requirements") or []) if isinstance(r, dict)]
+        verified = sum(1 for r in extracted_reqs if r.get("eligible_for_selection"))
+        excluded = len(node_state.get("excluded_unverified_requirements") or [])
+        eligs = len(node_state.get("eligibility_constraints") or [])
         logger.info(
-            "  🔍 [Node A: Analyzer] Completed -> Target Role: '%s', Org: '%s', Strategy: '%s', Track: '%s'",
-            role,
-            company,
-            strategy,
-            track,
+            "  📋 [Stage 1B: Requirement Extractor] %d/%d quote-verified (%d excluded), %d eligibility gates",
+            verified,
+            len(extracted_reqs),
+            excluded,
+            eligs,
+        )
+    elif node_name == "strategy_selector":
+        dec = node_state.get("strategy_decision") or {}
+        logger.info(
+            "  🧭 [Stage 1C: Strategy Selector] Location: '%s' (%s) | Track: '%s' (%s)",
+            dec.get("target_region"),
+            dec.get("location_status"),
+            dec.get("target_track"),
+            dec.get("track_status"),
         )
     elif node_name == "retriever":
         exps = len(node_state.get("selected_entries") or node_state.get("retrieved_experiences") or [])
@@ -353,10 +371,16 @@ def _print_node_feedback(node_name: str, node_state: dict[str, Any]) -> None:
         )
 
 
-def _execute_pipeline_with_feedback(app: Any, inputs: dict[str, Any]) -> dict[str, Any]:
+def _execute_pipeline_with_feedback(
+    app: Any,
+    inputs: dict[str, Any],
+    collected_state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Executes the graph with live step-by-step progress logging."""
     logger.info("⏳ Executing Agentic Graph Pipeline (Streaming Step Feedback)...")
-    final_state: dict[str, Any] = dict(inputs)
+    final_state: dict[str, Any] = collected_state if collected_state is not None else dict(inputs)
+    if collected_state is not None:
+        final_state.update(inputs)
 
     for step_output in app.stream(inputs):
         for node_name, node_state in step_output.items():
@@ -407,10 +431,19 @@ def main() -> None:
         "interactive": args.interactive,
     }
 
+    partial_state: dict[str, Any] = {}
     try:
-        final_state = _execute_pipeline_with_feedback(app, inputs)
+        final_state = _execute_pipeline_with_feedback(app, inputs, collected_state=partial_state)
     except Exception as e:
+        snap = save_failed_stage1_snapshot(args.jd, partial_state, wiki_dir, e)
         _triage_pipeline_exception(e)
+        if snap is not None:
+            logger.info("💾 Preserved Stage 1 failed-run snapshot for inspection: %s", snap)
+            logger.info(
+                "💡 Test overrides (0 LLM tokens): uv run stage1-review --step 1c --from-step1a %s --strategy <slug> --track <slug>",
+                snap,
+            )
+            logger.info("ℹ️ Note: re-running `cv-gen` or `stage1-review --step 1a/1b` starts new LLM calls.")
         logger.info("🧹 Gracefully exiting...")
         sys.exit(1)
 

@@ -1,5 +1,7 @@
 """Small shared helpers used by generation graph nodes."""
 
+import hashlib
+import logging
 from pathlib import Path
 import re
 from typing import Any
@@ -14,9 +16,7 @@ from generation.grouping import (
     _is_parallel_startup_track,
 )
 from generation.pruning import (
-    _deduplicate_scored_experiences,
     _get_wiki_dir,
-    calculate_experience_weight,
 )
 from generation.retrieval import (
     _parse_yaml_frontmatter_from_text,
@@ -31,6 +31,9 @@ from schemas.cv_models import (
     LanguageItem,
     StructuredCVDocument,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_max_pages(state: CVPipelineState) -> int:
@@ -52,33 +55,37 @@ def _load_and_resolve_experience_files(
     org_culture: str = "corporate",
     parallel_venture_policy: str = "primary_focus",
 ) -> list[tuple[int, str, str, str]]:
-    """Losslessly load canonical experience files from disk (deduplicating identical files only; no pre-matching omission)."""
-    _ = parallel_venture_policy  # Deferred to Stage 2 post-assessment evidence selection (ADR-0012).
+    """Losslessly load canonical experience files (exact-content dedup only; never collapses same-org/same-year roles)."""
+    _ = org_culture, parallel_venture_policy  # Deferred to Stage 2 post-assessment evidence selection (ADR-0012).
     base_dir = wiki_dir if wiki_dir is not None else _get_wiki_dir()
     experiences_dir = base_dir / "wiki" / "experiences"
     if not experiences_dir.exists():
         return []
 
     loaded: list[tuple[int, str, str, str]] = []
+    seen_hashes: set[str] = set()
     for entry_path in sorted(experiences_dir.glob("*.md")):
         content = entry_path.read_text(encoding="utf-8")
-        if len(content) < 50:
+        stripped = content.strip()
+        if len(stripped) < 50:
+            logger.warning(
+                "Skipping experience stub file '%s' (%d chars < 50-char minimum).",
+                entry_path.name,
+                len(stripped),
+            )
             continue
+        content_hash = hashlib.sha256(stripped.encode("utf-8")).hexdigest()
+        if content_hash in seen_hashes:
+            logger.warning("Skipping exact duplicate experience file '%s'.", entry_path.name)
+            continue
+        seen_hashes.add(content_hash)
         loaded.append((50, entry_path.name, content, "Raw canonical wiki record"))
 
-    def _calc_weight(item: tuple[int, str, str, str]) -> float:
-        s, _, c, _ = item
-        item_fm = _parse_yaml_frontmatter_from_text(c)
-        emp_t = _detect_employment_type(item_fm, c)
-        return calculate_experience_weight(s, item_fm, employment_type=emp_t, org_culture=org_culture)
-
-    loaded.sort(key=_calc_weight, reverse=True)
-    deduplicated = _deduplicate_scored_experiences(loaded)
-    deduplicated.sort(
-        key=lambda item: _extract_start_date_normalized(_parse_yaml_frontmatter_from_text(item[2])),
+    loaded.sort(
+        key=lambda item: (_extract_start_date_normalized(_parse_yaml_frontmatter_from_text(item[2])), item[1]),
         reverse=True,
     )
-    return deduplicated
+    return loaded
 
 
 def _coerce_linked_slugs(raw_val: Any) -> list[str]:

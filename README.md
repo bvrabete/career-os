@@ -81,9 +81,11 @@ graph TD
 
     subgraph GENERATION ["CV Generation Pipeline (cv-gen)"]
         direction TB
-        JD["Job Description\n(raw .txt or frontmattered .md)"] --> Analyzer["ANALYSIS\n(4-Axis HR Job Architecture:\nstream, level, country, work mode, archetype)"]
-        Analyzer --> Retriever["RETRIEVAL\n(Load raw canonical experiences,\nresolve timeline overlaps, skill-bridge map)"]
-        Retriever --> RequirementMapper["REQUIREMENT MAPPING\n(Parallel per-role semantic mapping\nto JD requirements)"]
+        JD["Job Description\n(raw .txt or frontmattered .md)"] --> JobAnalyzer["STAGE 1A: JOB ANALYZER\n(JD-only: stated facts,\nleadership balance, inferred context)"]
+        JobAnalyzer --> ReqExtractor["STAGE 1B: REQUIREMENT EXTRACTOR\n(Quote-verified requirements,\nBoolean logic & eligibility gates)"]
+        ReqExtractor --> StrategySelector["STAGE 1C: STRATEGY SELECTOR\n(Deterministic location, track,\nPositioningBrief & directives)"]
+        StrategySelector -->|"Handoff Gate 1:\nstrategy resolved?"| Retriever["RETRIEVAL\n(Lossless canonical experiences,\nlinked case studies, skill-bridge map)"]
+        Retriever -->|"Handoff Gate 2:\n>=1 verified req?"| RequirementMapper["REQUIREMENT MAPPING\n(Parallel per-role semantic mapping\nto verified JD requirements)"]
         RequirementMapper --> EvidenceSelector["EVIDENCE SELECTION\n(EarlierCareerPolicy + coverage knapsack,\nsole-evidence protection)"]
         EvidenceSelector --> Drafter["DRAFTING\n(Locked-role DraftNarrativeOutput +\ntyped TailoredLongDraft)"]
         Drafter --> Refiner["REFINER GUARD\n(Check page budget & word/bullet limits)"]
@@ -104,11 +106,12 @@ graph TD
     end
 
     subgraph APPS ["Application Dossiers & CRM"]
-        Dossiers["applications/<company>/<date>-<role>/\n(cv.md, jd.md, hr_review.md, selection_manifest.json, scorecard)"]
+        Dossiers["applications/<company>/<date>-<role>/\n(cv.md, jd.md, stage1_analysis.json, hr_review.md, selection_manifest.json, scorecard)"]
         CRM["applications/applications.yaml"]
     end
 
-    WIKI -->|Read Profile & Strategy Data| Retriever
+    WIKI -->|Read Strategy Rules| StrategySelector
+    WIKI -->|Read Profile & Career Records| Retriever
     FinalCV -->|Automatic Dossier & CRM Archiving| Dossiers
     Dossiers --> CRM
 ```
@@ -132,7 +135,7 @@ To ensure a perfectly structured, compact, and compliant CV, the generation pipe
 
 * **Industry-Universal 4-Axis HR Job Architecture**: Classifies any job description (tech or non-tech) into strongly-typed Mercer/WTW/Radford/ESCO dimensions (`career_stream`, `career_level`, `work_mode`, `employment_contract`, `host_country`, `job_family`, `industry_domain`, `employer_archetype`, `parallel_venture_policy`) and matches them dynamically against `<LLM_WIKI_DIR>/wiki/strategies/` frontmatter.
 * **Structured Synthesis + Deterministic Final-Stage ATS Renderer**: The drafter and compressor exchange `StructuredCVDocument`; rendering happens after the structured pipeline. Role achievement bullets carry stable evidence IDs derived from their wiki page and text. A deterministic validator blocks export if a role bullet references an unknown ID or its selected wiki record lacks a source file. Role titles and employment metadata are restored from the canonical experience record identified by cited evidence; the final gate rejects subsequent metadata changes. Invalid drafting output stops the run. The current validator covers experience and earlier-career achievement bullets; summary, skills, credentials, and contact-field claim provenance remain future work. The separate HR/ATS review is advisory and does not rewrite the CV. See [Architecture Decision Records](docs/adr/README.md) for the design rationale.
-* **Generic Interval-Graph Timeline De-confliction & Anchor Tenure Protection**: Under `strict_single_timeline` (enterprise/corporate targets), automatically demotes concurrent side-ventures overlapping recent permanent roles, clamps gap-bridging ventures to non-overlapping windows, suppresses subsumed low-relevance short contracts, and protects multi-year high-relevance corporate tenures from 1-line compression.
+* **Date-Preserving Concurrent-Role Policy & Lossless Active Retrieval (ADR-0012)**: Active retrieval loads all canonical experience records (including same-employer/same-year roles and concurrent ventures) with source-backed `start`/`end` dates untouched; date clamping has been removed, and track frontmatter declares `concurrent_role_policy` (`primary_focus` | `highlight_ventures`).
 * **Dynamic 10-Year Boundary Calculation**: Old roles are dynamically determined based on `current_year - 10` (e.g., 2016 or earlier when running in 2026), replacing any hardcoded year limits.
 * **Deterministic Programmatic Pre-Grouping**: Multiple historical roles at the same company (e.g., multi-role tenures at the same employer) are programmatically consolidated in Python into a single combined entry *before* any LLM compression or drafting occurs.
 * **Nested Grouped Compression**: Consolidated company groups are compressed using a specialized LLM instruction (`compress_grouped_experience.txt`) to produce a beautifully nested Markdown list layout with 1-line impact summaries for each role, guaranteeing a clean and space-efficient timeline under tight page constraints.

@@ -4,7 +4,6 @@ import datetime
 import logging
 from typing import Any
 
-from generation.analysis_nodes import extract_requirements_from_jd
 from generation.cv_renderer import _extract_role_year_bounds
 from generation.evidence_mapping import (
     assign_redundancy_groups,
@@ -43,17 +42,39 @@ def _coerce_asset_record(asset: Any, asset_type: str) -> dict[str, Any]:
     return parse_asset_entry_to_dict(str(asset), asset_type)
 
 
-def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
-    """Node: Normalize typed wiki records into EvidenceItem records and map against JD requirements."""
-    logging.info("--- NODE S1: REQUIREMENT MAPPER ---")
-    jd = str(state.get("job_description") or "")
-    persona = str(state.get("target_persona") or "")
+def _filter_eligible_requirements(raw_reqs: Any) -> tuple[list[JobRequirement], list[dict[str, Any]]]:
+    """Return (eligible JobRequirement models, excluded raw requirement dicts); strictly reject unverified items."""
+    if not isinstance(raw_reqs, list):
+        raise ValueError("Requirement mapper requires upstream requirements list from requirement_extractor.")
+    eligible: list[JobRequirement] = []
+    excluded: list[dict[str, Any]] = []
+    for item in raw_reqs:
+        if isinstance(item, dict) and item.get("eligible_for_selection") is False:
+            excluded.append(item)
+            continue
+        eligible.append(JobRequirement.model_validate(item) if isinstance(item, dict) else item)
+    return eligible, excluded
 
-    existing_reqs = state.get("requirements") or []
-    if existing_reqs:
-        req_models = [JobRequirement.model_validate(r) if isinstance(r, dict) else r for r in existing_reqs]
-    else:
-        req_models = extract_requirements_from_jd(jd, persona)
+
+def node_requirement_mapper(state: CVPipelineState) -> dict[str, Any]:
+    """Node: Normalize typed wiki records into EvidenceItem records and map against verified JD requirements."""
+    logging.info("--- NODE S1: REQUIREMENT MAPPER ---")
+    if "requirements" not in state or state.get("requirements") is None:
+        raise ValueError(
+            "Requirement mapper requires upstream requirements from requirement_extractor "
+            "(silent upstream re-execution is prohibited)."
+        )
+
+    req_models, excluded_inline = _filter_eligible_requirements(state.get("requirements"))
+    prior_excluded = [
+        item for item in (state.get("excluded_unverified_requirements") or []) if isinstance(item, dict)
+    ]
+    if not req_models:
+        excluded_count = max(len(excluded_inline), len(prior_excluded))
+        raise ValueError(
+            f"Stage 1 traceability handoff gate blocked evidence mapping: 0 quote-verified requirements remain "
+            f"(excluded unverified requirements: {excluded_count}). Inspect the saved Stage 1 snapshot."
+        )
     req_dicts = [req.model_dump() for req in req_models]
 
     experiences_raw = state.get("typed_experiences") or state.get("selected_entries") or []
@@ -301,7 +322,9 @@ def node_evidence_selector(state: CVPipelineState) -> dict[str, Any]:
     logging.info("--- NODE S2: EVIDENCE SELECTOR ---")
     if "requirements" not in state or "candidate_evidence" not in state:
         raise ValueError("Evidence selector requires requirements and candidate evidence")
-    req_models = [JobRequirement.model_validate(r) for r in state["requirements"]]
+    req_models, excluded_inline = _filter_eligible_requirements(state["requirements"])
+    if not req_models:
+        raise ValueError("Evidence selector requires at least one quote-verified eligible requirement.")
     cand_models = [EvidenceItem.model_validate(c) for c in state["candidate_evidence"]]
     _calibrate_candidates_for_career_stream(cand_models, str(state.get("career_stream") or ""))
 
@@ -337,6 +360,19 @@ def node_evidence_selector(state: CVPipelineState) -> dict[str, Any]:
     manifest = optimize_evidence_selection(req_models, cand_models, selection_config)
     _ensure_recent_role_continuity(manifest, cand_models, role_catalog, cutoff_years=cutoff_years)
     manifest_dict = manifest.model_dump()
+    excluded_records = [
+        item for item in (state.get("excluded_unverified_requirements") or []) if isinstance(item, dict)
+    ]
+    if not excluded_records and excluded_inline:
+        excluded_records = [
+            {
+                "id": item.get("id"),
+                "text": item.get("text"),
+                "source_quote_status": item.get("source_quote_status", "unmatched_quote"),
+            }
+            for item in excluded_inline
+        ]
+    manifest_dict["excluded_unverified_requirements"] = excluded_records
     long_draft_dict = _build_tailored_long_draft(state, manifest.selected_evidence)
 
     logging.info(

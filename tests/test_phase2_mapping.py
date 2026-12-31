@@ -104,7 +104,6 @@ def test_node_retriever_preserves_all_raw_achievements_without_llm_compression(
         responder=lambda *_: SkillBridgingOutput(mappings={}).model_dump_json(),
     )
     monkeypatch.setattr(nodes_module, "get_wiki_dir", lambda: wiki_dir)
-    monkeypatch.setattr(nodes_module, "get_strategy_default", lambda: "emea")
     monkeypatch.setattr(nodes_module, "get_model_for_step", lambda *_, **__: retrieval_model)
 
     result = nodes_module.node_retriever({

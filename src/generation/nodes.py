@@ -2,12 +2,11 @@
 
 import json
 import logging
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
-from generation.analysis_nodes import node_job_analyzer, node_requirement_extractor
 from generation.asset_retrieval import retrieve_typed_assets, retrieve_typed_case_studies
 from generation.audit_checks import evaluate_audit_result
 from generation.claim_validation import (
@@ -31,7 +30,6 @@ from generation.helpers import (
     _resolve_compressed_cv_doc,
     _resolve_compressor_input,
     assemble_role_evidence_bundles,
-    discover_available_strategies,
     extract_linked_asset_slugs,
     generate_skill_bridging_map,
     get_subject_info,
@@ -50,16 +48,16 @@ from generation.helpers import (
     retrieve_voice_guide,
 )
 from generation.drafter import node_drafter, node_reviser
-from generation.strategy import build_role_context_info, reconcile_location_strategy, reconcile_track_strategy
+from generation.strategy import build_role_context_info
 from schemas.cv_models import StructuredCVDocument
+from schemas.strategy_models import StrategyDecision
 import generation.skills_helper as skills_helper
-from generation.state import CVPipelineState, JobAnalysis, RegionalStrategy, TrackStrategy
-from kb_config import get_model_for_step, get_strategy_default, get_wiki_dir
+from generation.state import CVPipelineState, RegionalStrategy, TrackStrategy
+from kb_config import get_model_for_step, get_wiki_dir
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "node_analyzer",
     "node_retriever",
     "node_drafter",
     "node_reviser",
@@ -69,68 +67,43 @@ __all__ = [
 ]
 
 
-def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
-    """Transitional Milestone 1 delegator: runs job_analyzer, requirement_extractor, and legacy strategy reconciliation."""
-    logger.info("--- NODE A: ANALYZER (DELEGATING TO STAGE 1A + 1B) ---")
-    analysis_out = node_job_analyzer(state)
-    combined_state = cast(CVPipelineState, {**dict(state), **analysis_out})
-    req_out = node_requirement_extractor(combined_state)
+def _enforce_stage1_strategy_gate(state: CVPipelineState) -> tuple[str, str]:
+    """Handoff Gate 1: halt before retrieval if strategy_selector returned needs_selection."""
+    raw_decision = state.get("strategy_decision")
+    if raw_decision:
+        decision = StrategyDecision.model_validate(raw_decision)
+        issues: list[str] = []
+        if decision.location_status != "resolved" or not decision.target_region:
+            cands = ", ".join(c.slug for c in decision.region_candidates) or "none"
+            issues.append(
+                f"location strategy unresolved ({decision.region_rule_id}; options: {cands}) -> pass --strategy <slug>"
+            )
+        if decision.track_status != "resolved" or not decision.target_track:
+            cands = ", ".join(c.slug for c in decision.track_candidates) or "none"
+            issues.append(
+                f"career track unresolved ({decision.track_rule_id}; options: {cands}) -> pass --track <slug>"
+            )
+        if issues or not decision.target_region or not decision.target_track:
+            raise ValueError("Stage 1 strategy handoff gate blocked retrieval: " + "; ".join(issues) + ".")
+        return decision.target_region, decision.target_track
 
-    jd = str(analysis_out.get("job_description") or "")
-    analysis = JobAnalysis.model_validate(analysis_out["job_analysis"])
-    wiki_dir = get_wiki_dir()
-    available_locations, available_tracks = discover_available_strategies(wiki_dir)
-    default_strategy = get_strategy_default()
-
-    region = reconcile_location_strategy(
-        "",
-        analysis.stated.locations,
-        jd,
-        available_locations,
-        default_strategy=default_strategy,
-        host_country=analysis.stated.host_country,
-        work_mode=analysis.stated.work_mode,
-        wiki_dir=wiki_dir,
-    )
-    track = reconcile_track_strategy(
-        "",
-        analysis.stated.target_role,
-        available_tracks,
-        career_stream=analysis.inferred.career_stream,
-        career_level=analysis.inferred.career_level,
-        employer_archetype=analysis.inferred.employer_archetype,
-        wiki_dir=wiki_dir,
-    )
-    parallel_venture_policy = (
-        "highlight_ventures"
-        if track == "startup-founding-engineer" or analysis.inferred.employer_archetype == "early_stage_startup"
-        else "primary_focus"
-    )
-
-    strategy_override = state.get("strategy_override", "")
-    if strategy_override:
-        region = strategy_override.lower()
-    track_override = state.get("track_override", "")
-    if track_override:
-        track = track_override.lower()
-
-    return {
-        **analysis_out,
-        **req_out,
-        "target_region": region,
-        "target_track": track,
-        "parallel_venture_policy": parallel_venture_policy,
-    }
+    region = str(state.get("target_region") or "").strip()
+    track = str(state.get("target_track") or "").strip()
+    if not region or not track:
+        raise ValueError(
+            "Retriever requires a resolved strategy_decision from strategy_selector "
+            "(or explicit target_region and target_track)."
+        )
+    return region, track
 
 
 def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     """Retrieve education, skills, projects, patents, notes, voice guide, role bundles, and match experiences."""
     logger.info("--- NODE B: RETRIEVER ---")
+    region, track = _enforce_stage1_strategy_gate(state)
     llm = get_model_for_step("RETRIEVAL", format="json")
 
     keywords = state.get("primary_keywords", [])
-    region = state.get("target_region", get_strategy_default())
-    track = state.get("target_track", "engineering-management")
     locations = state.get("target_locations", [])
     expectations = state.get("cv_expectations", "")
 

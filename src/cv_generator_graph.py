@@ -3,28 +3,31 @@
 Delegates entirely to the new, modular 'generation' package.
 """
 
-from generation.state import CVPipelineState
+from generation.analysis_nodes import node_job_analyzer, node_requirement_extractor
 from generation.graph import build_graph
-from generation.nodes import (
-    node_analyzer,
-    node_retriever,
-    node_drafter,
-    node_refiner,
-    node_auditor,
-)
 from generation.helpers import (
+    compress_experience_llm as _compress_experience_llm,
+    generate_skill_bridging_map as _generate_skill_bridging_map,
     llm_text as _llm_text,
+    prune_recent_experience as _prune_recent_experience,
     robust_json_loads,
     score_by_keywords as _score_by_keywords,
-    generate_skill_bridging_map as _generate_skill_bridging_map,
-    compress_experience_llm as _compress_experience_llm,
-    prune_recent_experience as _prune_recent_experience,
 )
+from generation.nodes import (
+    node_auditor,
+    node_drafter,
+    node_refiner,
+    node_retriever,
+)
+from generation.state import CVPipelineState
+from generation.strategy_selection import node_strategy_selector
 
 __all__ = [
     "CVPipelineState",
     "build_graph",
-    "node_analyzer",
+    "node_job_analyzer",
+    "node_requirement_extractor",
+    "node_strategy_selector",
     "node_retriever",
     "node_drafter",
     "node_refiner",

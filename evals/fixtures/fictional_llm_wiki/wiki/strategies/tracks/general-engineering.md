@@ -7,6 +7,7 @@ seniority_levels: ["Mid", "Senior"]
 archetype: "Individual contributor in platform engineering"
 focus: ["Reliability", "Operational impact", "Collaboration"]
 org_culture: "enterprise_corporate"
+concurrent_role_policy: "primary_focus"
 created: "2026-01-15"
 updated: "2026-01-15"
 ---

@@ -39,18 +39,19 @@ class TestGraphArchitectures:
         assert command.goto == "evidence_validator"
 
     def test_build_cv_graph(self):
-        """Test compile of build_graph."""
+        """Test compile of build_graph with separated Stage 1 nodes."""
         graph = build_graph()
         assert graph is not None
-        assert "analyzer" in graph.nodes
+        assert "job_analyzer" in graph.nodes
+        assert "requirement_extractor" in graph.nodes
+        assert "strategy_selector" in graph.nodes
+        assert "analyzer" not in graph.nodes
         assert "compressor" in graph.nodes
         assert "refiner" in graph.nodes
         assert "auditor" in graph.nodes
         assert "evidence_validator" in graph.nodes
         assert "retriever" in graph.nodes
         assert "drafter" in graph.nodes
-        assert "refiner" in graph.nodes
-        assert "auditor" in graph.nodes
 
     def test_build_ingest_graph(self):
         """Test compile and edge structures of build_ingest_graph."""

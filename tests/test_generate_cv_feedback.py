@@ -8,19 +8,44 @@ from generate_cv import _print_node_feedback
 class TestGenerateCVFeedback:
     """Test suite for _print_node_feedback in generate_cv."""
 
-    def test_analyzer_feedback(self) -> None:
-        state = {
-            "target_role": "Staff Engineer",
-            "target_organization_slug": "acme-corp",
-            "target_region": "us",
-            "target_track": "staff-principal",
-        }
+    def test_stage1_node_feedback(self) -> None:
         with patch("generate_cv.logger.info") as mock_info:
-            _print_node_feedback("analyzer", state)
+            _print_node_feedback(
+                "job_analyzer",
+                {"target_role": "Staff Engineer", "archive_organization_slug": "acme-corp"},
+            )
             mock_info.assert_called_once()
-            args = mock_info.call_args[0]
-            assert "Staff Engineer" in args
-            assert "acme-corp" in args
+            assert "Staff Engineer" in mock_info.call_args[0]
+            assert "acme-corp" in mock_info.call_args[0]
+
+        with patch("generate_cv.logger.info") as mock_info:
+            _print_node_feedback(
+                "requirement_extractor",
+                {
+                    "requirements": [{"eligible_for_selection": True}, {"eligible_for_selection": False}],
+                    "excluded_unverified_requirements": [{"id": "req-2"}],
+                    "eligibility_constraints": [{"id": "elig-1"}],
+                },
+            )
+            mock_info.assert_called_once()
+            assert 1 in mock_info.call_args[0]
+            assert 2 in mock_info.call_args[0]
+
+        with patch("generate_cv.logger.info") as mock_info:
+            _print_node_feedback(
+                "strategy_selector",
+                {
+                    "strategy_decision": {
+                        "target_region": "netherlands",
+                        "location_status": "resolved",
+                        "target_track": "staff-principal",
+                        "track_status": "resolved",
+                    }
+                },
+            )
+            mock_info.assert_called_once()
+            assert "netherlands" in mock_info.call_args[0]
+            assert "staff-principal" in mock_info.call_args[0]
 
     def test_retriever_feedback_with_selected_entries(self) -> None:
         state = {

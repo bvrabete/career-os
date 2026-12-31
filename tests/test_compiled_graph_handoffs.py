@@ -19,6 +19,7 @@ import generation.graph as graph_module
 import generation.nodes as nodes_module
 import generation.pruning as pruning_module
 import generation.selection_nodes as selection_nodes_module
+import generation.strategy_selection as strategy_selection_module
 from schemas.analysis_models import (
     InferredJobContext,
     JobAnalysis,
@@ -103,12 +104,15 @@ def _create_minimal_wiki(tmp_path: Path) -> Path:
     )
     (wiki / "strategies" / "locations" / "emea.md").write_text(
         "---\ntype: strategy-location\nregions: [emea]\naliases: [europe, netherlands]\n"
-        "is_fallback: true\nmax_pages: 1\npdf_template: templates/base.css\n---\nFocus on concise metrics.\n",
+        "is_fallback: true\nmax_pages: 1\npage_limit_mode: preferred\n"
+        "section_order: [summary, skills, experience, education, languages]\n"
+        "pdf_template: templates/base.css\n---\nFocus on concise metrics.\n",
         encoding="utf-8",
     )
     (wiki / "strategies" / "tracks" / "staff-principal.md").write_text(
         "---\ntype: strategy-track\ncareer_stream: professional_ic\n"
-        "career_levels: [senior, lead_principal]\norg_culture: corporate\n---\nStaff IC framing.\n",
+        "career_levels: [senior, lead_principal]\norg_culture: corporate\n"
+        "concurrent_role_policy: primary_focus\n---\nStaff IC framing.\n",
         encoding="utf-8",
     )
     (wiki / "experiences" / "2022-acme-staff.md").write_text(
@@ -152,8 +156,8 @@ def _patch_graph_dependencies(
     """Bind temporary wiki and per-step faithful model doubles across generation modules."""
     monkeypatch.setattr(graph_module, "get_coverage_selection_enabled", lambda: True)
     monkeypatch.setattr(nodes_module, "get_wiki_dir", lambda: wiki_dir)
+    monkeypatch.setattr(strategy_selection_module, "get_wiki_dir", lambda: wiki_dir)
     monkeypatch.setattr(pruning_module, "_get_wiki_dir", lambda: wiki_dir)
-    monkeypatch.setattr(nodes_module, "get_strategy_default", lambda: "emea")
     for module in (
         analysis_nodes_module,
         nodes_module,

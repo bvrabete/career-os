@@ -155,10 +155,10 @@ class TestEvidenceSelection:
                 "Architected AWS cloud platform with Terraform.",
                 "Managed engineering team of 10 developers in agile environment.",
             ],
+            "requirements": [r.model_dump() for r in self.reqs],
         }
 
         with (
-            patch("generation.selection_nodes.extract_requirements_from_jd", return_value=self.reqs),
             patch("generation.selection_nodes.get_model_for_step", return_value=object()),
             patch(
                 "generation.selection_nodes.map_roles_to_requirements",
@@ -248,9 +248,9 @@ class TestEvidenceSelection:
             "job_description": "We need an AWS and Terraform leader.",
             "target_persona": "Engineering Manager",
             "selected_entries": [recent_entry_1, recent_entry_2],
+            "requirements": [r.model_dump() for r in self.reqs[:1]],
         }
         with (
-            patch("generation.selection_nodes.extract_requirements_from_jd", return_value=self.reqs[:1]),
             patch("generation.selection_nodes.get_model_for_step", return_value=object()),
             patch(
                 "generation.selection_nodes.map_roles_to_requirements",

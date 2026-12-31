@@ -18,7 +18,8 @@ from generation.helpers import (
     prune_recent_experience as _prune_recent_experience,
     score_by_keywords as _score_by_keywords,
 )
-from generation.nodes import node_analyzer, node_drafter
+from generation.analysis_nodes import node_job_analyzer
+from generation.nodes import node_drafter
 from generation.state import CVPipelineState
 from schemas.cv_models import SkillBridgingOutput
 
@@ -85,17 +86,15 @@ class TestCVGeneratorPipeline:
         with pytest.raises(RuntimeError, match="Structured LLM invocation failed"):
             _generate_skill_bridging_map(mock_llm, [], ["AWS"])
 
-    @patch("generation.nodes.node_requirement_extractor", return_value={"requirements": []})
-    @patch("generation.analysis_nodes.get_step_config_summary", return_value={"step": "ANALYSIS", "provider": "openai", "model_name": "test", "reasoning_effort": None})
+    @patch(
+        "generation.analysis_nodes.get_step_config_summary",
+        return_value={"step": "ANALYSIS", "provider": "openai", "model_name": "test", "reasoning_effort": None},
+    )
     @patch("generation.analysis_nodes.get_model_for_step")
-    @patch("generation.nodes.get_wiki_dir")
-    def test_node_analyzer_with_strategy_override(
-        self, mock_get_wiki_dir, mock_get_model, _mock_meta, _mock_reqs
+    def test_node_job_analyzer_extracts_typed_job_analysis(
+        self, mock_get_model, _mock_meta
     ):
-        """Test node_analyzer respects strategy_override."""
-        mock_wiki_path = Path("/mock/wiki")
-        mock_get_wiki_dir.return_value = mock_wiki_path
-
+        """Test Stage 1A node_job_analyzer extracts strict typed JobAnalysis without wiki access."""
         mock_llm = MagicMock()
         mock_response = MagicMock()
         mock_response.content = json.dumps(
@@ -137,41 +136,12 @@ class TestCVGeneratorPipeline:
         mock_llm.invoke.return_value = mock_response
         mock_get_model.return_value = mock_llm
 
-        # Test state with strategy_override set to "ireland"
-        state: CVPipelineState = {
-            "job_description": "We need a Python coder",
-            "iteration_count": 0,
-            "strategy_override": "ireland",
-            "target_persona": "",
-            "target_region": "",
-            "target_locations": [],
-            "cv_expectations": "",
-            "primary_keywords": [],
-            "selected_entries": [],
-            "education_entries": [],
-            "skills_entries": [],
-            "strategy_info": "",
-            "pdf_template": "",
-            "draft_cv": "",
-            "audit_feedback": "",
-            "refiner_feedback": "",
-            "projects_entries": [],
-            "published_works_entries": [],
-            "notes_entries": [],
-            "few_shot_examples": [],
-            "skill_bridging_map": {},
-            "target_organization_slug": "",
-            "target_role": "",
-            "strategy_metadata": [],
-            "languages_entries": [],
-        }
+        state: CVPipelineState = {"job_description": "We need a Python coder"}
+        result = node_job_analyzer(state)
 
-        result = node_analyzer(state)
-
-        # Verify region is the overridden value "ireland" instead of suggested "emea"
-        assert result["target_region"] == "ireland"
         assert result["target_organization_slug"] == "mock-org"
         assert result["target_role"] == "Mock Role"
+        assert "job_analysis" in result
 
     @patch("generation.helpers.get_model_for_step")
     def test_compress_experience_llm_success(self, mock_get_model):

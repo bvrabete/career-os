@@ -2,6 +2,7 @@
 
 import argparse
 import dataclasses
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
@@ -11,7 +12,7 @@ from generation.jd_normalizer import build_normalized_jd_markdown
 from kb_config import get_output_dir
 from pdf_generator import generate_pdf
 from docx_generator import generate_docx
-from utils import validate_path
+from utils import slugify_path_segment, validate_path
 
 logger = logging.getLogger("cv_gen")
 
@@ -49,6 +50,7 @@ def save_outputs(
     logger.info("Build complete! Clean Markdown saved to %s", out_path)
 
     dossier_dir = safe_synthesis_path.parent
+    _save_stage1_analysis(dossier_dir, final_state)
     _save_selection_manifest(dossier_dir, final_state)
     _save_hr_critique(dossier_dir, final_state)
     _save_normalized_jd(dossier_dir, final_state, source_file=str(args.jd))
@@ -62,6 +64,64 @@ def _resolve_output_path(args: argparse.Namespace, jd_filename: str) -> Path:
     out_path = validate_path(args.out)
     is_directory = out_path.is_dir() or args.out.endswith(("/", "\\")) or not out_path.suffix
     return validate_path(out_path / jd_filename) if is_directory else out_path
+
+
+def _save_stage1_analysis(dossier_dir: Path, final_state: dict[str, Any]) -> None:
+    """Write complete Stage 1 (1A + 1B + 1C + metadata) handoff into the application dossier."""
+    stage1_keys = (
+        "job_analysis",
+        "requirements",
+        "excluded_unverified_requirements",
+        "eligibility_constraints",
+        "traceability_warnings",
+        "strategy_decision",
+        "stage1_run_metadata",
+    )
+    payload = {key: final_state[key] for key in stage1_keys if key in final_state}
+    if not payload:
+        return
+    out_path = validate_path(dossier_dir / "stage1_analysis.json")
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False, cls=EnhancedJSONEncoder), encoding="utf-8")
+    logger.info("Stage 1 analysis saved to %s", out_path)
+
+
+def save_failed_stage1_snapshot(
+    jd_path: str | Path,
+    partial_state: dict[str, Any],
+    wiki_dir: Path | None,
+    error: Exception,
+    root_dir: Path = Path("conductor/stage1-runs"),
+) -> Path | None:
+    """Preserve Stage 1 partial state on gate failure outside <wiki_dir>/applications/ for zero-token inspection."""
+    stage1_keys = (
+        "job_description",
+        "job_analysis",
+        "requirements",
+        "excluded_unverified_requirements",
+        "eligibility_constraints",
+        "traceability_warnings",
+        "strategy_decision",
+        "stage1_run_metadata",
+        "strategy_override",
+        "track_override",
+    )
+    payload = {key: partial_state[key] for key in stage1_keys if key in partial_state}
+    if not any(k in payload for k in ("job_analysis", "requirements", "strategy_decision")):
+        return None
+
+    jd_slug = slugify_path_segment(Path(jd_path).stem, fallback="failed-run")
+    target_dir = validate_path(root_dir / jd_slug / "failed")
+    if wiki_dir is not None:
+        apps_dir = validate_path(wiki_dir / "applications")
+        if target_dir == apps_dir or apps_dir in target_dir.parents:
+            raise ValueError(f"Failed Stage 1 snapshot must not be written inside {apps_dir}")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%SZ")
+    snap_path = validate_path(target_dir / f"{ts}_stage1_failed_snapshot.json")
+    payload["jd_source_path"] = str(jd_path)
+    payload["failure_reason"] = str(error)
+    snap_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False, cls=EnhancedJSONEncoder), encoding="utf-8")
+    return snap_path
 
 
 def _save_selection_manifest(dossier_dir: Path, final_state: dict[str, Any]) -> None:

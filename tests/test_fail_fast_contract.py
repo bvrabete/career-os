@@ -114,7 +114,7 @@ def test_graph_does_not_retry_failed_node(monkeypatch: pytest.MonkeyPatch) -> No
         calls.append(1)
         raise ConnectionError("provider unavailable")
 
-    monkeypatch.setattr(graph_module, "node_analyzer", failing_analyzer)
+    monkeypatch.setattr(graph_module, "node_job_analyzer", failing_analyzer)
     monkeypatch.setattr(graph_module, "get_coverage_selection_enabled", lambda: True)
     graph = graph_module.build_graph()
     with pytest.raises(ConnectionError, match="provider unavailable"):
