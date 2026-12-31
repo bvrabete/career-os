@@ -35,8 +35,10 @@ from schemas.config_models import (
 )
 from schemas.strategy_models import (
     CandidateMatchKind,
+    ConcurrentRolePolicy,
     DirectiveOrigin,
-    ParallelVenturePolicy,
+    PageLimitMode,
+    PositioningBrief,
     StrategyCandidate,
     StrategyDecision,
     StrategyDirectives,
@@ -103,8 +105,10 @@ __all__ = [
     "StepModelConfig",
     "WikiCatalog",
     "CandidateMatchKind",
+    "ConcurrentRolePolicy",
     "DirectiveOrigin",
-    "ParallelVenturePolicy",
+    "PageLimitMode",
+    "PositioningBrief",
     "StrategyCandidate",
     "StrategyDecision",
     "StrategyDirectives",

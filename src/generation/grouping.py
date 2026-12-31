@@ -325,78 +325,50 @@ def _overlap_days(s1: datetime.date, e1: datetime.date, s2: datetime.date, e2: d
     return max(0, (min(e1, e2) - max(s1, s2)).days)
 
 
-def _clamp_content_dates(content: str, start_dt: datetime.date, end_dt: datetime.date) -> str:
-    """Update start and end dates in YAML frontmatter to reflect clamped non-overlapping tenure bounds."""
-    s_str = start_dt.strftime("%Y-%m-%d")
-    e_str = end_dt.strftime("%Y-%m-%d")
-    updated = re.sub(r"(start:\s*['\"]?)\d{4}-\d{1,2}(?:-\d{1,2})?(['\"]?)", rf"\g<1>{s_str}\2", content, count=1)
-    return re.sub(
-        r"(end:\s*['\"]?)(?:\d{4}-\d{1,2}(?:-\d{1,2})?|Present|present)(['\"]?)",
-        rf"\g<1>{e_str}\2",
-        updated,
-        count=1,
-    )
-
-
-def _clamp_venture_to_corporate_gap(
-    s_v: datetime.date,
-    e_v: datetime.date,
-    corp_intervals: list[tuple[datetime.date, datetime.date, str]],
-) -> tuple[datetime.date, datetime.date] | None:
-    """Clamp a startup/venture interval against overlapping corporate roles; return None if <90 days remain."""
-    cur_s, cur_e = s_v, e_v
-    today = datetime.date.today()
-    for c_s, c_e, c_type in corp_intervals:
-        ov = _overlap_days(cur_s, cur_e, c_s, c_e)
-        if ov <= 30:
-            continue
-        v_dur = max(1, (cur_e - cur_s).days)
-        if c_type == "Permanent" and (today.year - c_e.year) <= 5 and (ov >= 180 or (ov / v_dur) >= 0.5):
-            return None
-        if c_s <= cur_s and c_e < cur_e:
-            cur_s = c_e
-        elif c_s > cur_s and c_e >= cur_e:
-            cur_e = c_s
-        elif c_s <= cur_s and c_e >= cur_e:
-            return None
-    if (cur_e - cur_s).days < 90:
-        return None
-    return cur_s, cur_e
-
-
-def _filter_and_clamp_ventures(
+def _filter_low_relevance_overlapping_ventures(
     venture_roles: list[dict[str, Any]],
     all_corp_intervals: list[tuple[datetime.date, datetime.date, str]],
+    min_venture_score: int,
 ) -> list[dict[str, Any]]:
-    """Clamp ventures against corporate gaps and disambiguate mutually overlapping ventures."""
-    clamped_ventures: list[dict[str, Any]] = []
+    """ADR-0012 date-preserving venture filter: never mutates dates; omits only low-relevance overlaps."""
+    today = datetime.date.today()
+    retained: list[dict[str, Any]] = []
     for v in venture_roles:
-        has_corp_overlap = any(_overlap_days(v["start"], v["end"], cs, ce) > 30 for cs, ce, _ in all_corp_intervals)
-        if not has_corp_overlap:
-            clamped_ventures.append(v)
+        v_dur = max(1, (v["end"] - v["start"]).days)
+        subsumed_by_recent_perm = any(
+            c_type == "Permanent"
+            and (today.year - c_e.year) <= 5
+            and (
+                _overlap_days(v["start"], v["end"], c_s, c_e) >= 180
+                or (_overlap_days(v["start"], v["end"], c_s, c_e) / v_dur) >= 0.5
+            )
+            for c_s, c_e, c_type in all_corp_intervals
+        )
+        if subsumed_by_recent_perm and v["score"] < min_venture_score:
+            logger.info(
+                "Timeline resolver (ADR-0012 date-preserving): omitted low-relevance concurrent venture '%s' "
+                "(score %d < %d) overlapping a recent permanent role; source dates were not altered.",
+                v["name"],
+                v["score"],
+                min_venture_score,
+            )
             continue
-        clamped_bounds = _clamp_venture_to_corporate_gap(v["start"], v["end"], all_corp_intervals)
-        if clamped_bounds is None:
-            logger.info("Timeline resolver: suppressed overlapping venture '%s' under strict_single_timeline.", v["name"])
-            continue
-        new_s, new_e = clamped_bounds
-        if (new_s, new_e) != (v["start"], v["end"]):
-            new_content = _clamp_content_dates(v["content"], new_s, new_e)
-            v = {
-                **v,
-                "start": new_s,
-                "end": new_e,
-                "days": max(1, (new_e - new_s).days),
-                "content": new_content,
-                "item": (v["score"], v["name"], new_content, v["just"]),
-            }
-        clamped_ventures.append(v)
+        retained.append(v)
 
-    clamped_ventures.sort(key=lambda r: (r["score"], r["days"]), reverse=True)
+    retained.sort(key=lambda r: (r["score"], r["days"]), reverse=True)
     accepted: list[dict[str, Any]] = []
-    for v in clamped_ventures:
-        if any(_overlap_days(v["start"], v["end"], av["start"], av["end"]) >= 60 for av in accepted):
-            logger.info("Timeline resolver: suppressed redundant overlapping venture '%s'.", v["name"])
+    for v in retained:
+        is_redundant_low = v["score"] < min_venture_score and any(
+            _overlap_days(v["start"], v["end"], av["start"], av["end"]) >= 60 for av in accepted
+        )
+        if is_redundant_low:
+            logger.info(
+                "Timeline resolver (ADR-0012 date-preserving): omitted redundant low-relevance venture '%s' "
+                "(score %d < %d); source dates were not altered.",
+                v["name"],
+                v["score"],
+                min_venture_score,
+            )
             continue
         accepted.append(v)
     return accepted
@@ -422,7 +394,7 @@ def _filter_subsumed_short_contracts(
             )
             if is_subsumed:
                 logger.info(
-                    "Timeline resolver: suppressed subsumed short contract '%s' (score %d < %d).",
+                    "Timeline resolver: omitted subsumed short contract '%s' (score %d < %d).",
                     r["name"],
                     r["score"],
                     min_contract_score,
@@ -434,14 +406,16 @@ def _filter_subsumed_short_contracts(
 
 def resolve_timeline_conflicts(
     deduplicated: list[tuple[int, str, str, str]],
-    parallel_venture_policy: str = "strict_single_timeline",
+    parallel_venture_policy: str = "primary_focus",
     min_contract_score: int = 25,
 ) -> list[tuple[int, str, str, str]]:
     """
-    Generic interval-graph resolver for parallel startup tracks and subsumed low-score short contracts.
-    Operates strictly on YAML frontmatter dates, employment_type, duration, and semantic relevance score.
+    ADR-0012 date-preserving concurrent-role resolver.
+    Never alters source-backed start/end dates. Under 'highlight_ventures', retains all roles untouched;
+    under 'primary_focus', omits only low-relevance (<min_contract_score) overlapping side ventures and
+    subsumed short contracts while preserving true dates on all retained roles.
     """
-    if parallel_venture_policy != "strict_single_timeline" or len(deduplicated) <= 1:
+    if parallel_venture_policy in {"highlight_ventures", "highlight_entrepreneurial"} or len(deduplicated) <= 1:
         return deduplicated
 
     today = datetime.date.today()
@@ -470,6 +444,8 @@ def resolve_timeline_conflicts(
     venture_roles = [r for r in parsed_roles if r["is_venture"]]
     all_corp_intervals = [(r["start"], r["end"], r["emp_type"]) for r in corp_roles]
 
-    accepted_ventures = _filter_and_clamp_ventures(venture_roles, all_corp_intervals)
+    accepted_ventures = _filter_low_relevance_overlapping_ventures(
+        venture_roles, all_corp_intervals, min_contract_score
+    )
     final_corp = _filter_subsumed_short_contracts(corp_roles, accepted_ventures, min_contract_score)
     return [r["item"] for r in (final_corp + accepted_ventures)]

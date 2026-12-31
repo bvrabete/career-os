@@ -1,14 +1,27 @@
 ---
 type: strategy-track
-title: "Executive Leadership Track"
+title: Executive Leadership Track
 career_stream: executive
-career_levels: [director_vp, c_level]
-seniority_levels: [VP, Director, Head of Department, Chief Officer, C-Level]
-archetype: "Enterprise Strategy, Budget & Organizational Transformation"
-focus: [Business Alignment, CapEx/OpEx Budgeting, Enterprise Scale, Org Design, Board Governance]
+career_levels:
+- director_vp
+- c_level
+seniority_levels:
+- VP
+- Director
+- Head of Department
+- Chief Officer
+- C-Level
+archetype: Enterprise Strategy, Budget & Organizational Transformation
+focus:
+- Business Alignment
+- CapEx/OpEx Budgeting
+- Enterprise Scale
+- Org Design
+- Board Governance
 org_culture: corporate
+concurrent_role_policy: primary_focus
 created: 2026-09-20
-updated: 2026-11-30
+updated: '2026-12-31'
 ---
 
 # Executive Leadership Track

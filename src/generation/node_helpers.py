@@ -4,7 +4,6 @@ from pathlib import Path
 import re
 from typing import Any
 
-import kb_config
 from generation.evidence_mapping import parse_experience_entry_to_dict
 from generation.formatting import strip_wikilinks
 from schemas.evidence_models import ExperienceRecord
@@ -13,7 +12,6 @@ from generation.grouping import (
     _extract_start_date_normalized,
     _get_org_slug,
     _is_parallel_startup_track,
-    resolve_timeline_conflicts,
 )
 from generation.pruning import (
     _deduplicate_scored_experiences,
@@ -52,9 +50,10 @@ def resolve_max_pages(state: CVPipelineState) -> int:
 def _load_and_resolve_experience_files(
     wiki_dir: Path | None = None,
     org_culture: str = "corporate",
-    parallel_venture_policy: str = "strict_single_timeline",
+    parallel_venture_policy: str = "primary_focus",
 ) -> list[tuple[int, str, str, str]]:
-    """Load canonical experience files from disk and resolve deduplication/timeline conflicts."""
+    """Losslessly load canonical experience files from disk (deduplicating identical files only; no pre-matching omission)."""
+    _ = parallel_venture_policy  # Deferred to Stage 2 post-assessment evidence selection (ADR-0012).
     base_dir = wiki_dir if wiki_dir is not None else _get_wiki_dir()
     experiences_dir = base_dir / "wiki" / "experiences"
     if not experiences_dir.exists():
@@ -75,14 +74,6 @@ def _load_and_resolve_experience_files(
 
     loaded.sort(key=_calc_weight, reverse=True)
     deduplicated = _deduplicate_scored_experiences(loaded)
-    scoring_cfg = kb_config.get_scoring_config()
-    min_contract_score = int(scoring_cfg.get("MIN_CONCURRENT_CONTRACT_SCORE", 25))
-    effective_policy = "highlight_entrepreneurial" if org_culture == "startup" else parallel_venture_policy
-    deduplicated = resolve_timeline_conflicts(
-        deduplicated,
-        parallel_venture_policy=effective_policy,
-        min_contract_score=min_contract_score,
-    )
     deduplicated.sort(
         key=lambda item: _extract_start_date_normalized(_parse_yaml_frontmatter_from_text(item[2])),
         reverse=True,
@@ -99,7 +90,7 @@ def _coerce_linked_slugs(raw_val: Any) -> list[str]:
 def retrieve_typed_experiences(
     wiki_dir: Path | None = None,
     org_culture: str = "corporate",
-    parallel_venture_policy: str = "strict_single_timeline",
+    parallel_venture_policy: str = "primary_focus",
 ) -> tuple[list[ExperienceRecord], list[str]]:
     """Load canonical experience files directly into typed ExperienceRecord models at the disk boundary."""
     deduplicated = _load_and_resolve_experience_files(wiki_dir, org_culture, parallel_venture_policy)
@@ -139,7 +130,7 @@ def retrieve_typed_experiences(
 def retrieve_raw_experiences(
     wiki_dir: Path | None = None,
     org_culture: str = "corporate",
-    parallel_venture_policy: str = "strict_single_timeline",
+    parallel_venture_policy: str = "primary_focus",
 ) -> tuple[list[str], list[str]]:
     """Load all canonical experience entries with timeline resolution and zero bullet-dropping or LLM compression."""
     deduplicated = _load_and_resolve_experience_files(wiki_dir, org_culture, parallel_venture_policy)

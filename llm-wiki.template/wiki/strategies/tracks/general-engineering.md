@@ -1,14 +1,27 @@
 ---
 type: strategy-track
-title: "Senior Individual Contributor Track"
+title: Senior Individual Contributor Track
 career_stream: professional_ic
-career_levels: [entry, mid, senior]
-seniority_levels: [Individual Contributor, Senior Specialist, Senior Software Engineer, Senior Analyst]
-archetype: "Hands-On Craftsmanship & Reliable Execution"
-focus: [Direct Delivery, Clean Design, Quality Assurance, Automation, Operational Reliability]
+career_levels:
+- entry
+- mid
+- senior
+seniority_levels:
+- Individual Contributor
+- Senior Specialist
+- Senior Software Engineer
+- Senior Analyst
+archetype: Hands-On Craftsmanship & Reliable Execution
+focus:
+- Direct Delivery
+- Clean Design
+- Quality Assurance
+- Automation
+- Operational Reliability
 org_culture: corporate
+concurrent_role_policy: primary_focus
 created: 2026-09-20
-updated: 2026-11-30
+updated: '2026-12-31'
 ---
 
 # Senior Individual Contributor Track

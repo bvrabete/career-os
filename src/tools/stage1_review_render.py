@@ -160,6 +160,8 @@ def render_stage1b_markdown(jd_label: str, state: dict[str, Any]) -> str:
     ]
     if state.get("parent_step1a_json"):
         lines.append(f"- **Parent Step 1A JSON:** `{state.get('parent_step1a_json')}`")
+    if state.get("parent_step1b_json"):
+        lines.append(f"- **Parent Step 1B JSON:** `{state.get('parent_step1b_json')}`")
     if "job_analyzer" in meta_all:
         lines.append(_format_metadata_line("job_analyzer", meta_all["job_analyzer"]))
     if "requirement_extractor" in meta_all:
@@ -215,6 +217,39 @@ def _render_candidate_lines(candidates: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _render_positioning_section(brief: dict[str, Any] | None) -> list[str]:
+    if not brief:
+        return [
+            "## Hybrid Positioning Brief",
+            "- *Unresolved (`positioning_brief=None`) until a career track is selected.*",
+            "",
+        ]
+    remit_notes = [str(n) for n in (brief.get("remit_notes") or [])]
+    core_priorities = [str(p) for p in (brief.get("job_core_priorities") or [])]
+    preferred_diffs = [str(p) for p in (brief.get("job_preferred_differentiators") or [])]
+    elig_gates = [str(g) for g in (brief.get("eligibility_gates") or [])]
+    return [
+        "## Hybrid & Job-Specific Positioning Brief",
+        (
+            f"- **Primary Track:** `{brief.get('primary_track')}` | "
+            f"**Secondary Track:** `{brief.get('secondary_track')}` | "
+            f"**Role Balance:** `{brief.get('role_balance')}` | "
+            f"**Scale Context:** `{brief.get('scale_context')}`"
+        ),
+        f"- **Primary Track Emphasis:** {brief.get('primary_emphasis')}",
+        f"- **Secondary Track Emphasis:** {brief.get('secondary_emphasis')}",
+        "- **Remit Notes:**",
+        *([f"  - {note}" for note in remit_notes] if remit_notes else ["  - None"]),
+        f"- **Job Core Priorities (Top Verified Essential, {len(core_priorities)}):**",
+        *([f"  - {item}" for item in core_priorities] if core_priorities else ["  - None supplied"]),
+        f"- **Job Preferred Differentiators (Verified Explicit-Preferred, {len(preferred_diffs)}):**",
+        *([f"  - {item}" for item in preferred_diffs] if preferred_diffs else ["  - None stated"]),
+        f"- **Eligibility / Logistics Gates ({len(elig_gates)}):**",
+        *([f"  - {item}" for item in elig_gates] if elig_gates else ["  - None stated"]),
+        "",
+    ]
+
+
 def _render_directives_section(directives: dict[str, Any] | None) -> list[str]:
     if not directives:
         return [
@@ -225,6 +260,9 @@ def _render_directives_section(directives: dict[str, Any] | None) -> list[str]:
     declared = directives.get("declared") or {}
     effective = directives.get("effective") or {}
     origins = directives.get("effective_origins") or {}
+    conflicts = [str(c) for c in (directives.get("policy_conflicts") or [])]
+    loc_body = str(directives.get("location_body_instructions") or "").strip()
+    trk_body = str(directives.get("track_body_instructions") or "").strip()
     lines = [
         "## Directives (Declared vs. Effective)",
         f"- **Location Source:** `{directives.get('location_strategy_source')}`",
@@ -236,7 +274,22 @@ def _render_directives_section(directives: dict[str, Any] | None) -> list[str]:
     ]
     for key in declared:
         lines.append(f"| `{key}` | `{declared.get(key)!r}` | `{effective.get(key)!r}` | `{origins.get(key)}` |")
-    lines.append("")
+    lines.extend([
+        "",
+        f"### Detected Body Policy Conflicts & Verification Reminders ({len(conflicts)})",
+        *([f"- {c}" for c in conflicts] if conflicts else ["- None"]),
+        "",
+        "### Location Strategy Body Instructions (Verbatim)",
+        "```markdown",
+        loc_body or "(empty)",
+        "```",
+        "",
+        "### Career-Track Strategy Body Instructions (Verbatim)",
+        "```markdown",
+        trk_body or "(empty)",
+        "```",
+        "",
+    ])
     return lines
 
 
@@ -245,6 +298,7 @@ def render_stage1c_markdown(jd_label: str, state: dict[str, Any]) -> str:
     dec = state.get("strategy_decision") or {}
     loc_cands = [c for c in (dec.get("region_candidates") or []) if isinstance(c, dict)]
     trk_cands = [c for c in (dec.get("track_candidates") or []) if isinstance(c, dict)]
+    unmatched = [str(u) for u in (dec.get("unmatched_locations") or [])]
     warnings = [str(w) for w in (dec.get("warnings") or [])]
 
     lines = [
@@ -257,6 +311,8 @@ def render_stage1c_markdown(jd_label: str, state: dict[str, Any]) -> str:
     ]
     if state.get("parent_step1a_json"):
         lines.append(f"- **Parent Step 1A JSON:** `{state.get('parent_step1a_json')}`")
+    if state.get("parent_step1b_json"):
+        lines.append(f"- **Parent Step 1B JSON:** `{state.get('parent_step1b_json')}`")
 
     lines.extend([
         "",
@@ -268,6 +324,7 @@ def render_stage1c_markdown(jd_label: str, state: dict[str, Any]) -> str:
             f"**Override Applied:** `{dec.get('region_override_applied')}`"
         ),
         f"- **Reason:** {dec.get('region_reason')}",
+        f"- **Unmatched Stated Locations ({len(unmatched)}):** {unmatched}",
         "- **Candidates / Options:**",
         *["  " + line for line in _render_candidate_lines(loc_cands)],
         "",
@@ -282,13 +339,14 @@ def render_stage1c_markdown(jd_label: str, state: dict[str, Any]) -> str:
         "- **Candidates / Options:**",
         *["  " + line for line in _render_candidate_lines(trk_cands)],
         "",
-        "## Parallel Venture & Timeline Policy",
+        *_render_positioning_section(dec.get("positioning_brief")),
+        "## Concurrent-Role & Timeline Policy (ADR-0012)",
         (
-            f"- **Policy:** `{dec.get('parallel_venture_policy')}` | "
-            f"**Rule:** `{dec.get('parallel_venture_rule_id')}` | "
+            f"- **Policy:** `{dec.get('concurrent_role_policy')}` | "
+            f"**Rule:** `{dec.get('concurrent_role_rule_id')}` | "
             f"**Timeline Status:** `{dec.get('timeline_policy_status')}`"
         ),
-        f"- **Reason:** {dec.get('parallel_venture_reason')}",
+        f"- **Reason:** {dec.get('concurrent_role_reason')}",
         f"- **ADR-0012 Compliance Note:** {dec.get('adr0012_timeline_compliance_note')}",
         "",
         *_render_directives_section(dec.get("directives")),

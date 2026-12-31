@@ -5,9 +5,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 StrategyResolutionStatus = Literal["resolved", "needs_selection"]
 CandidateMatchKind = Literal["matched_candidate", "available_option"]
-ParallelVenturePolicy = Literal["strict_single_timeline", "highlight_entrepreneurial"]
-TimelinePolicyStatus = Literal["legacy_clamping_active", "parallel_ventures_highlighted"]
-DirectiveOrigin = Literal["declared_frontmatter", "legacy_parser_default", "cli_override"]
+ConcurrentRolePolicy = Literal["primary_focus", "highlight_ventures"]
+PageLimitMode = Literal["preferred", "hard"]
+TimelinePolicyStatus = Literal["dates_preserved_selection_deferred"]
+DirectiveOrigin = Literal[
+    "declared_frontmatter",
+    "legacy_parser_default",
+    "cli_override",
+    "startup_employer_override",
+]
 
 
 def _require_non_blank(value: str) -> str:
@@ -56,8 +62,35 @@ class StrategyCandidate(BaseModel):
         return self
 
 
+class PositioningBrief(BaseModel):
+    """Structured hybrid-role positioning guidance without injecting conflicting track prose."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    primary_track: str = Field(min_length=1)
+    secondary_track: str | None = None
+    role_balance: str = Field(min_length=1)
+    primary_emphasis: str = Field(min_length=1)
+    secondary_emphasis: str | None = None
+    scale_context: str = Field(min_length=1)
+    remit_notes: list[str] = Field(default_factory=list)
+    job_core_priorities: list[str] = Field(default_factory=list)
+    job_preferred_differentiators: list[str] = Field(default_factory=list)
+    eligibility_gates: list[str] = Field(default_factory=list)
+
+    @field_validator("primary_track", "role_balance", "primary_emphasis", "scale_context")
+    @classmethod
+    def _validate_required_brief_strings(cls, value: str) -> str:
+        return _require_non_blank(value)
+
+    @field_validator("secondary_track", "secondary_emphasis")
+    @classmethod
+    def _validate_optional_brief_strings(cls, value: str | None) -> str | None:
+        return _reject_blank_optional(value)
+
+
 class StrategyDirectives(BaseModel):
-    """Declared vs. effective directives and their provenance for resolved location + track strategies."""
+    """Declared vs. effective directives, verbatim body prose, and detected policy conflicts."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
@@ -66,7 +99,10 @@ class StrategyDirectives(BaseModel):
     declared: dict[str, Any]
     effective: dict[str, Any]
     effective_origins: dict[str, DirectiveOrigin]
-    page_limit_mode: Literal["unspecified_legacy_target"] = "unspecified_legacy_target"
+    page_limit_mode: PageLimitMode
+    location_body_instructions: str = ""
+    track_body_instructions: str = ""
+    policy_conflicts: list[str] = Field(default_factory=list)
 
 
 class StrategyDecision(BaseModel):
@@ -80,6 +116,7 @@ class StrategyDecision(BaseModel):
     region_reason: str = Field(min_length=1)
     region_candidates: list[StrategyCandidate]
     region_override_applied: bool
+    unmatched_locations: list[str] = Field(default_factory=list)
 
     track_status: StrategyResolutionStatus
     target_track: str | None
@@ -87,10 +124,11 @@ class StrategyDecision(BaseModel):
     track_reason: str = Field(min_length=1)
     track_candidates: list[StrategyCandidate]
     track_override_applied: bool
+    positioning_brief: PositioningBrief | None = None
 
-    parallel_venture_policy: ParallelVenturePolicy | None = None
-    parallel_venture_rule_id: str | None = None
-    parallel_venture_reason: str | None = None
+    concurrent_role_policy: ConcurrentRolePolicy | None = None
+    concurrent_role_rule_id: str | None = None
+    concurrent_role_reason: str | None = None
     timeline_policy_status: TimelinePolicyStatus | None = None
     adr0012_timeline_compliance_note: str = Field(min_length=1)
 
@@ -108,7 +146,7 @@ class StrategyDecision(BaseModel):
     def _validate_required_strings(cls, value: str) -> str:
         return _require_non_blank(value)
 
-    @field_validator("target_region", "target_track", "parallel_venture_rule_id", "parallel_venture_reason")
+    @field_validator("target_region", "target_track", "concurrent_role_rule_id", "concurrent_role_reason")
     @classmethod
     def _validate_nullable_strings(cls, value: str | None) -> str | None:
         return _reject_blank_optional(value)
@@ -120,32 +158,22 @@ class StrategyDecision(BaseModel):
         if (self.track_status == "resolved") != (self.target_track is not None):
             raise ValueError("target_track must be set iff track_status == 'resolved'.")
 
+        track_fields = (
+            self.positioning_brief,
+            self.concurrent_role_policy,
+            self.concurrent_role_rule_id,
+            self.concurrent_role_reason,
+            self.timeline_policy_status,
+        )
         if self.track_status == "needs_selection":
-            if any(
-                val is not None
-                for val in (
-                    self.parallel_venture_policy,
-                    self.parallel_venture_rule_id,
-                    self.parallel_venture_reason,
-                    self.timeline_policy_status,
-                )
-            ):
+            if any(val is not None for val in track_fields):
                 raise ValueError(
-                    "Venture and timeline policy fields must be None when track_status == 'needs_selection'."
+                    "Positioning and concurrent-role policy fields must be None when track_status == 'needs_selection'."
                 )
-        else:
-            if any(
-                val is None
-                for val in (
-                    self.parallel_venture_policy,
-                    self.parallel_venture_rule_id,
-                    self.parallel_venture_reason,
-                    self.timeline_policy_status,
-                )
-            ):
-                raise ValueError(
-                    "Venture and timeline policy fields must be populated when track_status == 'resolved'."
-                )
+        elif any(val is None for val in track_fields):
+            raise ValueError(
+                "Positioning and concurrent-role policy fields must be populated when track_status == 'resolved'."
+            )
 
         both_resolved = self.location_status == "resolved" and self.track_status == "resolved"
         if both_resolved and self.directives is None:

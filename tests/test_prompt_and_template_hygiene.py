@@ -165,6 +165,10 @@ class TestPromptAndTemplateHygiene:
             assert isinstance(fm.get("regions"), list) and fm["regions"], f"{loc_file.name} missing regions list"
             assert isinstance(fm.get("aliases"), list) and fm["aliases"], f"{loc_file.name} missing aliases list"
             assert "is_fallback" in fm, f"{loc_file.name} missing is_fallback boolean"
+            assert fm.get("page_limit_mode") in {"preferred", "hard"}, f"{loc_file.name} missing page_limit_mode"
+            assert isinstance(fm.get("section_order"), list) and fm["section_order"], (
+                f"{loc_file.name} missing section_order list"
+            )
             ec_pol = fm.get("earlier_career_policy")
             assert isinstance(ec_pol, dict), f"{loc_file.name} missing earlier_career_policy mapping"
             assert ec_pol.get("render_mode") in {"omit", "relevant_only", "compact_bullets", "compact_h3"}
@@ -176,7 +180,12 @@ class TestPromptAndTemplateHygiene:
             fm = yaml.safe_load(fm_match.group(1))
             assert fm.get("type") == "strategy-track", f"{track_file.name} must use type: strategy-track"
             assert fm.get("career_stream") in canonical_streams, f"{track_file.name} invalid career_stream"
-            assert isinstance(fm.get("career_levels"), list) and fm["career_levels"], f"{track_file.name} missing career_levels"
+            assert isinstance(fm.get("career_levels"), list) and fm["career_levels"], (
+                f"{track_file.name} missing career_levels"
+            )
+            assert fm.get("concurrent_role_policy") in {"primary_focus", "highlight_ventures"}, (
+                f"{track_file.name} missing concurrent_role_policy"
+            )
 
     def test_all_sample_configs_define_all_pipeline_steps(self) -> None:
         """Every get_model_for_step('STEP') in src/ must be defined under STEPS in every config.*.yaml."""

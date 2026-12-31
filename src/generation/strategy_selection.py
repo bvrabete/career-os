@@ -12,11 +12,16 @@ from generation.strategy_loaders import (
     build_strategy_directives,
     load_validated_location_strategies,
     load_validated_track_strategies,
-    select_parallel_venture_policy,
+    select_concurrent_role_policy,
+)
+from generation.strategy_positioning import (
+    build_positioning_brief,
+    build_track_advisory_warnings,
 )
 from kb_config import get_wiki_dir
 from schemas.analysis_models import JobAnalysis
 from schemas.strategy_models import (
+    DirectiveOrigin,
     StrategyCandidate,
     StrategyDecision,
     StrategyResolutionStatus,
@@ -25,10 +30,6 @@ from schemas.strategy_models import (
 logger = logging.getLogger(__name__)
 
 _FOUNDING_TITLE_RE = re.compile(r"\b(?:founding|co-founder|cofounder)\b", re.IGNORECASE)
-_SENIOR_EXEC_TITLE_RE = re.compile(
-    r"\b(?:head of|unit lead|director|vp|vice president|chief|cto|cfo|coo|cio|ciso)\b",
-    re.IGNORECASE,
-)
 
 _TStrat = TypeVar("_TStrat", ValidatedLocationStrategy, ValidatedTrackStrategy)
 LocationSelection = tuple[
@@ -38,6 +39,7 @@ LocationSelection = tuple[
     str,
     list[StrategyCandidate],
     bool,
+    list[str],
     list[str],
 ]
 TrackSelection = tuple[
@@ -96,9 +98,7 @@ def _resolve_hits(
     return "needs_selection", None, tie_rule, reason, cands
 
 
-def _find_location_hit(
-    strat: ValidatedLocationStrategy, texts: list[str]
-) -> str | None:
+def _find_location_hit(strat: ValidatedLocationStrategy, texts: list[str]) -> str | None:
     tokens = [strat.slug, *strat.regions, *strat.aliases]
     for text in texts:
         for tok in tokens:
@@ -117,6 +117,25 @@ def _match_location_pool(
         if hit:
             matches.append((strat, hit))
     return matches
+
+
+def _find_unmatched_locations(
+    host_country: str | None,
+    locations: list[str],
+    all_strategies: list[ValidatedLocationStrategy],
+) -> list[str]:
+    """Return deduplicated stated host_country / locations entries that match zero wiki strategies."""
+    raw_items = [item.strip() for item in [host_country or "", *locations] if item and item.strip()]
+    unmatched: list[str] = []
+    seen_lower: set[str] = set()
+    for item in raw_items:
+        key = item.lower()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        if not _match_location_pool([item], all_strategies):
+            unmatched.append(item)
+    return unmatched
 
 
 def _resolve_location_override(
@@ -147,12 +166,33 @@ def _host_country_conflict_warnings(
     ]
 
 
+def _append_unmatched_warnings(
+    warnings: list[str],
+    unmatched: list[str],
+    host_country: str | None,
+    host_country_unmatched_fallthrough: bool,
+    chosen: ValidatedLocationStrategy | None,
+) -> list[str]:
+    out = list(warnings)
+    if host_country_unmatched_fallthrough and host_country and chosen is not None:
+        out.append(
+            f"stated.host_country '{host_country}' did not match any specific location strategy; "
+            f"resolved '{chosen.slug}' from stated.locations instead (pass --strategy <slug> to override)."
+        )
+    if unmatched:
+        out.append(f"Unmatched stated location(s) with no wiki strategy coverage: {unmatched}.")
+    return out
+
+
 def select_location_strategy(
     analysis: JobAnalysis,
     strategies: list[ValidatedLocationStrategy],
     strategy_override: str | None = None,
 ) -> LocationSelection:
     """Deterministically resolve location strategy (L0-L3) using only JobAnalysis, strategies, and override."""
+    stated = analysis.stated
+    unmatched = _find_unmatched_locations(stated.host_country, stated.locations, strategies)
+
     if strategy_override and strategy_override.strip():
         chosen = _resolve_location_override(strategy_override, strategies)
         reason = f"Explicitly selected via --strategy '{strategy_override}'."
@@ -162,11 +202,11 @@ def select_location_strategy(
             rule_id="L0_cli_override",
             fit_reason=reason,
         )
-        return "resolved", chosen, "L0_cli_override", reason, [cand], True, []
+        return "resolved", chosen, "L0_cli_override", reason, [cand], True, unmatched, []
 
     specific = [s for s in strategies if not s.is_fallback]
     broad = [s for s in strategies if s.is_fallback]
-    stated = analysis.stated
+    host_unmatched_fallthrough = False
 
     if stated.host_country:
         l1_hits = _match_location_pool([stated.host_country], specific)
@@ -179,12 +219,14 @@ def select_location_strategy(
                 f"Multiple specific location strategies matched host_country '{stated.host_country}'",
                 "--strategy",
             )
-            warns = (
+            base_warns = (
                 _host_country_conflict_warnings(stated.host_country, stated.locations, chosen_opt, strategies)
                 if chosen_opt is not None
                 else []
             )
-            return status, chosen_opt, rule, reason, cands, False, warns
+            warns = _append_unmatched_warnings(base_warns, unmatched, stated.host_country, False, chosen_opt)
+            return status, chosen_opt, rule, reason, cands, False, unmatched, warns
+        host_unmatched_fallthrough = True
 
     if stated.locations:
         l2_hits = _match_location_pool(stated.locations, specific)
@@ -197,7 +239,10 @@ def select_location_strategy(
                 f"Multiple specific location strategies matched stated.locations ({stated.locations})",
                 "--strategy",
             )
-            return status, chosen_opt, rule, reason, cands, False, []
+            warns = _append_unmatched_warnings(
+                [], unmatched, stated.host_country, host_unmatched_fallthrough, chosen_opt
+            )
+            return status, chosen_opt, rule, reason, cands, False, unmatched, warns
 
     all_loc_texts = [t for t in [stated.host_country, *stated.locations] if t]
     if all_loc_texts:
@@ -211,14 +256,27 @@ def select_location_strategy(
                 f"Multiple broad regional strategies matched {all_loc_texts}",
                 "--strategy",
             )
-            return status, chosen_opt, rule, reason, cands, False, []
+            warns = _append_unmatched_warnings(
+                [], unmatched, stated.host_country, host_unmatched_fallthrough, chosen_opt
+            )
+            return status, chosen_opt, rule, reason, cands, False, unmatched, warns
 
     avail_slugs = ", ".join(s.slug for s in strategies)
     reason = (
         f"No location strategy matched host_country={stated.host_country!r} or locations={stated.locations}. "
         f"Select explicitly with --strategy <slug> from: {avail_slugs}."
     )
-    return "needs_selection", None, "L_unmatched_requires_selection", reason, _available_options(strategies), False, []
+    warns = _append_unmatched_warnings([], unmatched, stated.host_country, False, None)
+    return (
+        "needs_selection",
+        None,
+        "L_unmatched_requires_selection",
+        reason,
+        _available_options(strategies),
+        False,
+        unmatched,
+        warns,
+    )
 
 
 def _resolve_track_override(override: str, tracks: list[ValidatedTrackStrategy]) -> ValidatedTrackStrategy:
@@ -228,35 +286,6 @@ def _resolve_track_override(override: str, tracks: list[ValidatedTrackStrategy])
             return track
     valid = ", ".join(t.slug for t in tracks)
     raise ValueError(f"Invalid career track override '{override}'. Available tracks: {valid}")
-
-
-def _build_track_advisory_warnings(
-    analysis: JobAnalysis, chosen: ValidatedTrackStrategy, all_tracks: list[ValidatedTrackStrategy]
-) -> list[str]:
-    if chosen.career_stream != "people_management":
-        return []
-    warnings: list[str] = []
-    role = analysis.stated.target_role
-    balance = analysis.inferred.leadership.role_balance
-    exec_tracks = [t.slug for t in all_tracks if t.career_stream == "executive"]
-    if exec_tracks and _SENIOR_EXEC_TITLE_RE.search(role):
-        warnings.append(
-            f"Role title '{role}' carries senior/unit-level phrasing while career_stream/level resolved "
-            f"to '{chosen.slug}'; pass --track {exec_tracks[0]} if executive framing is preferred."
-        )
-    lead_ic_tracks = [
-        t.slug
-        for t in all_tracks
-        if t.career_stream == "professional_ic"
-        and "lead_principal" in t.career_levels
-        and t.org_culture != "startup"
-    ]
-    if lead_ic_tracks and balance == "hands_on_manager":
-        warnings.append(
-            f"role_balance='hands_on_manager' combines hands-on delivery with team management "
-            f"(resolved '{chosen.slug}'); pass --track {lead_ic_tracks[0]} if IC-led technical framing is preferred."
-        )
-    return warnings
 
 
 def _match_track_by_stream_level(
@@ -317,21 +346,14 @@ def select_track_strategy(
 
     if is_startup:
         startup_hits = [
-            (
-                t,
-                f"startup signal (employer_archetype='{inferred.employer_archetype}', target_role='{role}')",
-            )
+            (t, f"startup signal (employer_archetype='{inferred.employer_archetype}', target_role='{role}')")
             for t in tracks
             if t.org_culture == "startup"
         ]
         if startup_hits:
             status, chosen_opt, rule, reason, cands = _resolve_hits(
-                startup_hits,
-                "T1_startup_archetype",
-                "T1_startup_tie",
-                "Resolved",
-                "Multiple startup tracks matched",
-                "--track",
+                startup_hits, "T1_startup_archetype", "T1_startup_tie",
+                "Resolved", "Multiple startup tracks matched", "--track",
             )
             return status, chosen_opt, rule, reason, cands, False, []
 
@@ -341,27 +363,18 @@ def select_track_strategy(
     rule_id, stream_hits = _match_track_by_stream_level(analysis, candidate_pool)
     if stream_hits:
         status, chosen_opt, rule, reason, cands = _resolve_hits(
-            stream_hits,
-            rule_id,
-            f"{rule_id}_tie",
-            "Resolved",
-            "Multiple career tracks matched",
-            "--track",
+            stream_hits, rule_id, f"{rule_id}_tie", "Resolved", "Multiple career tracks matched", "--track"
         )
-        warns = _build_track_advisory_warnings(analysis, chosen_opt, tracks) if chosen_opt else []
+        warns = build_track_advisory_warnings(analysis, chosen_opt, tracks) if chosen_opt else []
         return status, chosen_opt, rule, reason, cands, False, warns
 
     title_hits = _match_track_by_title(role, candidate_pool)
     if title_hits:
         status, chosen_opt, rule, reason, cands = _resolve_hits(
-            title_hits,
-            "T3_role_title_seniority",
-            "T3_role_title_tie",
-            "Resolved",
-            f"Multiple tracks matched role title '{role}'",
-            "--track",
+            title_hits, "T3_role_title_seniority", "T3_role_title_tie",
+            "Resolved", f"Multiple tracks matched role title '{role}'", "--track",
         )
-        warns = _build_track_advisory_warnings(analysis, chosen_opt, tracks) if chosen_opt else []
+        warns = build_track_advisory_warnings(analysis, chosen_opt, tracks) if chosen_opt else []
         return status, chosen_opt, rule, reason, cands, False, warns
 
     avail_slugs = ", ".join(t.slug for t in tracks)
@@ -378,21 +391,45 @@ def build_strategy_decision(
     wiki_dir: Path,
     strategy_override: str | None = None,
     track_override: str | None = None,
+    requirements: list[dict[str, Any]] | None = None,
+    eligibility_constraints: list[dict[str, Any]] | None = None,
 ) -> tuple[StrategyDecision, ValidatedLocationStrategy | None, ValidatedTrackStrategy | None]:
-    """Compute a complete, inspectable StrategyDecision from JobAnalysis + validated wiki strategies."""
+    """Compute a complete, inspectable StrategyDecision from JobAnalysis + Step 1B requirements + wiki strategies."""
     loc_strategies = load_validated_location_strategies(wiki_dir)
     track_strategies = load_validated_track_strategies(wiki_dir)
 
-    loc_status, loc_chosen, loc_rule, loc_reason, loc_cands, loc_ovr, loc_warns = select_location_strategy(
-        analysis, loc_strategies, strategy_override=strategy_override
+    loc_status, loc_chosen, loc_rule, loc_reason, loc_cands, loc_ovr, unmatched, loc_warns = (
+        select_location_strategy(analysis, loc_strategies, strategy_override=strategy_override)
     )
     trk_status, trk_chosen, trk_rule, trk_reason, trk_cands, trk_ovr, trk_warns = select_track_strategy(
         analysis, track_strategies, track_override=track_override
     )
-    venture_pol, venture_rule, venture_reason, timeline_status, compliance_note = select_parallel_venture_policy(
+    brief = (
+        build_positioning_brief(
+            analysis, trk_chosen, track_strategies,
+            requirements=requirements, eligibility_constraints=eligibility_constraints,
+        )
+        if trk_chosen
+        else None
+    )
+    extra_warns: list[str] = []
+    if requirements is None:
+        extra_warns.append(
+            "Step 1B requirements were not supplied; PositioningBrief reflects Step 1A + track strategy only."
+        )
+    conc_pol, conc_rule, conc_reason, timeline_status, compliance_note = select_concurrent_role_policy(
         analysis, trk_chosen
     )
-    directives = build_strategy_directives(loc_chosen, trk_chosen) if (loc_chosen and trk_chosen) else None
+    conc_origin: DirectiveOrigin = (
+        "startup_employer_override"
+        if conc_rule == "V2_early_stage_startup_employer"
+        else "declared_frontmatter"
+    )
+    directives = (
+        build_strategy_directives(loc_chosen, trk_chosen, conc_pol, conc_origin)
+        if (loc_chosen and trk_chosen and conc_pol is not None)
+        else None
+    )
 
     decision = StrategyDecision(
         location_status=loc_status,
@@ -401,30 +438,37 @@ def build_strategy_decision(
         region_reason=loc_reason,
         region_candidates=loc_cands,
         region_override_applied=loc_ovr,
+        unmatched_locations=unmatched,
         track_status=trk_status,
         target_track=trk_chosen.slug if trk_chosen else None,
         track_rule_id=trk_rule,
         track_reason=trk_reason,
         track_candidates=trk_cands,
         track_override_applied=trk_ovr,
-        parallel_venture_policy=venture_pol,
-        parallel_venture_rule_id=venture_rule,
-        parallel_venture_reason=venture_reason,
+        positioning_brief=brief,
+        concurrent_role_policy=conc_pol,
+        concurrent_role_rule_id=conc_rule,
+        concurrent_role_reason=conc_reason,
         timeline_policy_status=timeline_status,
         adr0012_timeline_compliance_note=compliance_note,
         directives=directives,
-        warnings=[*loc_warns, *trk_warns],
+        warnings=[*loc_warns, *trk_warns, *extra_warns],
     )
     return decision, loc_chosen, trk_chosen
 
 
 def node_strategy_selector(state: CVPipelineState) -> dict[str, Any]:
-    """Stage 1 Step 3: Deterministically resolve location/track strategies from JobAnalysis + wiki rules."""
+    """Stage 1 Step 3: Deterministically resolve location/track strategies from JobAnalysis + Step 1B + wiki rules."""
     logger.info("--- STAGE 1C: STRATEGY SELECTOR ---")
     raw_analysis = state.get("job_analysis")
     if not raw_analysis:
         raise ValueError("Strategy selector requires job_analysis from job_analyzer.")
     analysis = JobAnalysis.model_validate(raw_analysis)
+
+    raw_reqs = state.get("requirements")
+    reqs = [r for r in raw_reqs if isinstance(r, dict)] if isinstance(raw_reqs, list) else None
+    raw_eligs = state.get("eligibility_constraints")
+    eligs = [e for e in raw_eligs if isinstance(e, dict)] if isinstance(raw_eligs, list) else None
 
     wiki_dir = get_wiki_dir()
     decision, loc_chosen, trk_chosen = build_strategy_decision(
@@ -432,6 +476,8 @@ def node_strategy_selector(state: CVPipelineState) -> dict[str, Any]:
         wiki_dir=wiki_dir,
         strategy_override=state.get("strategy_override"),
         track_override=state.get("track_override"),
+        requirements=reqs,
+        eligibility_constraints=eligs,
     )
 
     output: dict[str, Any] = {"strategy_decision": decision.model_dump()}
@@ -444,20 +490,6 @@ def node_strategy_selector(state: CVPipelineState) -> dict[str, Any]:
         output["target_track"] = trk_chosen.slug
         output["track_strategy_info"] = trk_chosen.raw_text
         output["track_strategy_metadata"] = TrackStrategy.from_markdown(trk_chosen.raw_text)
-    if decision.parallel_venture_policy is not None:
-        output["parallel_venture_policy"] = decision.parallel_venture_policy
+    if decision.concurrent_role_policy is not None:
+        output["parallel_venture_policy"] = decision.concurrent_role_policy
     return output
-
-
-__all__ = [
-    "ValidatedLocationStrategy",
-    "ValidatedTrackStrategy",
-    "build_strategy_decision",
-    "build_strategy_directives",
-    "load_validated_location_strategies",
-    "load_validated_track_strategies",
-    "node_strategy_selector",
-    "select_location_strategy",
-    "select_parallel_venture_policy",
-    "select_track_strategy",
-]

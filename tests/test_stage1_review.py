@@ -341,17 +341,21 @@ class TestStage1ReviewTool:
         (loc_dir / "netherlands.md").write_text(
             "---\ntype: strategy-location\nregions: [Netherlands, Amsterdam]\n"
             "aliases: [nl, netherlands]\nis_fallback: false\nmax_pages: 3\n"
-            "pdf_template: templates/nl_modern.css\n---\n# NL\n",
+            "page_limit_mode: preferred\n"
+            "section_order: [summary, skills, experience, education, languages]\n"
+            "pdf_template: templates/nl_modern.css\n---\n# NL\n- Direct factual tone.\n",
             encoding="utf-8",
         )
         (trk_dir / "staff-principal.md").write_text(
             "---\ntype: strategy-track\ntitle: Staff & Principal\ncareer_stream: professional_ic\n"
-            "career_levels: [lead_principal]\norg_culture: corporate\n---\n# Staff\n",
+            "career_levels: [lead_principal]\norg_culture: corporate\n"
+            "concurrent_role_policy: primary_focus\n---\n# Staff\n- Emphasize architecture.\n",
             encoding="utf-8",
         )
         (trk_dir / "executive.md").write_text(
             "---\ntype: strategy-track\ntitle: Executive\ncareer_stream: executive\n"
-            "career_levels: [director_vp, c_level]\norg_culture: corporate\n---\n# Exec\n",
+            "career_levels: [director_vp, c_level]\norg_culture: corporate\n"
+            "concurrent_role_policy: primary_focus\n---\n# Exec\n- Enterprise impact.\n",
             encoding="utf-8",
         )
 
@@ -379,17 +383,23 @@ class TestStage1ReviewTool:
         assert (all_dir / STEP_1C_JSON).is_file()
         assert (all_dir / STEP_1C_MD).is_file()
 
-        # --step 1c with override runs 0 LLM calls and produces a distinct diffable folder
+        # --step 1c with override runs 0 LLM calls and produces a distinct diffable folder (chaining from 1B)
         state_1c, json_1c, md_1c = run_step_1c_from_saved_1a(
-            all_dir / STEP_1A_JSON, track_override="executive", tag="exec-ovr", wiki_dir=wiki
+            all_dir / STEP_1B_JSON, track_override="executive", tag="exec-ovr", wiki_dir=wiki
         )
         assert calls == ["1a", "1b"]
         assert state_1c["target_region"] == "netherlands"
         assert state_1c["target_track"] == "executive"
+        assert state_1c["parent_step1b_json"] == str(all_dir / STEP_1B_JSON)
         md_text = render_stage1c_markdown("demo-1c.txt", state_1c)
         assert "Stage 1C — Deterministic Strategy Selection" in md_text
         assert "T0_cli_override" in md_text
         assert "declared_frontmatter" in md_text
+        assert "Job Core Priorities (Top Verified Essential, 1)" in md_text
+        assert "[req-1]" in md_text
+        assert "req-2" not in md_text  # excluded unverified requirement never leaks into PositioningBrief
+        assert "Eligibility / Logistics Gates (1)" in md_text
+        assert "[elig-1]" in md_text
         assert md_1c.read_text(encoding="utf-8") == md_text
 
         diff_text = diff_stage1_runs(all_dir, json_1c.parent)

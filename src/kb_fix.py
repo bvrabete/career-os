@@ -21,12 +21,17 @@ STRATEGY_TRACK_TYPE = "strategy-track"
 CANONICAL_CAREER_STREAMS = ("professional_ic", "people_management", "executive", "operations_support")
 KEY_IS_FALLBACK = "is_fallback"
 KEY_MAX_PAGES = "max_pages"
+KEY_PAGE_LIMIT_MODE = "page_limit_mode"
+KEY_SECTION_ORDER = "section_order"
 KEY_PDF_TEMPLATE = "pdf_template"
 KEY_ALIASES = "aliases"
 KEY_REGIONS = "regions"
 KEY_ORG_CULTURE = "org_culture"
+KEY_CONCURRENT_ROLE_POLICY = "concurrent_role_policy"
 KEY_CAREER_STREAM = "career_stream"
 KEY_CAREER_LEVELS = "career_levels"
+VALID_PAGE_LIMIT_MODES = ("preferred", "hard")
+VALID_CONCURRENT_ROLE_POLICIES = ("primary_focus", "highlight_ventures")
 
 
 @dataclass
@@ -143,6 +148,12 @@ def _find_missing_location_policy_keys(fm: dict[str, Any]) -> list[str]:
     max_pages = fm.get(KEY_MAX_PAGES)
     if not isinstance(max_pages, int) or isinstance(max_pages, bool) or max_pages <= 0:
         missing.append(KEY_MAX_PAGES)
+    page_mode = fm.get(KEY_PAGE_LIMIT_MODE)
+    if not isinstance(page_mode, str) or page_mode.strip().lower() not in VALID_PAGE_LIMIT_MODES:
+        missing.append(KEY_PAGE_LIMIT_MODE)
+    sec_order = fm.get(KEY_SECTION_ORDER)
+    if not isinstance(sec_order, list) or not [s for s in sec_order if str(s).strip()]:
+        missing.append(KEY_SECTION_ORDER)
     pdf_template = fm.get(KEY_PDF_TEMPLATE)
     if not isinstance(pdf_template, str) or not pdf_template.strip():
         missing.append(KEY_PDF_TEMPLATE)
@@ -182,6 +193,9 @@ def _find_missing_track_policy_keys(fm: dict[str, Any]) -> list[str]:
     org_culture = fm.get(KEY_ORG_CULTURE)
     if not isinstance(org_culture, str) or not org_culture.strip():
         missing.append(KEY_ORG_CULTURE)
+    conc_pol = fm.get(KEY_CONCURRENT_ROLE_POLICY)
+    if not isinstance(conc_pol, str) or conc_pol.strip().lower() not in VALID_CONCURRENT_ROLE_POLICIES:
+        missing.append(KEY_CONCURRENT_ROLE_POLICY)
     stream = fm.get(KEY_CAREER_STREAM)
     if not isinstance(stream, str) or stream.strip() not in CANONICAL_CAREER_STREAMS:
         missing.append(KEY_CAREER_STREAM)
@@ -227,7 +241,17 @@ def _parse_interactive_policy_value(key: str, raw_answer: str) -> Any:
         if lowered in ("false", "no", "n"):
             return False
         raise ValueError("is_fallback must be 'true' or 'false'.")
-    if key in (KEY_REGIONS, KEY_ALIASES, KEY_CAREER_LEVELS):
+    if key == KEY_PAGE_LIMIT_MODE:
+        lowered = cleaned.lower()
+        if lowered not in VALID_PAGE_LIMIT_MODES:
+            raise ValueError("page_limit_mode must be 'preferred' or 'hard'.")
+        return lowered
+    if key == KEY_CONCURRENT_ROLE_POLICY:
+        lowered = cleaned.lower()
+        if lowered not in VALID_CONCURRENT_ROLE_POLICIES:
+            raise ValueError("concurrent_role_policy must be 'primary_focus' or 'highlight_ventures'.")
+        return lowered
+    if key in (KEY_REGIONS, KEY_ALIASES, KEY_CAREER_LEVELS, KEY_SECTION_ORDER):
         return [tok.strip() for tok in cleaned.split(",") if tok.strip()]
     return cleaned
 

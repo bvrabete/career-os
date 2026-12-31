@@ -1,21 +1,41 @@
 ---
 type: strategy-location
-title: "EMEA / Remote Strategy"
-regions: [EMEA, Global, EU, Europe, Remote]
-aliases: [emea, europe, eu, global-remote, remote]
+title: EMEA / Remote Strategy
+regions:
+- EMEA
+- Global
+- EU
+- Europe
+- Remote
+aliases:
+- emea
+- europe
+- eu
+- global-remote
+- remote
 is_fallback: true
-focus: [Remote Leadership, Scalability, Distributed Teams]
-pdf_template: "templates/emea_tech.css"
+focus:
+- Remote Leadership
+- Scalability
+- Distributed Teams
+pdf_template: templates/emea_tech.css
 max_pages: 2
-language_locale: "en-GB"
+page_limit_mode: preferred
+section_order:
+- summary
+- skills
+- experience
+- education
+- languages
+language_locale: en-GB
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
   relevance_promotion_threshold: 75
-  render_mode: "compact_bullets"
+  render_mode: compact_bullets
   include_technologies_line: false
 created: 2026-07-05
-updated: 2026-11-30
+updated: '2026-12-31'
 ---
 
 # EMEA / Remote Strategy

@@ -1,14 +1,26 @@
 ---
 type: strategy-track
-title: "Staff & Principal Specialist Track"
+title: Staff & Principal Specialist Track
 career_stream: professional_ic
-career_levels: [lead_principal]
-seniority_levels: [Staff, Principal, Lead Architect, Principal Specialist, Distinguished]
-archetype: "Domain Leadership & Systems Architecture"
-focus: [High Scale, Cross-Team Leverage, Strategic Roadmap, Peer Mentorship, Complex Design]
+career_levels:
+- lead_principal
+seniority_levels:
+- Staff
+- Principal
+- Lead Architect
+- Principal Specialist
+- Distinguished
+archetype: Domain Leadership & Systems Architecture
+focus:
+- High Scale
+- Cross-Team Leverage
+- Strategic Roadmap
+- Peer Mentorship
+- Complex Design
 org_culture: corporate
+concurrent_role_policy: primary_focus
 created: 2026-09-20
-updated: 2026-11-30
+updated: '2026-12-31'
 ---
 
 # Staff & Principal Specialist Track

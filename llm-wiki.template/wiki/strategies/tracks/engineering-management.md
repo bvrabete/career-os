@@ -1,14 +1,27 @@
 ---
 type: strategy-track
-title: "People & Delivery Management Track"
+title: People & Delivery Management Track
 career_stream: people_management
-career_levels: [manager, director_vp]
-seniority_levels: [Manager, Senior Manager, Engineering Manager, Department Manager]
-archetype: "People Leadership & Operational Delivery"
-focus: [Team Delivery, Hiring, Mentorship, Performance Management, Org Topology, Stakeholder Alignment]
+career_levels:
+- manager
+- director_vp
+seniority_levels:
+- Manager
+- Senior Manager
+- Engineering Manager
+- Department Manager
+archetype: People Leadership & Operational Delivery
+focus:
+- Team Delivery
+- Hiring
+- Mentorship
+- Performance Management
+- Org Topology
+- Stakeholder Alignment
 org_culture: corporate
+concurrent_role_policy: primary_focus
 created: 2026-09-20
-updated: 2026-11-30
+updated: '2026-12-31'
 ---
 
 # People & Delivery Management Track

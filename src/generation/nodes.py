@@ -102,9 +102,9 @@ def node_analyzer(state: CVPipelineState) -> dict[str, Any]:
         wiki_dir=wiki_dir,
     )
     parallel_venture_policy = (
-        "highlight_entrepreneurial"
+        "highlight_ventures"
         if track == "startup-founding-engineer" or analysis.inferred.employer_archetype == "early_stage_startup"
-        else "strict_single_timeline"
+        else "primary_focus"
     )
 
     strategy_override = state.get("strategy_override", "")
@@ -144,12 +144,12 @@ def node_retriever(state: CVPipelineState) -> dict[str, Any]:
     selected_content, retrieved_exp_slugs = retrieve_raw_experiences(
         wiki_dir=wiki_dir,
         org_culture=track_obj.org_culture,
-        parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
+        parallel_venture_policy=str(state.get("parallel_venture_policy") or "primary_focus"),
     )
     typed_exp_records, _ = retrieve_typed_experiences(
         wiki_dir=wiki_dir,
         org_culture=track_obj.org_culture,
-        parallel_venture_policy=str(state.get("parallel_venture_policy") or "strict_single_timeline"),
+        parallel_venture_policy=str(state.get("parallel_venture_policy") or "primary_focus"),
     )
     education_content = retrieve_and_deduplicate_education(wiki_dir)
     typed_education = [item.model_dump() for item in retrieve_typed_education(wiki_dir)]

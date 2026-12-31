@@ -436,7 +436,7 @@ def retrieve_and_score_experiences(
     max_pages: int = 1,
     target_track: str = "engineering-management",
     org_culture: str = "corporate",
-    parallel_venture_policy: str = "strict_single_timeline",
+    parallel_venture_policy: str = "primary_focus",
 ) -> tuple[list[str], list[str]]:
     """Retrieve, score, deduplicate, resolve timeline conflicts, and smart-compress candidate experiences."""
     score_template = _resolve_prompt("retriever_score.txt")
@@ -452,7 +452,7 @@ def retrieve_and_score_experiences(
     deduplicated = _deduplicate_scored_experiences(scored)
     scoring_cfg = kb_config.get_scoring_config()
     min_contract_score = int(scoring_cfg.get("MIN_CONCURRENT_CONTRACT_SCORE", 25))
-    effective_policy = "highlight_entrepreneurial" if org_culture == "startup" else parallel_venture_policy
+    effective_policy = "highlight_ventures" if org_culture == "startup" else parallel_venture_policy
     deduplicated = resolve_timeline_conflicts(
         deduplicated,
         parallel_venture_policy=effective_policy,

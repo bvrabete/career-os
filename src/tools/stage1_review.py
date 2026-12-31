@@ -135,22 +135,34 @@ def _update_latest_pointer(jd_root: Path, key: str, target_file: Path) -> None:
     pointer_path.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def resolve_latest_step1a(out_dir: Path, jd_stem: str) -> Path:
-    """Resolve the latest saved 1a_job_analysis.json path from <out_dir>/<jd_stem>/latest.json."""
+def _resolve_latest_pointer(out_dir: Path, jd_stem: str, key: str) -> Path | None:
+    """Resolve one pointer key from <out_dir>/<jd_stem>/latest.json if present and existing."""
     jd_root = validate_path(out_dir / jd_stem)
     pointer_path = validate_path(jd_root / LATEST_JSON)
     if not pointer_path.is_file():
-        raise FileNotFoundError(
-            f"No {LATEST_JSON} found under {jd_root}. Run Step 1A first or pass --from-step1a explicitly."
-        )
+        return None
     data = json.loads(pointer_path.read_text(encoding="utf-8"))
-    rel_1a = data.get("latest_1a") if isinstance(data, dict) else None
-    if not rel_1a:
-        raise FileNotFoundError(f"{pointer_path} does not contain 'latest_1a'.")
-    resolved = validate_path(jd_root / str(rel_1a))
-    if not resolved.is_file():
-        raise FileNotFoundError(f"Latest Step 1A artifact not found: {resolved}")
+    rel = data.get(key) if isinstance(data, dict) else None
+    if not rel:
+        return None
+    resolved = validate_path(jd_root / str(rel))
+    return resolved if resolved.is_file() else None
+
+
+def resolve_latest_step1a(out_dir: Path, jd_stem: str) -> Path:
+    """Resolve the latest saved 1a_job_analysis.json path from <out_dir>/<jd_stem>/latest.json."""
+    resolved = _resolve_latest_pointer(out_dir, jd_stem, "latest_1a")
+    if resolved is None:
+        jd_root = validate_path(out_dir / jd_stem)
+        raise FileNotFoundError(
+            f"No valid 'latest_1a' artifact found under {jd_root}. Run Step 1A first or pass --from-step1a."
+        )
     return resolved
+
+
+def resolve_latest_step1b(out_dir: Path, jd_stem: str) -> Path | None:
+    """Resolve latest saved 1b_requirements.json path from latest.json if present; return None otherwise."""
+    return _resolve_latest_pointer(out_dir, jd_stem, "latest_1b")
 
 
 def save_step_state(json_path: Path, state: dict[str, Any]) -> Path:
@@ -261,12 +273,17 @@ def run_step_1c_from_saved_1a(
     wiki_dir: Path | None = None,
     run_dir: Path | None = None,
 ) -> tuple[dict[str, Any], Path, Path]:
-    """Load saved Step 1A JSON and run deterministic Stage 1C strategy selection (zero LLM tokens)."""
-    state_1a = load_step_state(step1a_json_path)
-    raw_analysis = state_1a.get("job_analysis")
+    """Load saved Step 1B (preferred, includes 1A+1B) or Step 1A JSON and run 0-token Stage 1C."""
+    saved_state = load_step_state(step1a_json_path)
+    raw_analysis = saved_state.get("job_analysis")
     if not raw_analysis:
-        raise ValueError(f"Saved Step 1A state lacks job_analysis: {step1a_json_path}")
+        raise ValueError(f"Saved Stage 1 state lacks job_analysis: {step1a_json_path}")
     analysis = JobAnalysis.model_validate(raw_analysis)
+
+    raw_reqs = saved_state.get("requirements")
+    reqs = [r for r in raw_reqs if isinstance(r, dict)] if isinstance(raw_reqs, list) else None
+    raw_eligs = saved_state.get("eligibility_constraints")
+    eligs = [e for e in raw_eligs if isinstance(e, dict)] if isinstance(raw_eligs, list) else None
 
     resolved_wiki = wiki_dir if wiki_dir is not None else get_wiki_dir()
     jd_root = _guard_not_in_wiki_applications(_infer_jd_root_from_1a_json(step1a_json_path), resolved_wiki)
@@ -276,6 +293,8 @@ def run_step_1c_from_saved_1a(
         wiki_dir=resolved_wiki,
         strategy_override=strategy_override,
         track_override=track_override,
+        requirements=reqs,
+        eligibility_constraints=eligs,
     )
 
     fp = _strategy_files_fingerprint(resolved_wiki, strategy_override, track_override)
@@ -285,10 +304,12 @@ def run_step_1c_from_saved_1a(
         else _create_immutable_run_dir(jd_root, "1c", fp, tag=tag)
     )
 
+    is_1b_input = reqs is not None
     state_1c: dict[str, Any] = {
-        "jd_source_path": state_1a.get("jd_source_path"),
+        "jd_source_path": saved_state.get("jd_source_path"),
         "run_id": target_run_dir.name,
-        "parent_step1a_json": str(step1a_json_path),
+        "parent_step1a_json": str(saved_state.get("parent_step1a_json") or step1a_json_path),
+        "parent_step1b_json": str(step1a_json_path) if is_1b_input else None,
         "wiki_dir": str(resolved_wiki),
         "strategy_override": strategy_override,
         "track_override": track_override,
@@ -299,10 +320,10 @@ def run_step_1c_from_saved_1a(
         state_1c["pdf_template"] = loc_chosen.pdf_template
     if trk_chosen is not None:
         state_1c["target_track"] = trk_chosen.slug
-    if decision.parallel_venture_policy is not None:
-        state_1c["parallel_venture_policy"] = decision.parallel_venture_policy
+    if decision.concurrent_role_policy is not None:
+        state_1c["parallel_venture_policy"] = decision.concurrent_role_policy
 
-    jd_label = Path(str(state_1a.get("jd_source_path") or jd_root.name)).name
+    jd_label = Path(str(saved_state.get("jd_source_path") or jd_root.name)).name
     json_path = save_step_state(target_run_dir / STEP_1C_JSON, state_1c)
     md_path = validate_path(target_run_dir / STEP_1C_MD)
     md_path.write_text(render_stage1c_markdown(jd_label, state_1c), encoding="utf-8")
@@ -355,11 +376,11 @@ def _run_shared_stage1_bundle(
     _, json_1a, md_1a = run_step_1a_and_save(
         jd_path, out_dir=out_dir, tag=tag, wiki_dir=wiki_dir, run_dir=shared_dir
     )
-    _, _, md_1b = run_step_1b_from_saved_1a(json_1a, tag=tag, wiki_dir=wiki_dir, run_dir=shared_dir)
+    _, json_1b, md_1b = run_step_1b_from_saved_1a(json_1a, tag=tag, wiki_dir=wiki_dir, run_dir=shared_dir)
     md_parts = [md_1a.read_text(encoding="utf-8"), md_1b.read_text(encoding="utf-8")]
     if include_1c:
         _, _, md_1c = run_step_1c_from_saved_1a(
-            json_1a,
+            json_1b,
             strategy_override=strategy_override,
             track_override=track_override,
             tag=tag,
@@ -406,9 +427,10 @@ def run_stage1_cli(
             _, json_1b, _ = run_step_1b_from_saved_1a(saved_1a, tag=tag, wiki_dir=wiki_dir)
             written_dirs.append(json_1b.parent)
         elif step == "1c":
-            saved_1a = resolve_latest_step1a(out_dir, jd_path.stem)
+            saved_1b = resolve_latest_step1b(out_dir, jd_path.stem)
+            saved_input = saved_1b if saved_1b is not None else resolve_latest_step1a(out_dir, jd_path.stem)
             _, json_1c, _ = run_step_1c_from_saved_1a(
-                saved_1a,
+                saved_input,
                 strategy_override=strategy_override,
                 track_override=track_override,
                 tag=tag,

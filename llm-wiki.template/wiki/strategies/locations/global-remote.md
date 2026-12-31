@@ -20,7 +20,14 @@ focus:
 - High Impact
 pdf_template: templates/base.css
 max_pages: 2
-language_locale: "en-GB"
+page_limit_mode: preferred
+section_order:
+- summary
+- skills
+- experience
+- education
+- languages
+language_locale: en-GB
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
@@ -28,7 +35,7 @@ earlier_career_policy:
   render_mode: compact_bullets
   include_technologies_line: false
 created: 2026-09-20
-updated: 2026-09-20
+updated: '2026-12-31'
 ---
 
 # Global / Worldwide Remote Strategy

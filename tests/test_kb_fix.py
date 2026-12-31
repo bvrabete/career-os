@@ -56,6 +56,8 @@ class TestKbFix:
         # Missing policy keys are NEVER silently inferred
         assert "pdf_template" in mig.missing_policy_keys
         assert "is_fallback" in mig.missing_policy_keys
+        assert "page_limit_mode" in mig.missing_policy_keys
+        assert "section_order" in mig.missing_policy_keys
         # Missing aliases is flagged separately as a matching-affecting proposal, never applied silently
         assert mig.proposed_alias_stem == "emea"
         assert "aliases" in mig.matching_review_keys
@@ -68,6 +70,8 @@ class TestKbFix:
                 "title": "Netherlands",
                 "region": ["Netherlands", "Amsterdam"],
                 "max_pages": 3,
+                "page_limit_mode": "preferred",
+                "section_order": ["summary", "skills", "experience", "education", "languages"],
                 "pdf_template": "templates/nl_modern.css",
                 "is_fallback": False,
             },
@@ -92,6 +96,8 @@ class TestKbFix:
                 "title": "Remote",
                 "regions": ["Remote"],
                 "max_pages": 2,
+                "page_limit_mode": "preferred",
+                "section_order": ["summary", "skills", "experience", "education", "languages"],
                 "pdf_template": "templates/base.css",
             },
         )
@@ -122,7 +128,12 @@ class TestKbFix:
         migrations = audit_and_plan_strategy_fixes(tmp_path)
 
         assert len(migrations) == 1
-        assert set(migrations[0].missing_policy_keys) == {"org_culture", "career_stream", "career_levels"}
+        assert set(migrations[0].missing_policy_keys) == {
+            "org_culture",
+            "concurrent_role_policy",
+            "career_stream",
+            "career_levels",
+        }
 
     def test_unwritable_file_is_reported_cleanly_without_crashing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -135,6 +146,8 @@ class TestKbFix:
                 "region": ["France"],
                 "aliases": ["france"],
                 "max_pages": 2,
+                "page_limit_mode": "preferred",
+                "section_order": ["summary", "skills", "experience", "education"],
                 "pdf_template": "templates/base.css",
                 "is_fallback": False,
             },
@@ -162,6 +175,8 @@ class TestKbFix:
                 "aliases": ["emea", "europe"],
                 "is_fallback": True,
                 "max_pages": 2,
+                "page_limit_mode": "preferred",
+                "section_order": ["summary", "skills", "experience", "education", "languages"],
                 "pdf_template": "templates/base.css",
             },
         )
@@ -173,6 +188,7 @@ class TestKbFix:
                 "career_stream": "professional_ic",
                 "career_levels": ["senior"],
                 "org_culture": "corporate",
+                "concurrent_role_policy": "primary_focus",
             },
         )
 
@@ -198,7 +214,18 @@ class TestKbFix:
         assert "Missing required policy keys" in rendered
         assert "Matching-affecting review required: aliases" in rendered
 
-        answers = iter(["2", "templates/base.css", "false", "spain, es", "corporate", "professional_ic", "senior, lead_principal"])
+        answers = iter([
+            "2",
+            "preferred",
+            "summary, skills, experience, education",
+            "templates/base.css",
+            "false",
+            "spain, es",
+            "corporate",
+            "primary_focus",
+            "professional_ic",
+            "senior, lead_principal",
+        ])
         applied = run_kb_fix(
             tmp_path,
             dry_run=False,
@@ -217,6 +244,6 @@ class TestKbFix:
         with pytest.raises(ValueError, match="positive integer"):
             run_kb_fix(tmp_path, dry_run=False, non_interactive=False, input_fn=lambda _p: "0")
 
-        answers = iter(["2", "templates/base.css", "maybe"])
+        answers = iter(["2", "preferred", "summary, experience", "templates/base.css", "maybe"])
         with pytest.raises(ValueError, match="is_fallback"):
             run_kb_fix(tmp_path, dry_run=False, non_interactive=False, input_fn=lambda _p: next(answers))

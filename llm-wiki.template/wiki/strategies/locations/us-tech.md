@@ -1,21 +1,41 @@
 ---
 type: strategy-location
-title: "US Concise Strategy"
-regions: [USA, United States, North America, San Francisco, New York, Seattle, Austin]
-aliases: [us, usa, us-tech, north-america]
+title: US Concise Strategy
+regions:
+- USA
+- United States
+- North America
+- San Francisco
+- New York
+- Seattle
+- Austin
+aliases:
+- us
+- usa
+- us-tech
+- north-america
 is_fallback: false
-focus: [Metric-Driven Impact, Action Verbs, High Density]
-pdf_template: "templates/base.css"
+focus:
+- Metric-Driven Impact
+- Action Verbs
+- High Density
+pdf_template: templates/base.css
 max_pages: 1
-language_locale: "en-US"
+page_limit_mode: hard
+section_order:
+- summary
+- skills
+- experience
+- education
+language_locale: en-US
 earlier_career_policy:
   cutoff_years_since_end: 15
   anchor_tenure_min_years: 5
   relevance_promotion_threshold: 75
-  render_mode: "relevant_only"
+  render_mode: relevant_only
   include_technologies_line: false
 created: 2026-09-20
-updated: 2026-11-30
+updated: '2026-12-31'
 ---
 
 # US Concise Strategy
