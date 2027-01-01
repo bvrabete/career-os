@@ -17,6 +17,21 @@ from schemas.analysis_models import (
     StatedJobFacts,
     StatedRequirementLevel,
 )
+from schemas.assessment_models import (
+    AssessmentSourcePassage,
+    AttributionStatus,
+    EvidenceAssessmentLink,
+    EvidenceRole,
+    InspectionDepth,
+    LinkedAssetSource,
+    OverallMatchType,
+    PassageSourceKind,
+    PassageSupportType,
+    RoleAssessmentInputBundle,
+    RoleAssessmentOutput,
+    RoleRequirementAssessment,
+    Stage2FailedFeasibilityRecord,
+)
 from schemas.config_models import (
     AppConfig,
     ApplicationRecord,
@@ -111,6 +126,19 @@ from schemas.wiki_models import (
 )
 
 __all__ = [
+    "AssessmentSourcePassage",
+    "AttributionStatus",
+    "EvidenceAssessmentLink",
+    "EvidenceRole",
+    "InspectionDepth",
+    "LinkedAssetSource",
+    "OverallMatchType",
+    "PassageSourceKind",
+    "PassageSupportType",
+    "RoleAssessmentInputBundle",
+    "RoleAssessmentOutput",
+    "RoleRequirementAssessment",
+    "Stage2FailedFeasibilityRecord",
     "AppConfig",
     "ApplicationRecord",
     "CatalogMetadata",

@@ -1,0 +1,233 @@
+"""Exact raw-file character/line span extraction and snapshot resolution helpers for Stage 2A bundles."""
+
+from dataclasses import dataclass, field
+from hashlib import sha256
+from pathlib import Path
+import re
+
+from kb_validate_body import (
+    ATTRIBUTION_TAG_RE,
+    BULLET_START_RE,
+    HEADING_RE,
+    STATUS_TAG_RE,
+)
+from schemas.assessment_models import AssessmentSourcePassage, PassageSourceKind
+from utils import validate_path
+
+NARRATIVE_HEADING_RE = re.compile(r"^narrative\s*&\s*reflections$", re.IGNORECASE)
+
+
+def sha256_text(text: str) -> str:
+    """Return lowercase SHA-256 hex digest of UTF-8 text."""
+    return sha256(text.encode("utf-8")).hexdigest()
+
+
+def make_passage_id(
+    bundle_role_slug: str,
+    snapshot_rel_path: str,
+    section_path: list[str],
+    start_char: int,
+    end_char: int,
+    verbatim_text: str,
+) -> str:
+    """Build deterministic passage_id unique across duplicate text, nested headings, and reordered sections."""
+    payload = (
+        f"{bundle_role_slug}::{snapshot_rel_path}::{' > '.join(section_path)}::"
+        f"{start_char}:{end_char}::{verbatim_text}"
+    )
+    return "psg_" + sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def build_line_offsets(raw_text: str) -> list[tuple[int, int, int, str]]:
+    """Return list of (1-indexed line_no, start_char, end_char_without_eol, line_content_without_eol)."""
+    rows: list[tuple[int, int, int, str]] = []
+    pos = 0
+    for idx, raw_line in enumerate(raw_text.splitlines(keepends=True), start=1):
+        stripped_eol = raw_line.rstrip("\r\n")
+        rows.append((idx, pos, pos + len(stripped_eol), stripped_eol))
+        pos += len(raw_line)
+    return rows
+
+
+def find_frontmatter_end_line(line_rows: list[tuple[int, int, int, str]]) -> int:
+    """Return the 1-indexed line number of the closing '---' frontmatter fence, or 0 if none."""
+    if not line_rows or line_rows[0][3].strip() != "---":
+        return 0
+    for line_no, _s, _e, content in line_rows[1:]:
+        if content.strip() == "---":
+            return line_no
+    return 0
+
+
+def locate_context_card_yaml_span(
+    raw_text: str,
+    line_rows: list[tuple[int, int, int, str]],
+) -> tuple[int, int, int, int]:
+    """Return (start_line, end_line, start_char, end_char) of the raw YAML 'context_card:' block."""
+    fm_end = find_frontmatter_end_line(line_rows)
+    if fm_end <= 1:
+        raise ValueError("Cannot locate YAML frontmatter block for context_card.")
+    start_idx: int | None = None
+    for idx in range(1, fm_end - 1):
+        if re.match(r"^context_card\s*:", line_rows[idx][3]):
+            start_idx = idx
+            break
+    if start_idx is None:
+        raise ValueError("Cannot locate raw 'context_card:' block in YAML frontmatter.")
+    end_idx = start_idx
+    for idx in range(start_idx + 1, fm_end - 1):
+        content = line_rows[idx][3]
+        if content.strip() and not content[0].isspace():
+            break
+        if content.strip():
+            end_idx = idx
+    start_line, start_char, _, _ = line_rows[start_idx]
+    end_line, _, end_char, _ = line_rows[end_idx]
+    if not raw_text[start_char:end_char].strip():
+        raise ValueError("Located context_card YAML span is empty.")
+    return start_line, end_line, start_char, end_char
+
+
+def classify_linked_section_kind(section_path: list[str]) -> PassageSourceKind:
+    """Map an H2 heading inside a linked asset to its canonical PassageSourceKind."""
+    h2 = ""
+    for heading in section_path:
+        if heading.startswith("## "):
+            h2 = heading[3:].strip().lower()
+            break
+    mapping: dict[str, PassageSourceKind] = {
+        "context & system overview": "linked_overview",
+        "overview": "linked_overview",
+        "abstract": "linked_overview",
+        "summary": "linked_overview",
+        "candidate contributions": "linked_candidate_contributions",
+        "contribution & outcomes": "linked_candidate_contributions",
+        "quantified impact & results": "linked_impact",
+        "team, partner & limitations": "linked_team_limitations",
+        "technical architecture": "linked_architecture",
+        "tech stack & architecture": "linked_architecture",
+    }
+    return mapping.get(h2, "linked_other")
+
+
+def extract_inline_tags(text: str) -> tuple[str | None, str | None]:
+    """Parse canonical [status: ...] and [attribution: ...] tags from a passage's first line."""
+    first_line = text.splitlines()[0] if text else ""
+    s_match = STATUS_TAG_RE.search(first_line)
+    a_match = ATTRIBUTION_TAG_RE.search(first_line)
+    return (
+        s_match.group(1).lower() if s_match else None,
+        a_match.group(1).lower() if a_match else None,
+    )
+
+
+@dataclass
+class _BlockScanState:
+    """Mutable cursor for extracting exact character spans of Markdown blocks."""
+
+    raw_text: str
+    exclude_narrative: bool
+    blocks: list[tuple[list[str], int, int, int, int]] = field(default_factory=list)
+    excluded_headings: list[str] = field(default_factory=list)
+    heading_stack: list[tuple[int, str]] = field(default_factory=list)
+    in_fence: bool = False
+    skip_level: int | None = None
+    cur_kind: str = ""
+    cur_start_line: int = 0
+    cur_end_line: int = 0
+    cur_start_char: int = 0
+    cur_end_char: int = 0
+    cur_section_path: list[str] = field(default_factory=list)
+
+    def flush(self) -> None:
+        if self.cur_kind and self.cur_end_char > self.cur_start_char:
+            if self.raw_text[self.cur_start_char : self.cur_end_char].strip():
+                self.blocks.append(
+                    (
+                        list(self.cur_section_path),
+                        self.cur_start_line,
+                        self.cur_end_line,
+                        self.cur_start_char,
+                        self.cur_end_char,
+                    )
+                )
+        self.cur_kind = ""
+
+    def current_path(self) -> list[str]:
+        return [text for _lvl, text in self.heading_stack] or ["(document root)"]
+
+    def handle_heading(self, level: int, title: str) -> None:
+        self.flush()
+        if self.skip_level is not None and level <= self.skip_level:
+            self.skip_level = None
+        self.heading_stack = [(h_lvl, h_txt) for h_lvl, h_txt in self.heading_stack if h_lvl < level]
+        self.heading_stack.append((level, f"{'#' * level} {title}"))
+        if self.exclude_narrative and level == 2 and NARRATIVE_HEADING_RE.match(title):
+            self.skip_level = level
+            self.excluded_headings.append(f"## {title}")
+
+    def handle_body_line(self, line_no: int, s_char: int, e_char: int, content: str) -> None:
+        if not content[0].isspace() and BULLET_START_RE.match(content):
+            self.flush()
+            self.cur_kind = "bullet"
+            self.cur_start_line, self.cur_end_line = line_no, line_no
+            self.cur_start_char, self.cur_end_char = s_char, e_char
+            self.cur_section_path = self.current_path()
+            return
+        if self.cur_kind == "bullet" and content[0].isspace():
+            self.cur_end_line, self.cur_end_char = line_no, e_char
+            return
+        if self.cur_kind == "bullet":
+            self.flush()
+        if not self.cur_kind:
+            self.cur_kind = "paragraph"
+            self.cur_start_line, self.cur_start_char = line_no, s_char
+            self.cur_section_path = self.current_path()
+        self.cur_end_line, self.cur_end_char = line_no, e_char
+
+
+def extract_markdown_blocks(
+    raw_text: str,
+    line_rows: list[tuple[int, int, int, str]],
+    start_after_line: int,
+    exclude_narrative: bool = False,
+) -> tuple[list[tuple[list[str], int, int, int, int]], list[str]]:
+    """Extract verbatim claim-bearing block spans (section_path, start_line, end_line, start_char, end_char)."""
+    state = _BlockScanState(raw_text=raw_text, exclude_narrative=exclude_narrative)
+    for line_no, s_char, e_char, content in line_rows:
+        if line_no <= start_after_line:
+            continue
+        stripped = content.strip()
+        if stripped.startswith("```"):
+            state.in_fence = not state.in_fence
+            if state.cur_kind:
+                state.cur_end_line, state.cur_end_char = line_no, e_char
+            continue
+        if state.in_fence:
+            if state.cur_kind:
+                state.cur_end_line, state.cur_end_char = line_no, e_char
+            continue
+        h_match = HEADING_RE.match(content)
+        if h_match:
+            state.handle_heading(len(h_match.group(1)), h_match.group(2).strip())
+            continue
+        if state.skip_level is not None:
+            continue
+        if not stripped or stripped == "---":
+            state.flush()
+            continue
+        state.handle_body_line(line_no, s_char, e_char, content)
+    state.flush()
+    return state.blocks, state.excluded_headings
+
+
+def resolve_passage_from_snapshot(run_dir: Path, passage: AssessmentSourcePassage) -> str:
+    """Resolve a passage's exact character span from the saved run snapshot and assert verbatim equality."""
+    safe_file = validate_path(run_dir / passage.snapshot_rel_path)
+    raw_text = safe_file.read_text(encoding="utf-8")
+    extracted = raw_text[passage.start_char : passage.end_char]
+    if extracted != passage.verbatim_text:
+        raise ValueError(
+            f"Snapshot span mismatch for passage '{passage.passage_id}' at {passage.source_ref}."
+        )
+    return extracted

@@ -15,17 +15,24 @@ SCHEMA REFERENCE (Patent Page):
 ### Patent Page
 ---
 type: patent
-title: "Patent Title"
-id: "Patent ID"
-inventors: ["<Inventor Full Name>"]
-organization: "[[entity-slug]]"
-related_experience: "[[experience-slug]]"
-link: "URL to patent"
-skills: ["skill-slug"]
-sources: ["source-file.pdf"]
-created: "YYYY-MM-DD"
-updated: "YYYY-MM-DD"
+title: "<string: patent title>"
+id: "<string: patent identifier>"
+inventors: ["<string: inventor full name>"]
+organization: "[[<entity-slug>]]"
+related_experience: "[[<experience-slug>]]"
+filed: "<YYYY-MM-DD or empty string if unknown>"
+granted: "<YYYY-MM-DD or empty string if pending/unknown>"
+contribution_period: null
+link: "<string: URL to patent record>"
+skills: ["<skill-slug>"]
+sources: ["<source-filename>"]
+created: "<YYYY-MM-DD>"
+updated: "<YYYY-MM-DD>"
 ---
+
+Note on patent dates:
+- Record the filing and grant dates that are known; leave `contribution_period` as `null` when not explicitly stated in the source.
+- Filing or grant dates occurring after employment ended are valid and must be recorded accurately as stated in the source.
 
 # [Patent Title]
 
