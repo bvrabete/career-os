@@ -46,6 +46,7 @@ hr-review-triage = "tools.hr_review_triage:main"
 cv-bench = "tools.cv_bench:main"
 kb-cleanup = "kb_cleanup:main"
 kb-fix = "kb_fix:main"
+kb-validate = "kb_validate:main"
 stage1-review = "tools.stage1_review:main"
 kb-skills-sync = "kb_skills_sync:main"
 

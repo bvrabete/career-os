@@ -124,6 +124,20 @@ related_experience: "[[experience-slug]]"
 dates:
   start: "2022-01-01"
   end: "2023-06-01"
+contribution_dates:
+  start: "2022-01-01"
+  end: "2023-06-01"
+delivery_status: "delivered" # delivered | in_progress | planned | proposed | mixed | unknown
+status_notes: null # Required when delivery_status is 'mixed' or 'unknown'
+candidate_attribution: "lead_or_architect" # primary_author | lead_or_architect | shared_contributor | reviewer_or_sponsor | system_context_only | unknown
+attribution_notes: null # Required when candidate_attribution is 'unknown'
+context_card: # Required when candidate_attribution is 'system_context_only'; optional discovery aid otherwise
+  summary: "Concise source-backed overview of system/initiative scope."
+  domains: ["distributed-systems"]
+  key_systems: ["API Gateway", "Event Bus"]
+  scale_metrics: []
+  limitations: []
+  body_sha256: "<64-char lowercase sha256 of normalized markdown body>"
 skills: ["kubernetes", "kafka"]
 tags: ["architecture", "distributed-systems", "microservices", "performance", "migration"]
 sources: ["architecture-whitepaper.md"]
@@ -142,7 +156,9 @@ id: "US-12345678-B2"
 inventors: ["Jane Doe", "Co-Inventor"]
 organization: "[[entity-slug]]"
 related_experience: "[[experience-slug]]"
-grant_date: "2021-02-01"
+filed: "2018-06-01"
+granted: "2021-02-01"
+contribution_period: null # Optional source-backed DateSpan; may remain omitted/unknown
 link: "https://patents.google.com/patent/US12345678B2"
 skills: ["distributed-systems", "iot"]
 sources: ["patent-filing.pdf"]
@@ -186,9 +202,12 @@ repo_url: "https://github.com/example/project"
 demo_url: "https://example.com"
 organization: "[[entity-slug]]"
 related_experience: "[[experience-slug]]"
-dates:
+tenures: [] # Multi-role projects list all linked experiences and declare tenure_scopes
+dates: # Project/initiative actual lifespan (may precede or outlive employment)
   start: "2023-01-01"
   end: "Present"
+contribution_dates: null # Optional role-specific contribution span for single-role projects
+tenure_scopes: [] # Required when linked to multiple experiences: [{experience, contribution_dates, candidate_attribution, summary}]
 skills: ["python", "langgraph"]
 domains: ["Developer Tools", "AI"]
 sources: ["jane-doe-resume-2026.pdf"]
@@ -323,17 +342,30 @@ Every experience file must follow this structural layout. Note that STAR achieve
 
 ### Case Study Template (`wiki/case-studies/`)
 
+Required canonical H2 sections depend on `candidate_attribution`:
+- Always required: `## Context & System Overview`.
+- Required when `candidate_attribution` is `primary_author`, `lead_or_architect`, `shared_contributor`, or `reviewer_or_sponsor`: `## Candidate Contributions`, `## Quantified Impact & Results`, and `## Team, Partner & Limitations`.
+- Required when `candidate_attribution` is `unknown`: `## Team, Partner & Limitations` (`## Candidate Contributions` is not forced).
+- Optional (Total Recall): `## Technical Architecture`.
+- Item-level enforcement: when `delivery_status` is `mixed`, every top-level bullet or prose paragraph under `## Candidate Contributions` and `## Quantified Impact & Results` must carry `[status: delivered|in_progress|planned|proposed|unknown]`. When `candidate_attribution` is `shared_contributor`, every top-level bullet or prose paragraph under `## Candidate Contributions` must carry `[attribution: candidate_personal|shared_or_team|partner_or_external|unknown]`. Nested sub-bullets inherit their tagged parent unless overridden.
+
 ```markdown
 # Technical Case Study Title
 
-## Context & Problem
-[Problem description and architectural constraints]
+## Context & System Overview
+[Problem description, business/system context, and architectural constraints]
 
-## Architecture & Technical Implementation
-[Detailed technical architecture, patterns, components, and code/design decisions]
+## Candidate Contributions
+- [status: delivered] [attribution: candidate_personal] [Explicit personal actions, decisions, authored artifacts, or leadership scope]
+
+## Technical Architecture
+[Optional detailed technical architecture, patterns, components, and code/design decisions]
 
 ## Quantified Impact & Results
-[Measurable metrics, benchmarks, SLA improvements, cost savings]
+- [status: delivered] [Source-backed metrics, benchmarks, SLA improvements, or explicit note when metrics are unmeasured]
+
+## Team, Partner & Limitations
+[Colleague/partner ownership boundaries, delivery status caveats, and limitations]
 ```
 
 ### Education Template (`wiki/education/`)
@@ -410,5 +442,6 @@ Every experience file must follow this structural layout. Note that STAR achieve
 ## Cross-referencing Rules
 
 - Always wrap `[[page-slug]]` links in double quotes inside YAML frontmatter (`"[[page-slug]]"`).
-- Every experience must link to an `"[[entity-slug]]"` representing the organization, and list its child `case_studies`, `projects`, `patents`, and `notes`.
-- Every case study, corporate project, and patent links back to its parent experience via `related_experience: "[[experience-slug]]"`.
+- The asset's own source-backed frontmatter (`related_experience`, `tenure`, `tenure_scopes`) is authoritative for role ownership; experience frontmatter lists (`case_studies`, `projects`, `patents`, `publications`) serve as the synced reverse index.
+- Every experience must link to an `"[[entity-slug]]"` representing the organization. Zero linked case studies on a role is a valid state.
+- Validate wiki inputs with `uv run kb-validate` before running Stage 2A evidence assessment. Only declared contribution spans (`contribution_dates` / `tenure_scopes[].contribution_dates`) are validated against employment tenure; initiative/project lifespans (`dates`), patent filing/grant dates, and publication dates are never rejected solely for extending beyond employment.

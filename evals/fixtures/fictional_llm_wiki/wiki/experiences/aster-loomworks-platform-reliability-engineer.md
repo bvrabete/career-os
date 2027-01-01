@@ -12,6 +12,7 @@ skills: ["python", "postgresql", "aws", "incident-management"]
 tags: ["platform", "reliability", "fictional-eval"]
 projects: []
 patents: []
+publications: ["[[pub-postgresql-failover-runbooks]]"]
 notes: []
 scope:
   team_size: "Part of a six-person reliability group"

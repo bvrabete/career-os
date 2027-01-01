@@ -143,6 +143,7 @@ class ExperienceFrontmatter(BaseModel):
     case_studies: WikiLinkSlugList = Field(default_factory=list)
     projects: WikiLinkSlugList = Field(default_factory=list)
     patents: WikiLinkSlugList = Field(default_factory=list)
+    publications: WikiLinkSlugList = Field(default_factory=list)
     notes: WikiLinkSlugList = Field(default_factory=list)
     scope: ExperienceScope | None = None
     sources: CoercedStrList = Field(default_factory=list)
@@ -221,6 +222,11 @@ class ProjectFrontmatter(BaseModel):
         default="", validation_alias=AliasChoices("related_experience", "tenure")
     )
     dates: DateSpan = Field(default_factory=DateSpan)
+    contribution_dates: DateSpan | None = None
+    delivery_status: str = ""
+    status_notes: str | None = None
+    candidate_attribution: str = ""
+    attribution_notes: str | None = None
     skills: CoercedStrList = Field(default_factory=list)
     domains: CoercedStrList = Field(default_factory=list)
     sources: CoercedStrList = Field(default_factory=list)
@@ -291,6 +297,11 @@ class CaseStudyFrontmatter(BaseModel):
         default="", validation_alias=AliasChoices("related_experience", "tenure")
     )
     dates: DateSpan = Field(default_factory=DateSpan)
+    contribution_dates: DateSpan | None = None
+    delivery_status: str = ""
+    status_notes: str | None = None
+    candidate_attribution: str = ""
+    attribution_notes: str | None = None
     skills: CoercedStrList = Field(default_factory=list)
     tags: CoercedStrList = Field(default_factory=list)
     sources: CoercedStrList = Field(default_factory=list)

@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from kb_config import get_wiki_dir, set_wiki_dir
+from kb_fix_assets import format_asset_fix_report, run_kb_fix_assets
 from utils import validate_path
 
 logger = logging.getLogger(__name__)
@@ -357,8 +358,14 @@ def format_kb_fix_report(report: KbFixReport, dry_run: bool = False) -> str:
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Audit and migrate CareerOS wiki strategy frontmatter.")
+    parser = argparse.ArgumentParser(description="Audit and migrate CareerOS wiki strategies and career assets.")
     parser.add_argument("--wiki-dir", default=None, help="Path to the llm-wiki root directory.")
+    parser.add_argument(
+        "--scope",
+        choices=("strategies", "assets", "all"),
+        default="strategies",
+        help="Which wiki records to audit/fix (default: strategies).",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Print proposed YAML diffs without writing files.")
     parser.add_argument(
         "--non-interactive",
@@ -375,8 +382,12 @@ def main() -> None:
     if args.wiki_dir:
         set_wiki_dir(args.wiki_dir)
     wiki_dir = get_wiki_dir()
-    report = run_kb_fix(wiki_dir, dry_run=args.dry_run, non_interactive=args.non_interactive)
-    print(format_kb_fix_report(report, dry_run=args.dry_run))
+    if args.scope in ("strategies", "all"):
+        report = run_kb_fix(wiki_dir, dry_run=args.dry_run, non_interactive=args.non_interactive)
+        print(format_kb_fix_report(report, dry_run=args.dry_run))
+    if args.scope in ("assets", "all"):
+        asset_report = run_kb_fix_assets(wiki_dir, dry_run=args.dry_run)
+        print(format_asset_fix_report(asset_report, dry_run=args.dry_run))
 
 
 if __name__ == "__main__":

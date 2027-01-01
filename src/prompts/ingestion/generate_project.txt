@@ -15,19 +15,27 @@ SCHEMA REFERENCE (Project Page):
 ### Project Page
 ---
 type: project
-title: "Project Name"
-project_nature: "enterprise_initiative"
-status: "completed"
-organization: "[[entity-slug]]"
-related_experience: "[[experience-slug]]"
+title: "<string: project name>"
+project_nature: "<open_source | side_project | research_prototype | enterprise_initiative>"
+status: "<string: project status>"
+organization: "[[<entity-slug>]]"
+related_experience: "[[<experience-slug>]]"
+tenures: []
 dates:
-  start: "YYYY-MM-DD"
-  end: "YYYY-MM-DD"
-skills: ["skill-slug"]
-sources: ["source-file.pdf"]
-created: "YYYY-MM-DD"
-updated: "YYYY-MM-DD"
+  start: "<YYYY-MM-DD>"
+  end: "<YYYY-MM-DD or Present>"
+contribution_dates: null
+tenure_scopes: []
+skills: ["<skill-slug>"]
+sources: ["<source-filename>"]
+created: "<YYYY-MM-DD>"
+updated: "<YYYY-MM-DD>"
 ---
+
+Note on dates and multi-role projects:
+- `dates` records the project's actual lifespan (which may begin before or continue after a role).
+- Use `contribution_dates` for a single-role contribution period if explicitly stated in the source, else `null`.
+- If the project spans multiple experiences, list them in `tenures` and populate `tenure_scopes` with `{experience, contribution_dates, candidate_attribution, summary}` per role (use `unknown` for `candidate_attribution` and `null` for `contribution_dates` when not established by the source).
 
 # [Project Name]
 
