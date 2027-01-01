@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage
@@ -14,6 +15,7 @@ from schemas.assessment_models import (
     EvidenceAssessmentLink,
     LLMEvidenceAssessmentLink,
     LLMRoleAssessmentOutput,
+    RequirementClauseCoverage,
     RoleAssessmentInputBundle,
     RoleAssessmentOutput,
     RoleRequirementAssessment,
@@ -21,6 +23,7 @@ from schemas.assessment_models import (
 
 ASSESSOR_STEP_NAME = "REQUIREMENT_MAPPING"
 ASSESSOR_PROMPT_FILE = "role_evidence_assessor.txt"
+_PROMPT_REF_TOKEN_RE = re.compile(r"\b(P\d{3,})\b")
 
 _CONTEXT_LIMIT_MARKERS = (
     "context_length_exceeded",
@@ -84,25 +87,45 @@ def _format_requirements(requirements: list[JobRequirement]) -> str:
     return "\n".join(lines)
 
 
-def _format_passage_line(p: AssessmentSourcePassage) -> str:
-    meta: list[str] = [
-        f"source_ref={p.source_ref}",
-        f"kind={p.source_kind}",
-        f"section={' > '.join(p.section_path)}",
+def build_prompt_ref_maps(
+    bundle: RoleAssessmentInputBundle,
+) -> tuple[dict[str, str], dict[str, AssessmentSourcePassage]]:
+    """Build deterministic short prompt refs (P001..PN) mapped to canonical SHA-256 passages."""
+    all_passages = bundle.all_passages()
+    width = max(3, len(str(len(all_passages))))
+    id_to_ref: dict[str, str] = {}
+    ref_to_passage: dict[str, AssessmentSourcePassage] = {}
+    for idx, passage in enumerate(all_passages, start=1):
+        ref = f"P{idx:0{width}d}"
+        id_to_ref[passage.passage_id] = ref
+        ref_to_passage[ref] = passage
+        ref_to_passage[passage.passage_id] = passage
+    return id_to_ref, ref_to_passage
+
+
+def _format_passage_line(p: AssessmentSourcePassage, prompt_ref: str) -> str:
+    attrs: list[str] = [
+        f'id="{prompt_ref}"',
+        f'source_ref="{p.source_ref}"',
+        f'kind="{p.source_kind}"',
+        f'role_membership="{p.role_membership}"',
+        f'section="{" > ".join(p.section_path)}"',
     ]
+    if len(p.source_role_slugs) > 1:
+        roles_str = ",".join(p.passage_role_slugs) if p.passage_role_slugs else "unknown"
+        attrs.append(f'passage_roles="{roles_str}"')
     if p.passage_delivery_status:
-        meta.append(f"status={p.passage_delivery_status}")
+        attrs.append(f'status="{p.passage_delivery_status}"')
     if p.asset_candidate_attribution:
-        meta.append(f"asset_attribution={p.asset_candidate_attribution}")
+        attrs.append(f'asset_attribution="{p.asset_candidate_attribution}"')
     if p.passage_attribution:
-        meta.append(f"item_attribution={p.passage_attribution}")
+        attrs.append(f'item_attribution="{p.passage_attribution}"')
     if p.source_files:
-        meta.append(f"raw_sources={', '.join(p.source_files)}")
-    header = f"[{p.passage_id}] ({' | '.join(meta)})"
-    return f"{header}\n{p.verbatim_text}"
+        attrs.append(f'raw_sources="{", ".join(p.source_files)}"')
+    return f"<passage {' '.join(attrs)}>\n{p.verbatim_text}\n</passage>"
 
 
-def _format_role_bundle(bundle: RoleAssessmentInputBundle) -> str:
+def _format_role_bundle(bundle: RoleAssessmentInputBundle, id_to_ref: dict[str, str]) -> str:
     lines = [
         f"Role Slug: {bundle.role_slug}",
         f"Role Title: {bundle.role_title}",
@@ -116,14 +139,16 @@ def _format_role_bundle(bundle: RoleAssessmentInputBundle) -> str:
         "--- ROLE CONTEXT PASSAGES ---",
     ]
     if bundle.context_passages:
-        lines.extend(_format_passage_line(p) for p in bundle.context_passages)
+        lines.append("\n\n".join(_format_passage_line(p, id_to_ref[p.passage_id]) for p in bundle.context_passages))
     else:
         lines.append("(none)")
 
     lines.append("")
     lines.append("--- ROLE ACHIEVEMENT PASSAGES ---")
     if bundle.achievement_passages:
-        lines.extend(_format_passage_line(p) for p in bundle.achievement_passages)
+        lines.append(
+            "\n\n".join(_format_passage_line(p, id_to_ref[p.passage_id]) for p in bundle.achievement_passages)
+        )
     else:
         lines.append("(none)")
 
@@ -141,8 +166,8 @@ def _format_role_bundle(bundle: RoleAssessmentInputBundle) -> str:
             lines.append(f"  Status Notes: {asset.status_notes}")
         if asset.attribution_notes:
             lines.append(f"  Attribution Notes: {asset.attribution_notes}")
-        for passage in asset.passages:
-            lines.append(_format_passage_line(passage))
+        if asset.passages:
+            lines.append("\n\n".join(_format_passage_line(p, id_to_ref[p.passage_id]) for p in asset.passages))
     return "\n".join(lines)
 
 
@@ -151,14 +176,43 @@ def format_role_assessment_prompt(
     verified_requirements: list[JobRequirement],
     bundle: RoleAssessmentInputBundle,
 ) -> str:
-    """Assemble the complete, untruncated Stage 2A assessment prompt."""
+    """Assemble the complete, untruncated Stage 2A assessment prompt using compact passage refs."""
     template = load_prompt(ASSESSOR_PROMPT_FILE)
+    id_to_ref, _ = build_prompt_ref_maps(bundle)
     return (
         template.replace("{JOB_CONTEXT}", _format_job_context(job_context))
         .replace("{REQUIREMENTS_TEXT}", _format_requirements(verified_requirements))
-        .replace("{ROLE_BUNDLE_TEXT}", _format_role_bundle(bundle))
+        .replace("{ROLE_BUNDLE_TEXT}", _format_role_bundle(bundle, id_to_ref))
         .replace("{ROLE_SLUG}", bundle.role_slug)
     )
+
+
+def _strip_markdown_inline_markers(text: str) -> str:
+    return re.sub(r"\*\*|\*|`|__", "", text)
+
+
+def _normalize_excerpt_text(text: str) -> str:
+    cleaned = " ".join(text.split()).strip()
+    cleaned = cleaned.strip("\"'`")
+    while cleaned.startswith("...") or cleaned.startswith("…"):
+        cleaned = cleaned.lstrip(".…").strip()
+    while cleaned.endswith("...") or cleaned.endswith("…"):
+        cleaned = cleaned.rstrip(".…").strip()
+    return " ".join(_strip_markdown_inline_markers(cleaned).split())
+
+
+def _verify_quoted_excerpt(link: EvidenceAssessmentLink, passage: AssessmentSourcePassage, req_id: str) -> None:
+    excerpt_norm = _normalize_excerpt_text(link.quoted_excerpt)
+    if len(excerpt_norm) < 3:
+        raise ValueError(
+            f"Requirement '{req_id}' passage '{link.passage_id}' quoted_excerpt is too short: '{link.quoted_excerpt}'."
+        )
+    passage_norm = " ".join(_strip_markdown_inline_markers(passage.verbatim_text).split())
+    if excerpt_norm.lower() not in passage_norm.lower():
+        raise ValueError(
+            f"Requirement '{req_id}' passage '{link.passage_id}' ({passage.source_ref}) quoted_excerpt "
+            f"not found verbatim in cited passage: '{link.quoted_excerpt}'."
+        )
 
 
 def _validate_link_against_passage(
@@ -180,6 +234,14 @@ def _validate_link_against_passage(
         raise ValueError(
             f"Requirement '{req_id}' cites passage '{link.passage_id}' belonging to role "
             f"'{passage.bundle_role_slug}', not '{bundle_role_slug}'."
+        )
+    _verify_quoted_excerpt(link, passage, req_id)
+
+    if link.evidence_role == "candidate_action" and passage.role_membership != "current_role":
+        raise ValueError(
+            f"Requirement '{req_id}' illegally cites passage '{link.passage_id}' ({passage.source_ref}) "
+            f"with role_membership='{passage.role_membership}' (roles={passage.passage_role_slugs}) "
+            f"as candidate_action for '{bundle_role_slug}'; non-current-role passages may only be context_evidence."
         )
 
     is_system_only = (
@@ -253,6 +315,16 @@ def _validate_single_requirement_assessment(
                 f"context_card_only asset in bundle (available: {sorted(card_only_slugs)})."
             )
 
+    if (
+        req.match_logic == "all"
+        and assessment.overall_match_type == "direct"
+        and not any(clause.required_for_direct for clause in assessment.clause_assessments)
+    ):
+        raise ValueError(
+            f"Requirement '{req.id}' (match_logic='all', overall_match_type='direct') must mark "
+            "at least one clause with required_for_direct=True."
+        )
+
 
 def validate_role_assessment_output(
     output: RoleAssessmentOutput,
@@ -293,27 +365,45 @@ def validate_role_assessment_output(
     return output
 
 
+def _scrub_prompt_refs(
+    text: str | None,
+    ref_to_passage: dict[str, AssessmentSourcePassage],
+) -> str | None:
+    """Replace any stray ephemeral prompt labels (P001..PN) in prose with canonical source_ref spans."""
+    if text is None:
+        return None
+
+    def _replace(match: re.Match[str]) -> str:
+        tok = match.group(1)
+        passage = ref_to_passage.get(tok)
+        return passage.source_ref if passage is not None else tok
+
+    return _PROMPT_REF_TOKEN_RE.sub(_replace, text)
+
+
 def _hydrate_llm_link(
     raw_link: LLMEvidenceAssessmentLink | EvidenceAssessmentLink,
-    passages_by_id: dict[str, AssessmentSourcePassage],
+    ref_to_passage: dict[str, AssessmentSourcePassage],
     req_id: str,
 ) -> EvidenceAssessmentLink:
-    """Resolve passage_id against the bundle and deterministically attach its exact source_ref."""
-    passage = passages_by_id.get(raw_link.passage_id)
+    """Resolve prompt ref (or canonical passage_id) against the bundle and attach exact passage_id & source_ref."""
+    key = raw_link.passage_id.strip().strip("[]")
+    passage = ref_to_passage.get(key)
     if passage is None:
         raise ValueError(f"Requirement '{req_id}' cites unknown passage_id '{raw_link.passage_id}'.")
     if isinstance(raw_link, EvidenceAssessmentLink):
         return raw_link
     return EvidenceAssessmentLink(
-        passage_id=raw_link.passage_id,
+        passage_id=passage.passage_id,
         source_ref=passage.source_ref,
+        quoted_excerpt=raw_link.quoted_excerpt.strip(),
         evidence_role=raw_link.evidence_role,
         attribution_status=raw_link.attribution_status,
         passage_support_type=raw_link.passage_support_type,
         matched_alternatives=list(raw_link.matched_alternatives),
-        candidate_contribution=raw_link.candidate_contribution,
-        supported_scope=raw_link.supported_scope,
-        attribution_or_status_notes=raw_link.attribution_or_status_notes,
+        candidate_contribution=_scrub_prompt_refs(raw_link.candidate_contribution, ref_to_passage),
+        supported_scope=_scrub_prompt_refs(raw_link.supported_scope, ref_to_passage) or raw_link.supported_scope,
+        attribution_or_status_notes=_scrub_prompt_refs(raw_link.attribution_or_status_notes, ref_to_passage),
     )
 
 
@@ -321,24 +411,35 @@ def hydrate_llm_assessment_output(
     raw_output: LLMRoleAssessmentOutput | RoleAssessmentOutput,
     bundle: RoleAssessmentInputBundle,
 ) -> RoleAssessmentOutput:
-    """Hydrate exact source_ref strings from the bundle onto an LLMRoleAssessmentOutput."""
+    """Hydrate canonical SHA-256 passage_id, exact source_ref strings, and scrubbed prose onto LLM output."""
     if isinstance(raw_output, RoleAssessmentOutput):
         return raw_output
-    passages_by_id = bundle.all_passages_by_id()
+    _, ref_to_passage = build_prompt_ref_maps(bundle)
     hydrated_reqs = [
         RoleRequirementAssessment(
             requirement_id=item.requirement_id,
             overall_match_type=item.overall_match_type,
             matched_alternatives=list(item.matched_alternatives),
+            clause_assessments=[
+                RequirementClauseCoverage(
+                    clause=_scrub_prompt_refs(c.clause, ref_to_passage) or c.clause,
+                    required_for_direct=c.required_for_direct,
+                    status=c.status,
+                    notes=_scrub_prompt_refs(c.notes, ref_to_passage),
+                )
+                for c in item.clause_assessments
+            ],
             supporting_evidence=[
-                _hydrate_llm_link(lnk, passages_by_id, item.requirement_id) for lnk in item.supporting_evidence
+                _hydrate_llm_link(lnk, ref_to_passage, item.requirement_id) for lnk in item.supporting_evidence
             ],
             context_evidence=[
-                _hydrate_llm_link(lnk, passages_by_id, item.requirement_id) for lnk in item.context_evidence
+                _hydrate_llm_link(lnk, ref_to_passage, item.requirement_id) for lnk in item.context_evidence
             ],
-            assessment_summary=item.assessment_summary,
-            not_established_in_inspected_material=item.not_established_in_inspected_material,
-            status_or_attribution_caveats=item.status_or_attribution_caveats,
+            assessment_summary=_scrub_prompt_refs(item.assessment_summary, ref_to_passage) or item.assessment_summary,
+            not_established_in_inspected_material=_scrub_prompt_refs(
+                item.not_established_in_inspected_material, ref_to_passage
+            ),
+            status_or_attribution_caveats=_scrub_prompt_refs(item.status_or_attribution_caveats, ref_to_passage),
             recommended_drilldown_assets=list(item.recommended_drilldown_assets),
         )
         for item in raw_output.requirement_assessments
@@ -346,7 +447,9 @@ def hydrate_llm_assessment_output(
     return RoleAssessmentOutput(
         role_slug=raw_output.role_slug,
         requirement_assessments=hydrated_reqs,
-        bundle_context_notes=list(raw_output.bundle_context_notes),
+        bundle_context_notes=[
+            _scrub_prompt_refs(note, ref_to_passage) or note for note in raw_output.bundle_context_notes
+        ],
     )
 
 

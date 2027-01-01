@@ -276,9 +276,51 @@ class TestKbValidate:
                 ],
                 "sources": ["dossier.md"],
             },
-            "# Cross Tenure Platform\n",
+            (
+                "# Cross Tenure Platform\n\n"
+                "## Overview [tenure: shared]\nShared overview.\n\n"
+                "### Phase A [tenure: role-a]\n- Built initial architecture.\n\n"
+                "### Phase B [tenure: role-b]\n- Scaled commercially.\n"
+            ),
         )
         assert validate_wiki_inputs(tmp_path).is_valid
+
+        # Multi-tenure project with untagged block and invalid tenure slug must fail
+        _write_md(
+            tmp_path / "wiki" / "projects" / "shared-proj.md",
+            {
+                "type": "project",
+                "title": "Cross Tenure Platform",
+                "project_nature": "enterprise_initiative",
+                "status": "completed",
+                "tenures": ["[[role-a]]", "[[role-b]]"],
+                "dates": {"start": "2012-01-01", "end": "2024-01-01"},
+                "tenure_scopes": [
+                    {
+                        "experience": "[[role-a]]",
+                        "contribution_dates": {"start": "2014-01-01", "end": "2017-06-01"},
+                        "candidate_attribution": "lead_or_architect",
+                        "summary": "Initial architecture at Role A.",
+                    },
+                    {
+                        "experience": "[[role-b]]",
+                        "contribution_dates": None,
+                        "candidate_attribution": "primary_author",
+                        "summary": "Commercial expansion at Role B.",
+                    },
+                ],
+                "sources": ["dossier.md"],
+            },
+            (
+                "# Cross Tenure Platform\n\n"
+                "## Untagged Section\nMissing tenure tag.\n\n"
+                "### Bad Tag [tenure: nonexistent-role]\n- Invalid slug.\n"
+            ),
+        )
+        bad_tenure_report = validate_wiki_inputs(tmp_path)
+        bad_codes = {e.rule_code for e in bad_tenure_report.errors}
+        assert "MISSING_ITEM_TENURE_TAG" in bad_codes
+        assert "INVALID_TENURE_TAG" in bad_codes
 
         # Now declare a conflicting contribution_dates outside role-a's tenure -> must fail!
         _write_md(

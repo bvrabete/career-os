@@ -208,6 +208,9 @@ dates: # Project/initiative actual lifespan (may precede or outlive employment)
   end: "Present"
 contribution_dates: null # Optional role-specific contribution span for single-role projects
 tenure_scopes: [] # Required when linked to multiple experiences: [{experience, contribution_dates, candidate_attribution, summary}]
+# Multi-tenure project bodies MUST tag every claim-bearing block (or its enclosing heading) with
+# [tenure: <experience-slug>], [tenure: shared], or [tenure: unknown] so downstream assessment can
+# deterministically isolate current-role candidate actions from other-role context.
 skills: ["python", "langgraph"]
 domains: ["Developer Tools", "AI"]
 sources: ["jane-doe-resume-2026.pdf"]

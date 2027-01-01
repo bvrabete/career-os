@@ -14,6 +14,7 @@ from kb_validate_body import (
     split_markdown_frontmatter as split_markdown_frontmatter,
     span_within_tenure,
     validate_case_study_body_and_card,
+    validate_multi_tenure_project_body,
 )
 from schemas.wiki_input_models import (
     StrictCaseStudyFrontmatter,
@@ -112,6 +113,8 @@ def _validate_doc_schema(doc: _ParsedDoc, issues: list[WikiValidationIssue]) -> 
 
     if isinstance(doc.model, StrictCaseStudyFrontmatter):
         validate_case_study_body_and_card(doc.rel_path, doc.body, doc.model, issues)
+    elif isinstance(doc.model, StrictProjectFrontmatter):
+        validate_multi_tenure_project_body(doc.rel_path, doc.body, doc.model, issues)
 
 
 def _asset_lookup_keys(doc: _ParsedDoc) -> set[str]:

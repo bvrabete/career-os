@@ -9,6 +9,8 @@ import yaml
 
 from generation.role_assessment import (
     assess_single_role,
+    build_prompt_ref_maps,
+    format_role_assessment_prompt,
     validate_role_assessment_output,
 )
 from generation.role_assessment_bundle import (
@@ -22,6 +24,7 @@ from schemas.assessment_models import (
     LLMEvidenceAssessmentLink,
     LLMRoleAssessmentOutput,
     LLMRoleRequirementAssessment,
+    RequirementClauseCoverage,
     RoleAssessmentOutput,
     RoleRequirementAssessment,
 )
@@ -195,7 +198,12 @@ def _seed_synthetic_wiki(wiki_dir: Path) -> None:
             ],
             "sources": ["proj.md"],
         },
-        "# Cross Tenure Project\n\n## Overview\nMulti-tenure platform.\n",
+        (
+            "# Cross Tenure Project\n\n"
+            "## Overview [tenure: shared]\nMulti-tenure platform transitioning from Acme to Beta.\n\n"
+            "### Acme Phase [tenure: acme-lead]\n- Built initial retail edge SDK at Acme.\n\n"
+            "### Beta Phase [tenure: beta-cto]\n- Expanded cloud backend across multi-cloud clusters at Beta.\n"
+        ),
     )
 
     # Deliberately broken UNRELATED role to confirm role-bundle pre-flight isolation!
@@ -313,6 +321,19 @@ class TestRoleAssessmentBundleAndValidation:
         sys_expanded = next(a for a in expanded.linked_assets if a.slug == "acme-system-ref")
         assert sys_expanded.inspection_depth == "full_text"
 
+        # Multi-tenure project passages carry authoritative role_membership
+        cross_asset = next(a for a in bundle.linked_assets if a.slug == "acme-cross-proj")
+        memberships = {p.verbatim_text.strip(): p.role_membership for p in cross_asset.passages}
+        assert memberships["Multi-tenure platform transitioning from Acme to Beta."] == "cross_tenure_shared"
+        assert memberships["- Built initial retail edge SDK at Acme."] == "current_role"
+        assert memberships["- Expanded cloud backend across multi-cloud clusters at Beta."] == "other_role"
+
+        # Prompt uses XML <passage id="P001" ...>...</passage> delimiters with role_membership
+        prompt_text = format_role_assessment_prompt({"target_role": "Lead"}, [], bundle)
+        assert '<passage id="P001"' in prompt_text
+        assert 'role_membership="other_role"' in prompt_text
+        assert "</passage>" in prompt_text
+
         # Copy snapshots & confirm EVERY passage (including folded YAML context_card!) resolves verbatim
         run_dir = tmp_path / "run_snap"
         run_dir.mkdir()
@@ -344,9 +365,12 @@ class TestRoleAssessmentBundleAndValidation:
         partner_p = next(p for p in mixed_asset.passages if p.passage_attribution == "partner_or_external")
         sys_p = next(a for a in bundle.linked_assets if a.slug == "acme-system-ref").passages[0]
         unk_p = next(a for a in bundle.linked_assets if a.slug == "acme-unknown-study").passages[0]
+        cross_asset = next(a for a in bundle.linked_assets if a.slug == "acme-cross-proj")
+        other_role_p = next(p for p in cross_asset.passages if p.role_membership == "other_role")
+        shared_tenure_p = next(p for p in cross_asset.passages if p.role_membership == "cross_tenure_shared")
 
         # Valid decoupled output: two partial links jointly yielding direct; shared_or_team with contribution=None;
-        # unsupported with non-empty context_evidence; valid drilldown asset
+        # unsupported with non-empty context_evidence (including other_role context); valid drilldown asset
         valid_output = RoleAssessmentOutput(
             role_slug="acme-lead",
             requirement_assessments=[
@@ -354,10 +378,25 @@ class TestRoleAssessmentBundleAndValidation:
                     requirement_id="req-1",
                     overall_match_type="direct",
                     matched_alternatives=[],
+                    clause_assessments=[
+                        RequirementClauseCoverage(
+                            clause="Build Python telemetry services",
+                            required_for_direct=True,
+                            status="established",
+                            notes=None,
+                        ),
+                        RequirementClauseCoverage(
+                            clause="Kubernetes platform automation",
+                            required_for_direct=True,
+                            status="established",
+                            notes=None,
+                        ),
+                    ],
                     supporting_evidence=[
                         EvidenceAssessmentLink(
                             passage_id=ach_k8s.passage_id,
                             source_ref=ach_k8s.source_ref,
+                            quoted_excerpt="Automated Kubernetes deployments across production clusters",
                             evidence_role="candidate_action",
                             attribution_status="candidate_personal",
                             passage_support_type="partial",
@@ -369,6 +408,7 @@ class TestRoleAssessmentBundleAndValidation:
                         EvidenceAssessmentLink(
                             passage_id=ach_py.passage_id,
                             source_ref=ach_py.source_ref,
+                            quoted_excerpt="Built real-time telemetry ingestion in Python",
                             evidence_role="candidate_action",
                             attribution_status="candidate_personal",
                             passage_support_type="partial",
@@ -378,7 +418,20 @@ class TestRoleAssessmentBundleAndValidation:
                             attribution_or_status_notes=None,
                         ),
                     ],
-                    context_evidence=[],
+                    context_evidence=[
+                        EvidenceAssessmentLink(
+                            passage_id=other_role_p.passage_id,
+                            source_ref=other_role_p.source_ref,
+                            quoted_excerpt="Expanded cloud backend across multi-cloud clusters at Beta",
+                            evidence_role="contextual_evidence",
+                            attribution_status="not_applicable",
+                            passage_support_type="contextual",
+                            matched_alternatives=[],
+                            candidate_contribution=None,
+                            supported_scope="Subsequent Beta phase context (not credited to Acme tenure).",
+                            attribution_or_status_notes="Other-role context only.",
+                        )
+                    ],
                     assessment_summary="Two partial passages jointly satisfy both Python and Kubernetes.",
                     not_established_in_inspected_material=None,
                     status_or_attribution_caveats=None,
@@ -386,12 +439,27 @@ class TestRoleAssessmentBundleAndValidation:
                 ),
                 RoleRequirementAssessment(
                     requirement_id="req-2",
-                    overall_match_type="partial",
+                    overall_match_type="direct",
                     matched_alternatives=["retail"],
+                    clause_assessments=[
+                        RequirementClauseCoverage(
+                            clause="Retail experience",
+                            required_for_direct=False,
+                            status="established",
+                            notes=None,
+                        ),
+                        RequirementClauseCoverage(
+                            clause="GS1 standards",
+                            required_for_direct=False,
+                            status="not_established",
+                            notes="Optional alternative under match_logic=any.",
+                        ),
+                    ],
                     supporting_evidence=[
                         EvidenceAssessmentLink(
                             passage_id=ctx_p.passage_id,
                             source_ref=ctx_p.source_ref,
+                            quoted_excerpt="Led retail automation architecture for European supermarket accounts",
                             evidence_role="candidate_action",
                             attribution_status="candidate_personal",
                             passage_support_type="direct",
@@ -403,6 +471,7 @@ class TestRoleAssessmentBundleAndValidation:
                         EvidenceAssessmentLink(
                             passage_id=shared_p.passage_id,
                             source_ref=shared_p.source_ref,
+                            quoted_excerpt="Collaborated on store dashboard rollout",
                             evidence_role="candidate_action",
                             attribution_status="shared_or_team",
                             passage_support_type="partial",
@@ -422,11 +491,20 @@ class TestRoleAssessmentBundleAndValidation:
                     requirement_id="req-3",
                     overall_match_type="unsupported",
                     matched_alternatives=[],
+                    clause_assessments=[
+                        RequirementClauseCoverage(
+                            clause="Production Rust kernel engineering",
+                            required_for_direct=True,
+                            status="not_established",
+                            notes=None,
+                        )
+                    ],
                     supporting_evidence=[],
                     context_evidence=[
                         EvidenceAssessmentLink(
                             passage_id=sys_p.passage_id,
                             source_ref=sys_p.source_ref,
+                            quoted_excerpt="Enterprise Apigee X gateway and Kafka event backbone",
                             evidence_role="contextual_evidence",
                             attribution_status="not_applicable",
                             passage_support_type="contextual",
@@ -451,6 +529,7 @@ class TestRoleAssessmentBundleAndValidation:
         bad_sys.requirement_assessments[0].supporting_evidence[0] = EvidenceAssessmentLink(
             passage_id=sys_p.passage_id,
             source_ref=sys_p.source_ref,
+            quoted_excerpt="Enterprise Apigee X gateway",
             evidence_role="candidate_action",
             attribution_status="candidate_personal",
             passage_support_type="direct",
@@ -467,6 +546,7 @@ class TestRoleAssessmentBundleAndValidation:
         bad_partner.requirement_assessments[0].supporting_evidence[0] = EvidenceAssessmentLink(
             passage_id=partner_p.passage_id,
             source_ref=partner_p.source_ref,
+            quoted_excerpt="Partner squad delivered POS adapter",
             evidence_role="candidate_action",
             attribution_status="shared_or_team",
             passage_support_type="partial",
@@ -483,6 +563,7 @@ class TestRoleAssessmentBundleAndValidation:
         bad_unk.requirement_assessments[0].supporting_evidence[0] = EvidenceAssessmentLink(
             passage_id=unk_p.passage_id,
             source_ref=unk_p.source_ref,
+            quoted_excerpt="Archived architecture overview",
             evidence_role="candidate_action",
             attribution_status="shared_or_team",
             passage_support_type="partial",
@@ -494,24 +575,128 @@ class TestRoleAssessmentBundleAndValidation:
         with pytest.raises(ValueError, match="unknown-attribution"):
             validate_role_assessment_output(bad_unk, bundle, reqs)
 
-        # Guard 4: invented alternative rejected
+        # Guard 4: neighbor-passage quoted_excerpt drift rejected
+        bad_excerpt = valid_output.model_copy(deep=True)
+        bad_excerpt.requirement_assessments[0].supporting_evidence[0].quoted_excerpt = (
+            "Built real-time telemetry ingestion in Python"
+        )
+        with pytest.raises(ValueError, match="quoted_excerpt not found verbatim"):
+            validate_role_assessment_output(bad_excerpt, bundle, reqs)
+
+        # Guard 5: other_role and cross_tenure_shared passages rejected as candidate_action
+        bad_other_role = valid_output.model_copy(deep=True)
+        bad_other_role.requirement_assessments[0].supporting_evidence[0] = EvidenceAssessmentLink(
+            passage_id=other_role_p.passage_id,
+            source_ref=other_role_p.source_ref,
+            quoted_excerpt="Expanded cloud backend across multi-cloud clusters at Beta",
+            evidence_role="candidate_action",
+            attribution_status="candidate_personal",
+            passage_support_type="direct",
+            matched_alternatives=[],
+            candidate_contribution="Beta work misattributed to Acme.",
+            supported_scope="Cloud",
+            attribution_or_status_notes=None,
+        )
+        with pytest.raises(ValueError, match="role_membership='other_role'"):
+            validate_role_assessment_output(bad_other_role, bundle, reqs)
+
+        bad_shared_tenure = valid_output.model_copy(deep=True)
+        bad_shared_tenure.requirement_assessments[0].supporting_evidence[0] = EvidenceAssessmentLink(
+            passage_id=shared_tenure_p.passage_id,
+            source_ref=shared_tenure_p.source_ref,
+            quoted_excerpt="Multi-tenure platform transitioning",
+            evidence_role="candidate_action",
+            attribution_status="shared_or_team",
+            passage_support_type="partial",
+            matched_alternatives=[],
+            candidate_contribution=None,
+            supported_scope="Transition",
+            attribution_or_status_notes="Shared note.",
+        )
+        with pytest.raises(ValueError, match="role_membership='cross_tenure_shared'"):
+            validate_role_assessment_output(bad_shared_tenure, bundle, reqs)
+
+        # Guard 6: contextual_evidence inside supporting_evidence rejected by schema partition
+        with pytest.raises(ValueError, match="supporting_evidence links must have evidence_role='candidate_action'"):
+            RoleRequirementAssessment(
+                requirement_id="req-1",
+                overall_match_type="partial",
+                matched_alternatives=[],
+                clause_assessments=[
+                    RequirementClauseCoverage(clause="K8s", required_for_direct=True, status="partial", notes=None)
+                ],
+                supporting_evidence=[
+                    EvidenceAssessmentLink(
+                        passage_id=sys_p.passage_id,
+                        source_ref=sys_p.source_ref,
+                        quoted_excerpt="Enterprise Apigee X gateway",
+                        evidence_role="contextual_evidence",
+                        attribution_status="not_applicable",
+                        passage_support_type="contextual",
+                        matched_alternatives=[],
+                        candidate_contribution=None,
+                        supported_scope="Context placed in wrong list.",
+                        attribution_or_status_notes=None,
+                    )
+                ],
+                context_evidence=[],
+                assessment_summary="Invalid partition.",
+                not_established_in_inspected_material=None,
+                status_or_attribution_caveats=None,
+                recommended_drilldown_assets=[],
+            )
+
+        # Guard 7: direct rating blocked when a required_for_direct clause is not_established
+        with pytest.raises(ValueError, match="overall_match_type='direct' cannot have required clause"):
+            RoleRequirementAssessment(
+                requirement_id="req-1",
+                overall_match_type="direct",
+                matched_alternatives=[],
+                clause_assessments=[
+                    RequirementClauseCoverage(
+                        clause="Set standards", required_for_direct=True, status="established", notes=None
+                    ),
+                    RequirementClauseCoverage(
+                        clause="Mentor engineers", required_for_direct=True, status="not_established", notes=None
+                    ),
+                ],
+                supporting_evidence=[valid_output.requirement_assessments[0].supporting_evidence[0]],
+                context_evidence=[],
+                assessment_summary="Mentoring missing.",
+                not_established_in_inspected_material="Mentoring not established.",
+                status_or_attribution_caveats=None,
+                recommended_drilldown_assets=[],
+            )
+
+        # Guard 8: invented alternative rejected
         bad_alt = valid_output.model_copy(deep=True)
         bad_alt.requirement_assessments[1].supporting_evidence[0].matched_alternatives = ["invented-alt"]
         bad_alt.requirement_assessments[1].matched_alternatives = ["invented-alt"]
         with pytest.raises(ValueError, match="invented alternative"):
             validate_role_assessment_output(bad_alt, bundle, reqs)
 
-        # Guard 5: drilldown asset not at context_card_only rejected
+        # Guard 9: drilldown asset not at context_card_only rejected
         bad_drill = valid_output.model_copy(deep=True)
         bad_drill.requirement_assessments[1].recommended_drilldown_assets = ["acme-mixed-study"]
         with pytest.raises(ValueError, match="not a context_card_only asset"):
             validate_role_assessment_output(bad_drill, bundle, reqs)
 
-        # Guard 6: missing requirement rejected
+        # Guard 10: missing requirement rejected
         bad_cov = valid_output.model_copy(deep=True)
         bad_cov.requirement_assessments = bad_cov.requirement_assessments[:2]
         with pytest.raises(ValueError, match="omitted verified requirement"):
             validate_role_assessment_output(bad_cov, bundle, reqs)
+
+        # Guard 11: Markdown emphasis/backticks stripped from excerpt still match verbatim passage
+        md_passage = bundle.achievement_passages[0].model_copy(
+            update={"verbatim_text": "Authored **`PR #1`** (plugin packaging), **`PR #2`**"}
+        )
+        md_bundle = bundle.model_copy(update={"achievement_passages": [md_passage, *bundle.achievement_passages[1:]]})
+        md_output = valid_output.model_copy(deep=True)
+        md_output.requirement_assessments[0].supporting_evidence[0].quoted_excerpt = (
+            "authored `PR #1` (plugin packaging), `PR #2`"
+        )
+        validate_role_assessment_output(md_output, md_bundle, reqs)
 
     def test_cli_runner_persists_complete_snapshot_and_records_context_limit_feasibility_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -522,8 +707,11 @@ class TestRoleAssessmentBundleAndValidation:
         out_root = tmp_path / "stage2-out"
 
         bundle = build_role_assessment_bundle(wiki_dir, "acme-lead")
+        id_to_ref, _ = build_prompt_ref_maps(bundle)
         ach_p = bundle.achievement_passages[0]
         ctx_p = bundle.context_passages[0]
+        ach_ref = id_to_ref[ach_p.passage_id]
+        ctx_ref = id_to_ref[ctx_p.passage_id]
         fake_ok = LLMRoleAssessmentOutput(
             role_slug="acme-lead",
             requirement_assessments=[
@@ -531,20 +719,29 @@ class TestRoleAssessmentBundleAndValidation:
                     requirement_id="req-1",
                     overall_match_type="partial",
                     matched_alternatives=[],
+                    clause_assessments=[
+                        RequirementClauseCoverage(
+                            clause="Kubernetes platform", required_for_direct=True, status="established", notes=None
+                        ),
+                        RequirementClauseCoverage(
+                            clause="Python telemetry", required_for_direct=True, status="not_established", notes=None
+                        ),
+                    ],
                     supporting_evidence=[
                         LLMEvidenceAssessmentLink(
-                            passage_id=ach_p.passage_id,
+                            passage_id=ach_ref,
+                            quoted_excerpt="Automated Kubernetes deployments across production clusters",
                             evidence_role="candidate_action",
                             attribution_status="candidate_personal",
                             passage_support_type="partial",
                             matched_alternatives=[],
                             candidate_contribution="Automated K8s.",
                             supported_scope="Kubernetes",
-                            attribution_or_status_notes=None,
+                            attribution_or_status_notes=f"See {ach_ref} for Kubernetes detail.",
                         )
                     ],
                     context_evidence=[],
-                    assessment_summary="K8s supported.",
+                    assessment_summary=f"K8s supported in {ach_ref}.",
                     not_established_in_inspected_material="Python part not cited here.",
                     status_or_attribution_caveats=None,
                     recommended_drilldown_assets=[],
@@ -553,9 +750,18 @@ class TestRoleAssessmentBundleAndValidation:
                     requirement_id="req-2",
                     overall_match_type="direct",
                     matched_alternatives=["retail"],
+                    clause_assessments=[
+                        RequirementClauseCoverage(
+                            clause="Retail experience", required_for_direct=False, status="established", notes=None
+                        ),
+                        RequirementClauseCoverage(
+                            clause="GS1 standards", required_for_direct=False, status="not_established", notes=None
+                        ),
+                    ],
                     supporting_evidence=[
                         LLMEvidenceAssessmentLink(
-                            passage_id=ctx_p.passage_id,
+                            passage_id=ctx_ref,
+                            quoted_excerpt="Led retail automation architecture for European supermarket accounts",
                             evidence_role="candidate_action",
                             attribution_status="candidate_personal",
                             passage_support_type="direct",
@@ -575,6 +781,11 @@ class TestRoleAssessmentBundleAndValidation:
                     requirement_id="req-3",
                     overall_match_type="unsupported",
                     matched_alternatives=[],
+                    clause_assessments=[
+                        RequirementClauseCoverage(
+                            clause="Rust kernel", required_for_direct=True, status="not_established", notes=None
+                        )
+                    ],
                     supporting_evidence=[],
                     context_evidence=[],
                     assessment_summary="Unsupported in this role.",
@@ -595,12 +806,18 @@ class TestRoleAssessmentBundleAndValidation:
             llm=_FakeStructuredLLM(fake_ok),
         )
         assert out.role_slug == "acme-lead"
+        # Compact prompt ref hydrated to canonical SHA-256 passage_id & scrubbed from prose
+        assert out.requirement_assessments[0].supporting_evidence[0].passage_id == ach_p.passage_id
+        assert ach_ref not in out.requirement_assessments[0].assessment_summary
+        assert ach_p.source_ref in out.requirement_assessments[0].assessment_summary
         assert (run_dir / "inputs" / "1b_requirements.json").exists()
         assert (run_dir / "inputs" / "sources" / "wiki" / "experiences" / "acme-lead.md").exists()
         assert (run_dir / "2a_input_bundle.json").exists()
         assert (run_dir / "2a_role_assessment.json").exists()
         md_text = (run_dir / "2a_role_assessment.md").read_text(encoding="utf-8")
         assert "Verbatim Cited Passage" in md_text
+        assert "Quoted Excerpt:" in md_text
+        assert "Clause Coverage:" in md_text
         assert "acme-system-ref" in md_text
         assert "do **not** prove semantic entailment" in md_text
 

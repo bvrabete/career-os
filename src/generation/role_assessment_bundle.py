@@ -12,6 +12,7 @@ from generation.role_assessment_spans import (
     locate_context_card_yaml_span,
     make_passage_id,
     resolve_passage_from_snapshot as resolve_passage_from_snapshot,
+    resolve_passage_tenure_membership,
     sha256_text,
 )
 from kb_validate import (
@@ -80,12 +81,17 @@ def _build_passage(
     snapshot_rel_path = f"inputs/sources/{wiki_rel_path}"
     source_ref = f"{wiki_rel_path}:L{start_line}-L{end_line}"
     p_status, p_attr = (None, None) if source_kind == "linked_context_card" else extract_inline_tags(verbatim_text)
+    p_role_slugs, role_membership = resolve_passage_tenure_membership(
+        section_path, verbatim_text, source_role_slugs, bundle_role_slug
+    )
     return AssessmentSourcePassage(
         passage_id=make_passage_id(
             bundle_role_slug, snapshot_rel_path, section_path, start_char, end_char, verbatim_text
         ),
         bundle_role_slug=bundle_role_slug,
         source_role_slugs=list(source_role_slugs),
+        passage_role_slugs=p_role_slugs,
+        role_membership=role_membership,
         source_dates_display=source_dates_display,
         snapshot_rel_path=snapshot_rel_path,
         start_line=start_line,

@@ -8,6 +8,7 @@ import yaml
 from schemas.wiki_input_models import (
     ESTABLISHED_CANDIDATE_ATTRIBUTIONS,
     StrictCaseStudyFrontmatter,
+    StrictProjectFrontmatter,
     WikiValidationIssue,
     coerce_frontmatter_date_value,
     compute_markdown_body_sha256,
@@ -22,8 +23,18 @@ ATTRIBUTION_TAG_RE = re.compile(
     r"\[attribution:\s*(candidate_personal|shared_or_team|partner_or_external|unknown)\s*\]",
     re.IGNORECASE,
 )
+TENURE_TAG_RE = re.compile(r"\[tenure:\s*([^\]]+?)\s*\]", re.IGNORECASE)
 BULLET_START_RE = re.compile(r"^(?:[-*+]\s+|\d+\.\s+)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+
+
+def extract_tenure_tag_tokens(text: str) -> list[str] | None:
+    """Extract normalized lowercase tokens from a canonical [tenure: ...] tag, or None if absent."""
+    match = TENURE_TAG_RE.search(text)
+    if not match:
+        return None
+    tokens = [part.strip().lower() for part in match.group(1).split(",") if part.strip()]
+    return tokens or None
 
 
 def split_markdown_frontmatter(raw_text: str) -> tuple[dict[str, Any] | None, str, str]:
@@ -255,3 +266,101 @@ def validate_case_study_body_and_card(
             )
 
     _validate_mixed_item_tags(rel_path, fm, sections, issues)
+
+
+def _iter_body_blocks_with_headings(body: str) -> list[tuple[list[str], str]]:
+    """Yield (enclosing_headings, block_text) for every claim-bearing block in a Markdown body."""
+    results: list[tuple[list[str], str]] = []
+    headings: list[tuple[int, str]] = []
+    cur_lines: list[str] = []
+    cur_kind = ""
+    in_fence = False
+
+    def _flush() -> None:
+        nonlocal cur_lines, cur_kind
+        if cur_lines:
+            results.append(([text for _lvl, text in headings], "\n".join(cur_lines).strip()))
+            cur_lines = []
+            cur_kind = ""
+
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            if cur_lines:
+                cur_lines.append(line)
+            continue
+        if in_fence:
+            if cur_lines:
+                cur_lines.append(line)
+            continue
+        h_match = HEADING_RE.match(line)
+        if h_match:
+            _flush()
+            lvl = len(h_match.group(1))
+            headings = [(h_lvl, h_txt) for h_lvl, h_txt in headings if h_lvl < lvl]
+            headings.append((lvl, f"{'#' * lvl} {h_match.group(2).strip()}"))
+            continue
+        if not stripped or stripped == "---":
+            _flush()
+            continue
+        if not line[0].isspace() and BULLET_START_RE.match(line):
+            _flush()
+            cur_kind = "bullet"
+            cur_lines = [line]
+        elif cur_kind == "bullet" and line[0].isspace():
+            cur_lines.append(line)
+        else:
+            if cur_kind == "bullet":
+                _flush()
+            cur_kind = "paragraph"
+            cur_lines.append(line)
+    _flush()
+    return results
+
+
+def validate_multi_tenure_project_body(
+    rel_path: str,
+    body: str,
+    fm: StrictProjectFrontmatter,
+    issues: list[WikiValidationIssue],
+) -> None:
+    """Enforce authoritative [tenure: <slug|shared|unknown>] tags on multi-tenure project blocks."""
+    declared = fm.declared_experience_slugs()
+    if len(declared) <= 1:
+        return
+    valid_tokens = {slug.lower() for slug in declared} | {"shared", "unknown"}
+    for idx, (headings, block) in enumerate(_iter_body_blocks_with_headings(body), start=1):
+        first_line = block.splitlines()[0] if block else ""
+        tokens = extract_tenure_tag_tokens(first_line)
+        if tokens is None:
+            for heading in reversed(headings):
+                tokens = extract_tenure_tag_tokens(heading)
+                if tokens is not None:
+                    break
+        if tokens is None:
+            issues.append(
+                WikiValidationIssue(
+                    severity="error",
+                    rule_code="MISSING_ITEM_TENURE_TAG",
+                    file_path=rel_path,
+                    message=(
+                        f"Multi-tenure project block #{idx} lacks an authoritative [tenure: <slug|shared|unknown>] "
+                        "tag on the item or an enclosing heading."
+                    ),
+                )
+            )
+            continue
+        invalid = [tok for tok in tokens if tok not in valid_tokens]
+        if invalid:
+            issues.append(
+                WikiValidationIssue(
+                    severity="error",
+                    rule_code="INVALID_TENURE_TAG",
+                    file_path=rel_path,
+                    message=(
+                        f"Multi-tenure project block #{idx} has unknown tenure tag value(s) {invalid}; "
+                        f"allowed: {sorted(valid_tokens)}."
+                    ),
+                )
+            )

@@ -22,6 +22,7 @@ def _render_link_block(
     lines = [
         f"- **{label}** `{link.passage_id}` (`{link.source_ref}`)",
         f"  - Role / Attribution / Support: `{link.evidence_role}` | `{link.attribution_status}` | `{link.passage_support_type}`",
+        f"  - Quoted Excerpt: `{link.quoted_excerpt}`",
     ]
     if link.matched_alternatives:
         lines.append(f"  - Matched Alternatives: `{', '.join(link.matched_alternatives)}`")
@@ -33,7 +34,8 @@ def _render_link_block(
     if passage is not None:
         raw_sources = ", ".join(passage.source_files) if passage.source_files else "(none)"
         lines.append(
-            f"  - Source Provenance: section=`{' > '.join(passage.section_path)}` | "
+            f"  - Source Provenance: role_membership=`{passage.role_membership}` | "
+            f"section=`{' > '.join(passage.section_path)}` | "
             f"status=`{passage.passage_delivery_status or 'n/a'}` | raw_sources=`{raw_sources}`"
         )
         quoted = "\n".join(f"    > {ln}" for ln in passage.verbatim_text.splitlines())
@@ -90,6 +92,12 @@ def _render_requirement_detail(
         lines.append(f"- **Status / Attribution Caveats:** {item.status_or_attribution_caveats}")
     if item.recommended_drilldown_assets:
         lines.append(f"- **Recommended Drill-Down Assets:** `{', '.join(item.recommended_drilldown_assets)}`")
+    if item.clause_assessments:
+        lines.append("- **Clause Coverage:**")
+        for clause in item.clause_assessments:
+            req_tag = "required" if clause.required_for_direct else "optional/alt"
+            note_part = f" — {clause.notes}" if clause.notes else ""
+            lines.append(f"  - `{clause.status}` ({req_tag}): {clause.clause}{note_part}")
 
     if item.supporting_evidence:
         lines.append("\n**Supporting Evidence:**")
@@ -115,8 +123,10 @@ def render_role_assessment_markdown(
         f"# Stage 2A Single-Role Evidence Assessment — `{bundle.role_slug}`",
         "",
         "> **Verification Boundary:** Deterministic `kb-validate` and handoff checks verify schema structure, "
-        "`(passage_id, source_ref)` pairing, bundle membership, 1-to-1 requirement coverage, and attribution "
-        "guards only. They do **not** prove semantic entailment or factual truth — review every rating against "
+        "`(passage_id, source_ref)` pairing, verbatim `quoted_excerpt` presence inside the cited passage, "
+        "authoritative `role_membership`, strict action/context partitioning, clause-to-match consistency, "
+        "1-to-1 requirement coverage, and attribution guards only. They do **not** prove semantic entailment "
+        "or that each stated contribution is fully supported by the excerpt — review every rating against "
         "the verbatim passages and raw `source_files` below.",
         "",
         "## Reproducibility & Bundle Telemetry",

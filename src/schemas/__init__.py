@@ -20,6 +20,7 @@ from schemas.analysis_models import (
 from schemas.assessment_models import (
     AssessmentSourcePassage,
     AttributionStatus,
+    ClauseCoverageStatus,
     EvidenceAssessmentLink,
     EvidenceRole,
     InspectionDepth,
@@ -27,8 +28,10 @@ from schemas.assessment_models import (
     OverallMatchType,
     PassageSourceKind,
     PassageSupportType,
+    RequirementClauseCoverage,
     RoleAssessmentInputBundle,
     RoleAssessmentOutput,
+    RoleMembership,
     RoleRequirementAssessment,
     Stage2FailedFeasibilityRecord,
 )
@@ -128,6 +131,7 @@ from schemas.wiki_models import (
 __all__ = [
     "AssessmentSourcePassage",
     "AttributionStatus",
+    "ClauseCoverageStatus",
     "EvidenceAssessmentLink",
     "EvidenceRole",
     "InspectionDepth",
@@ -135,8 +139,10 @@ __all__ = [
     "OverallMatchType",
     "PassageSourceKind",
     "PassageSupportType",
+    "RequirementClauseCoverage",
     "RoleAssessmentInputBundle",
     "RoleAssessmentOutput",
+    "RoleMembership",
     "RoleRequirementAssessment",
     "Stage2FailedFeasibilityRecord",
     "AppConfig",

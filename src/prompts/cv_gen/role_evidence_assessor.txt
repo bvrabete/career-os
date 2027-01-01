@@ -13,37 +13,49 @@ Do NOT choose CV bullets, rank or omit roles, or invent facts. Assess ONLY what 
 === VALIDATED ROLE EVIDENCE BUNDLE ===
 {ROLE_BUNDLE_TEXT}
 
-=== STRICT GROUNDING AND ATTRIBUTION RULES ===
+=== STRICT GROUNDING, ROLE-SCOPE, AND ATTRIBUTION RULES ===
 1. COMPLETE 1-TO-1 COVERAGE:
    - Return one RoleRequirementAssessment object for EVERY requirement_id listed above, in order, with no omitted, duplicated, or invented IDs.
    - Set role_slug to the exact bundle role slug: "{ROLE_SLUG}".
 
-2. EXACT PASSAGE CITATION:
-   - Cite ONLY exact passage_id values present in the bundle above (source_ref pointers are resolved deterministically from passage_id downstream).
+2. EXACT PASSAGE CITATION AND VERBATIM EXCERPT ANCHOR:
+   - Each bundle passage is enclosed in <passage id="..." ...>...</passage>.
+   - In passage_id, put ONLY the exact id attribute of the <passage> you are citing. Canonical SHA-256 passage IDs and exact source_ref spans are resolved deterministically downstream.
+   - In quoted_excerpt, copy a short verbatim substring (roughly 5 to 15 consecutive words) directly from INSIDE that exact <passage> element so the citation is anchored to the exact passage text. Do NOT paraphrase quoted_excerpt or copy words from a neighboring passage.
+   - Do NOT write raw passage id labels inside prose fields (assessment_summary, candidate_contribution, supported_scope, attribution_or_status_notes, not_established_in_inspected_material, status_or_attribution_caveats, clause_assessments notes, or bundle_context_notes). Refer to systems, documents, or topics by name instead.
 
-3. DECOUPLED PASSAGE SUPPORT VS. OVERALL REQUIREMENT ASSESSMENT:
-   - Evaluate each cited passage's passage_support_type independently from the requirement's overall_match_type.
-   - For compound (match_logic="all") or mixed (match_logic="mixed") requirements: a single direct passage on one sub-part or alternative still yields overall_match_type="partial" if a mandatory sub-part or caveat is unestablished in this bundle.
-   - Multiple partial passages from overview, achievements, and linked assets may jointly establish overall_match_type="direct"; explain that synthesis clearly in assessment_summary.
-   - Never upgrade transferable or adjacent experience into direct proven experience with an unstated technology or standard.
+3. STRICT ROLE MEMBERSHIP (CROSS-TENURE ISOLATION):
+   - Every <passage> declares role_membership: "current_role", "other_role", "cross_tenure_shared", or "unknown".
+   - ONLY passages with role_membership="current_role" may be placed in supporting_evidence (evidence_role="candidate_action").
+   - Passages with role_membership in {"other_role", "cross_tenure_shared", "unknown"} MUST NEVER be placed in supporting_evidence or cited as candidate_action for this role; place them ONLY in context_evidence when their background or trajectory context is helpful.
+
+4. CLAUSE COVERAGE AND CALIBRATION (DIRECT VS. PARTIAL VS. TRANSFERABLE VS. UNSUPPORTED):
+   - Decompose each requirement into its identifiable clauses in clause_assessments (at least one clause per requirement).
+   - For match_logic="all": mark each mandatory component required_for_direct=true. If ANY required_for_direct=true clause is not "established", overall_match_type MUST NOT be "direct" (use "partial", "transferable", "uncertain", or "unsupported").
+   - For match_logic="any": mark individual alternatives required_for_direct=false unless a separate mandatory clause also applies; at least one clause must be "established" to rate overall_match_type="direct".
+   - For match_logic="mixed": mark the mandatory core and any mandatory caveat clause required_for_direct=true, and optional alternatives required_for_direct=false; missing a mandatory core or caveat yields "partial" (not "direct").
+   - Evaluate each cited passage's passage_support_type independently from overall_match_type. Multiple partial passages may jointly establish a clause or overall_match_type="direct"; explain that synthesis clearly in assessment_summary.
+   - Never upgrade transferable or adjacent experience into direct proven experience with an unstated technology, domain, or standard.
+   - Reserve "transferable" for genuine structural, methodological, or architectural equivalence where the core skill or engineering discipline clearly transfers across stacks or domains. Do NOT stretch weak surface keyword overlap (for example, managing distributed engineering teams vs. operating a product across country markets, general open-source code patches vs. an active specialized external community network, general software abstractions vs. a specialized domain platform/gateway, or integrating partner feature drops vs. an embedded team-enablement model) into "transferable". When the core mechanism or domain is absent from candidate actions in this role bundle, rate overall_match_type="unsupported" and optionally cite the superficial match in context_evidence to explain the boundary.
    - Use overall_match_type="uncertain" when evidence is genuinely ambiguous, delivery status is unverified, or attribution boundaries prevent a clear determination.
 
-4. STRICT ATTRIBUTION AND CONTEXTUAL EVIDENCE RULES:
-   - evidence_role="candidate_action" requires attribution_status in {"candidate_personal", "shared_or_team"}.
+5. STRICT PARTITION OF SUPPORTING EVIDENCE VS. CONTEXT EVIDENCE:
+   - supporting_evidence is STRICTLY for candidate actions: every link in supporting_evidence MUST have evidence_role="candidate_action", attribution_status in {"candidate_personal", "shared_or_team"}, passage_support_type in {"direct", "partial", "transferable", "uncertain"} (NEVER "contextual"), and role_membership="current_role".
+   - context_evidence is STRICTLY for background, domain, platform, partner, cross-tenure, or disconfirming context: every link in context_evidence MUST have evidence_role="contextual_evidence", passage_support_type="contextual", and matched_alternatives=[].
+   - Use context_evidence alongside supporting_evidence whenever domain, organization, or platform context qualifies an independently supported candidate action, and explain their combined meaning in assessment_summary. Also use context_evidence on "unsupported" requirements when explaining why an apparent keyword match is background or different-scope context rather than candidate support.
    - attribution_status="candidate_personal" requires a non-empty candidate_contribution describing what the candidate personally did.
    - attribution_status="shared_or_team": populate candidate_contribution when the passage specifies the candidate's part; set candidate_contribution to null and explain in attribution_or_status_notes when the passage establishes team work without specifying the individual's exact action.
    - attribution_status in {"partner_or_external", "unknown", "not_applicable"} MUST set candidate_contribution to null.
-   - NEVER cite a passage from an asset with candidate_attribution="system_context_only", item-level attribution="partner_or_external", candidate_attribution="unknown", or item-level attribution="unknown" as evidence_role="candidate_action", attribution_status="candidate_personal", or attribution_status="shared_or_team".
-   - Use context_evidence (with evidence_role="contextual_evidence" and passage_support_type="contextual") to cite domain, system, customer, or partner background passages on ANY overall_match_type -- including "unsupported" when explaining why an apparent keyword match is system or partner context rather than candidate support.
+   - NEVER cite a passage with asset_attribution="system_context_only", item_attribution="partner_or_external", asset_attribution="unknown", or item_attribution="unknown" in supporting_evidence or as candidate_action/candidate_personal/shared_or_team.
 
-5. UNSUPPORTED REQUIREMENTS AND ROLE-SCOPED GAPS:
-   - When overall_match_type="unsupported": supporting_evidence MUST be [] and matched_alternatives MUST be [] (context_evidence may be [] or contain contextual passages).
+6. UNSUPPORTED REQUIREMENTS AND ROLE-SCOPED GAPS:
+   - When overall_match_type="unsupported": supporting_evidence MUST be [], matched_alternatives MUST be [], and every clause in clause_assessments MUST have status in {"not_established", "uncertain"}.
    - Phrase not_established_in_inspected_material strictly relative to the inspected material in THIS role bundle. NEVER claim globally that the candidate lacks a skill across their entire career.
 
-6. ALTERNATIVES, DELIVERY STATUS, AND DRILL-DOWN:
+7. ALTERNATIVES, DELIVERY STATUS, AND DRILL-DOWN:
    - When a requirement defines alternatives, every entry in matched_alternatives MUST match an item from that requirement's alternatives list verbatim, and the requirement's matched_alternatives MUST equal the deduplicated union of its supporting_evidence links' matched_alternatives.
    - Preserve non-delivered statuses (in_progress, planned, proposed, mixed, unknown) and limitations in attribution_or_status_notes and status_or_attribution_caveats.
-   - If an asset was inspected at inspection_depth="context_card_only" and appears relevant to an important unsupported or uncertain requirement, include its exact asset_slug in recommended_drilldown_assets; otherwise return [].
+   - If an asset was inspected at depth="context_card_only" and appears relevant to an important unsupported or uncertain requirement, include its exact asset slug in recommended_drilldown_assets; otherwise return [].
 
 === OUTPUT JSON SCHEMA (STRICT, NO MARKDOWN FENCES, NO EXTRA KEYS) ===
 {
@@ -53,34 +65,44 @@ Do NOT choose CV bullets, rank or omit roles, or invent facts. Assess ONLY what 
       "requirement_id": "<string: exact requirement id>",
       "overall_match_type": "<direct | partial | transferable | unsupported | uncertain>",
       "matched_alternatives": ["<string: exact item from requirement alternatives>"],
+      "clause_assessments": [
+        {
+          "clause": "<string: concise identifiable clause or component of the requirement>",
+          "required_for_direct": "<boolean: true if required for direct match, false if optional alternative>",
+          "status": "<established | partial | transferable | not_established | uncertain>",
+          "notes": "<string explaining clause status, or null>"
+        }
+      ],
       "supporting_evidence": [
         {
-          "passage_id": "<string: exact passage_id from bundle>",
-          "evidence_role": "<candidate_action | contextual_evidence>",
-          "attribution_status": "<candidate_personal | shared_or_team | partner_or_external | unknown | not_applicable>",
-          "passage_support_type": "<direct | partial | transferable | contextual | uncertain>",
+          "passage_id": "<string: exact id attribute from a current_role <passage> element>",
+          "quoted_excerpt": "<string: 5 to 15 consecutive words copied verbatim from inside that exact <passage>>",
+          "evidence_role": "candidate_action",
+          "attribution_status": "<candidate_personal | shared_or_team>",
+          "passage_support_type": "<direct | partial | transferable | uncertain>",
           "matched_alternatives": ["<string: exact item from requirement alternatives>"],
-          "candidate_contribution": "<string describing candidate action, or null>",
+          "candidate_contribution": "<string describing candidate action, or null when shared_or_team action is unspecified>",
           "supported_scope": "<string: domain, system, technical, or leadership scope established>",
-          "attribution_or_status_notes": "<string noting status, team/partner boundary, or caveat, or null>"
+          "attribution_or_status_notes": "<string noting status, team boundary, or caveat, or null>"
         }
       ],
       "context_evidence": [
         {
-          "passage_id": "<string: exact passage_id from bundle>",
+          "passage_id": "<string: exact id attribute from a <passage> element>",
+          "quoted_excerpt": "<string: 5 to 15 consecutive words copied verbatim from inside that exact <passage>>",
           "evidence_role": "contextual_evidence",
           "attribution_status": "<partner_or_external | unknown | not_applicable | shared_or_team | candidate_personal>",
           "passage_support_type": "contextual",
           "matched_alternatives": [],
           "candidate_contribution": "<string or null>",
-          "supported_scope": "<string: background or disconfirming context established>",
+          "supported_scope": "<string: qualifying domain/system context or disconfirming boundary established>",
           "attribution_or_status_notes": "<string or null>"
         }
       ],
-      "assessment_summary": "<string: concise synthesis explaining how the cited passages relate to the requirement>",
+      "assessment_summary": "<string: concise synthesis explaining how supporting_evidence and context_evidence relate to the requirement clauses>",
       "not_established_in_inspected_material": "<string scoped strictly to this role bundle, or null>",
       "status_or_attribution_caveats": "<string recording status or attribution limits, or null>",
-      "recommended_drilldown_assets": ["<string: context_card_only asset_slug to expand, or empty list>"]
+      "recommended_drilldown_assets": ["<string: context_card_only asset slug to expand, or empty list>"]
     }
   ],
   "bundle_context_notes": ["<string: role-bundle attribution, status, or context boundary note>"]

@@ -10,8 +10,9 @@ from kb_validate_body import (
     BULLET_START_RE,
     HEADING_RE,
     STATUS_TAG_RE,
+    extract_tenure_tag_tokens,
 )
-from schemas.assessment_models import AssessmentSourcePassage, PassageSourceKind
+from schemas.assessment_models import AssessmentSourcePassage, PassageSourceKind, RoleMembership
 from utils import validate_path
 
 NARRATIVE_HEADING_RE = re.compile(r"^narrative\s*&\s*reflections$", re.IGNORECASE)
@@ -119,6 +120,36 @@ def extract_inline_tags(text: str) -> tuple[str | None, str | None]:
         s_match.group(1).lower() if s_match else None,
         a_match.group(1).lower() if a_match else None,
     )
+
+
+def resolve_passage_tenure_membership(
+    section_path: list[str],
+    verbatim_text: str,
+    asset_role_slugs: list[str],
+    bundle_role_slug: str,
+) -> tuple[list[str], RoleMembership]:
+    """Resolve authoritative passage-level role slugs and RoleMembership without inferring from prose."""
+    if len(asset_role_slugs) <= 1:
+        if asset_role_slugs == [bundle_role_slug]:
+            return [bundle_role_slug], "current_role"
+        if asset_role_slugs:
+            return list(asset_role_slugs), "other_role"
+        return [], "unknown"
+
+    first_line = verbatim_text.splitlines()[0] if verbatim_text else ""
+    tokens = extract_tenure_tag_tokens(first_line)
+    if tokens is None:
+        for heading in reversed(section_path):
+            tokens = extract_tenure_tag_tokens(heading)
+            if tokens is not None:
+                break
+    if not tokens or "unknown" in tokens:
+        return [], "unknown"
+    if "shared" in tokens:
+        return list(asset_role_slugs), "cross_tenure_shared"
+    if bundle_role_slug.lower() in tokens:
+        return list(tokens), "current_role"
+    return list(tokens), "other_role"
 
 
 @dataclass

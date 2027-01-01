@@ -30,6 +30,8 @@ AttributionStatus = Literal[
 ]
 PassageSupportType = Literal["direct", "partial", "transferable", "contextual", "uncertain"]
 OverallMatchType = Literal["direct", "partial", "transferable", "unsupported", "uncertain"]
+RoleMembership = Literal["current_role", "other_role", "cross_tenure_shared", "unknown"]
+ClauseCoverageStatus = Literal["established", "partial", "transferable", "not_established", "uncertain"]
 
 
 class AssessmentSourcePassage(BaseModel):
@@ -40,6 +42,8 @@ class AssessmentSourcePassage(BaseModel):
     passage_id: str = Field(min_length=1)
     bundle_role_slug: str = Field(min_length=1)
     source_role_slugs: list[str]
+    passage_role_slugs: list[str]
+    role_membership: RoleMembership
     source_dates_display: str | None
     snapshot_rel_path: str = Field(min_length=1)
     start_line: int = Field(ge=1)
@@ -132,6 +136,23 @@ class RoleAssessmentInputBundle(BaseModel):
         return {passage.passage_id: passage for passage in self.all_passages()}
 
 
+class RequirementClauseCoverage(BaseModel):
+    """Coverage assessment for one identifiable clause or component of a job requirement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clause: str = Field(min_length=1)
+    required_for_direct: bool
+    status: ClauseCoverageStatus
+    notes: str | None
+
+    @model_validator(mode="after")
+    def _validate_clause(self) -> "RequirementClauseCoverage":
+        if not self.clause.strip():
+            raise ValueError("clause must be non-empty.")
+        return self
+
+
 class EvidenceAssessmentLink(BaseModel):
     """Single passage-level assessment link cited for a requirement."""
 
@@ -139,6 +160,7 @@ class EvidenceAssessmentLink(BaseModel):
 
     passage_id: str = Field(min_length=1)
     source_ref: str = Field(min_length=1)
+    quoted_excerpt: str = Field(min_length=1)
     evidence_role: EvidenceRole
     attribution_status: AttributionStatus
     passage_support_type: PassageSupportType
@@ -149,6 +171,8 @@ class EvidenceAssessmentLink(BaseModel):
 
     @model_validator(mode="after")
     def _validate_attribution_invariants(self) -> "EvidenceAssessmentLink":
+        if not self.quoted_excerpt.strip():
+            raise ValueError("quoted_excerpt must be non-empty.")
         if not self.supported_scope.strip():
             raise ValueError("supported_scope must be non-empty.")
         if self.evidence_role == "candidate_action" and self.attribution_status not in (
@@ -185,6 +209,7 @@ class RoleRequirementAssessment(BaseModel):
     requirement_id: str = Field(min_length=1)
     overall_match_type: OverallMatchType
     matched_alternatives: list[str]
+    clause_assessments: list[RequirementClauseCoverage] = Field(min_length=1)
     supporting_evidence: list[EvidenceAssessmentLink]
     context_evidence: list[EvidenceAssessmentLink]
     assessment_summary: str = Field(min_length=1)
@@ -192,16 +217,47 @@ class RoleRequirementAssessment(BaseModel):
     status_or_attribution_caveats: str | None
     recommended_drilldown_assets: list[str]
 
-    @model_validator(mode="after")
-    def _validate_match_invariants(self) -> "RoleRequirementAssessment":
-        if not self.assessment_summary.strip():
-            raise ValueError("assessment_summary must be non-empty.")
+    def _validate_evidence_partition(self) -> None:
+        for link in self.supporting_evidence:
+            if link.evidence_role != "candidate_action" or link.passage_support_type == "contextual":
+                raise ValueError(
+                    "supporting_evidence links must have evidence_role='candidate_action' "
+                    "and passage_support_type != 'contextual' (place contextual passages in context_evidence)."
+                )
         for link in self.context_evidence:
             if link.evidence_role != "contextual_evidence" or link.passage_support_type != "contextual":
                 raise ValueError(
                     "context_evidence links must have evidence_role='contextual_evidence' "
                     "and passage_support_type='contextual'."
                 )
+            if link.matched_alternatives:
+                raise ValueError("context_evidence links must have matched_alternatives=[].")
+
+    def _validate_clause_consistency(self) -> None:
+        if self.overall_match_type == "unsupported":
+            for clause in self.clause_assessments:
+                if clause.status in ("established", "partial", "transferable"):
+                    raise ValueError(
+                        f"overall_match_type='unsupported' cannot contain clause '{clause.clause}' "
+                        f"with status='{clause.status}'."
+                    )
+            return
+        if self.overall_match_type != "direct":
+            return
+        for clause in self.clause_assessments:
+            if clause.required_for_direct and clause.status != "established":
+                raise ValueError(
+                    f"overall_match_type='direct' cannot have required clause '{clause.clause}' "
+                    f"with status='{clause.status}'."
+                )
+        if not any(clause.status == "established" for clause in self.clause_assessments):
+            raise ValueError("overall_match_type='direct' requires at least one clause with status='established'.")
+
+    @model_validator(mode="after")
+    def _validate_match_invariants(self) -> "RoleRequirementAssessment":
+        if not self.assessment_summary.strip():
+            raise ValueError("assessment_summary must be non-empty.")
+        self._validate_evidence_partition()
         if self.overall_match_type == "unsupported":
             if self.supporting_evidence:
                 raise ValueError("overall_match_type='unsupported' requires supporting_evidence=[].")
@@ -211,15 +267,17 @@ class RoleRequirementAssessment(BaseModel):
             raise ValueError(
                 f"overall_match_type='{self.overall_match_type}' requires at least one supporting_evidence link."
             )
+        self._validate_clause_consistency()
         return self
 
 
 class LLMEvidenceAssessmentLink(BaseModel):
-    """LLM wire schema for one cited passage (cites passage_id only; source_ref is hydrated deterministically)."""
+    """LLM wire schema for one cited passage (cites passage_id + quoted_excerpt; source_ref is hydrated)."""
 
     model_config = ConfigDict(extra="forbid")
 
     passage_id: str = Field(min_length=1)
+    quoted_excerpt: str = Field(min_length=1)
     evidence_role: EvidenceRole
     attribution_status: AttributionStatus
     passage_support_type: PassageSupportType
@@ -237,6 +295,7 @@ class LLMRoleRequirementAssessment(BaseModel):
     requirement_id: str = Field(min_length=1)
     overall_match_type: OverallMatchType
     matched_alternatives: list[str]
+    clause_assessments: list[RequirementClauseCoverage] = Field(min_length=1)
     supporting_evidence: list[LLMEvidenceAssessmentLink]
     context_evidence: list[LLMEvidenceAssessmentLink]
     assessment_summary: str = Field(min_length=1)
