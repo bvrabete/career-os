@@ -364,3 +364,39 @@ def validate_multi_tenure_project_body(
                     ),
                 )
             )
+
+
+_TRADEMARK_SYMBOL_RE = re.compile(r"[®™©]")
+
+
+def validate_no_trademark_symbols(
+    rel_path: str,
+    raw_fm: dict[str, Any],
+    body: str,
+    issues: list[WikiValidationIssue],
+) -> None:
+    """Reject trademark/copyright symbol noise (®, ™, ©) in canonical wiki frontmatter or body."""
+    fm_title = str(raw_fm.get("title") or "")
+    if _TRADEMARK_SYMBOL_RE.search(fm_title):
+        issues.append(
+            WikiValidationIssue(
+                severity="error",
+                rule_code="TRADEMARK_SYMBOL_IN_WIKI",
+                file_path=rel_path,
+                message="Frontmatter 'title' contains trademark/copyright symbol (®, ™, or ©); strip it for wiki consistency.",
+            )
+        )
+    for line_no, line in enumerate(body.splitlines(), start=1):
+        if _TRADEMARK_SYMBOL_RE.search(line):
+            issues.append(
+                WikiValidationIssue(
+                    severity="error",
+                    rule_code="TRADEMARK_SYMBOL_IN_WIKI",
+                    file_path=rel_path,
+                    message=(
+                        f"Body line {line_no} contains trademark/copyright symbol (®, ™, or ©); "
+                        "strip it for wiki consistency."
+                    ),
+                )
+            )
+            break

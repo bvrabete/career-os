@@ -4,9 +4,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from langchain_core.messages import AIMessageChunk, HumanMessage
+from langchain_openai import ChatOpenAI
 import pytest
 import yaml
 
+from generation.formatting import invoke_structured_llm
 from generation.role_assessment import (
     assess_single_role,
     build_prompt_ref_maps,
@@ -580,7 +583,7 @@ class TestRoleAssessmentBundleAndValidation:
         bad_excerpt.requirement_assessments[0].supporting_evidence[0].quoted_excerpt = (
             "Built real-time telemetry ingestion in Python"
         )
-        with pytest.raises(ValueError, match="quoted_excerpt not found verbatim"):
+        with pytest.raises(ValueError, match="quoted_excerpt not found in cited passage"):
             validate_role_assessment_output(bad_excerpt, bundle, reqs)
 
         # Guard 5: other_role and cross_tenure_shared passages rejected as candidate_action
@@ -697,6 +700,57 @@ class TestRoleAssessmentBundleAndValidation:
             "authored `PR #1` (plugin packaging), `PR #2`"
         )
         validate_role_assessment_output(md_output, md_bundle, reqs)
+
+        # Guard 12: contextual_evidence allows attribution_status='candidate_personal' with candidate_contribution=None
+        ctx_personal_link = EvidenceAssessmentLink(
+            passage_id=bundle.context_passages[0].passage_id,
+            source_ref=bundle.context_passages[0].source_ref,
+            quoted_excerpt="Led retail automation architecture",
+            evidence_role="contextual_evidence",
+            attribution_status="candidate_personal",
+            passage_support_type="contextual",
+            matched_alternatives=[],
+            candidate_contribution=None,
+            supported_scope="Background retail context.",
+            attribution_or_status_notes=None,
+        )
+        assert ctx_personal_link.candidate_contribution is None
+
+        # Guard 13: Parenthetical elision and ordered comma-spliced verbatim segments match cited passage
+        paren_passage = bundle.achievement_passages[0].model_copy(
+            update={
+                "verbatim_text": (
+                    "Built VendingDemo (HTML/JS + fiscal/RCM integration), VendingDemo_RealSense "
+                    "(Qt 5, Ingenico payment, **N&W Canto/Samba** protocol), and presented at "
+                    "**IDF San Francisco** (`73%` approval rating) and **Digital Signage Trends**."
+                )
+            }
+        )
+        paren_bundle = bundle.model_copy(
+            update={"achievement_passages": [paren_passage, *bundle.achievement_passages[1:]]}
+        )
+        paren_output = valid_output.model_copy(deep=True)
+        paren_output.requirement_assessments[0].supporting_evidence[0].quoted_excerpt = (
+            "presented at IDF San Francisco and Digital Signage Trends"
+        )
+        validate_role_assessment_output(paren_output, paren_bundle, reqs)
+        paren_output.requirement_assessments[0].supporting_evidence[0].quoted_excerpt = (
+            "fiscal/RCM integration, Ingenico payment, N&W Canto/Samba protocol"
+        )
+        validate_role_assessment_output(paren_output, paren_bundle, reqs)
+
+        # Guard 14: >=85% token similarity tolerates minor inflection (owning -> owned) while rejecting drift
+        inflect_passage = bundle.achievement_passages[0].model_copy(
+            update={"verbatim_text": "Governing partner deliveries while owning CMake cross-platform builds."}
+        )
+        inflect_bundle = bundle.model_copy(
+            update={"achievement_passages": [inflect_passage, *bundle.achievement_passages[1:]]}
+        )
+        inflect_output = valid_output.model_copy(deep=True)
+        inflect_output.requirement_assessments[0].supporting_evidence[0].quoted_excerpt = (
+            "owned CMake cross-platform builds"
+        )
+        validate_role_assessment_output(inflect_output, inflect_bundle, reqs)
 
     def test_cli_runner_persists_complete_snapshot_and_records_context_limit_feasibility_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -845,3 +899,82 @@ class TestRoleAssessmentBundleAndValidation:
         )
         with pytest.raises(KeyError, match="REQUIREMENT_MAPPING"):
             assess_single_role(bundle, [JobRequirement(id="req-1", text="t")], {})
+
+    def test_invoke_structured_llm_streams_chat_openai_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        payload_json = LLMRoleAssessmentOutput(
+            role_slug="acme-lead",
+            requirement_assessments=[
+                LLMRoleRequirementAssessment(
+                    requirement_id="req-1",
+                    overall_match_type="unsupported",
+                    matched_alternatives=[],
+                    clause_assessments=[
+                        RequirementClauseCoverage(
+                            clause="Rust kernel", required_for_direct=True, status="not_established", notes=None
+                        )
+                    ],
+                    supporting_evidence=[],
+                    context_evidence=[],
+                    assessment_summary="Not established in this role.",
+                    not_established_in_inspected_material="Rust kernel not established.",
+                    status_or_attribution_caveats=None,
+                    recommended_drilldown_assets=[],
+                )
+            ],
+            bundle_context_notes=[],
+        ).model_dump_json()
+        midpoint = len(payload_json) // 2
+        model = ChatOpenAI(model="gpt-4.1-mini", api_key="sk-test", max_retries=0)  # type: ignore[arg-type]
+        seen_kwargs: dict[str, Any] = {}
+
+        def _fake_stream(_self: Any, _messages: list[Any], **kwargs: Any) -> list[AIMessageChunk]:
+            seen_kwargs.update(kwargs)
+            return [
+                AIMessageChunk(content=payload_json[:midpoint]),
+                AIMessageChunk(content=payload_json[midpoint:]),
+            ]
+
+        monkeypatch.setattr(ChatOpenAI, "stream", _fake_stream)
+        parsed = invoke_structured_llm(model, LLMRoleAssessmentOutput, [HumanMessage(content="test")])
+        assert isinstance(parsed, LLMRoleAssessmentOutput)
+        assert parsed.role_slug == "acme-lead"
+        assert seen_kwargs.get("response_format") == {"type": "json_object"}
+
+    def test_unsupported_allows_partial_clause_but_rejects_established_clause(self) -> None:
+        ok = RoleRequirementAssessment(
+            requirement_id="req-7",
+            overall_match_type="unsupported",
+            matched_alternatives=[],
+            clause_assessments=[
+                RequirementClauseCoverage(
+                    clause="Lead AI development", required_for_direct=True, status="not_established", notes=None
+                ),
+                RequirementClauseCoverage(
+                    clause="Quality gates", required_for_direct=True, status="partial", notes="Generic CMake only."
+                ),
+            ],
+            supporting_evidence=[],
+            context_evidence=[],
+            assessment_summary="Core AI clause not established; only generic hardening exists.",
+            not_established_in_inspected_material="AI development not established.",
+            status_or_attribution_caveats=None,
+            recommended_drilldown_assets=[],
+        )
+        assert ok.overall_match_type == "unsupported"
+        with pytest.raises(ValueError, match="cannot contain clause"):
+            RoleRequirementAssessment(
+                requirement_id="req-7",
+                overall_match_type="unsupported",
+                matched_alternatives=[],
+                clause_assessments=[
+                    RequirementClauseCoverage(
+                        clause="Quality gates", required_for_direct=True, status="established", notes=None
+                    )
+                ],
+                supporting_evidence=[],
+                context_evidence=[],
+                assessment_summary="Invalid.",
+                not_established_in_inspected_material="Missing.",
+                status_or_attribution_caveats=None,
+                recommended_drilldown_assets=[],
+            )

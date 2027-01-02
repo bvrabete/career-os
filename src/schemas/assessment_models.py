@@ -185,13 +185,14 @@ class EvidenceAssessmentLink(BaseModel):
             )
         contrib = (self.candidate_contribution or "").strip()
         notes = (self.attribution_or_status_notes or "").strip()
-        if self.attribution_status == "candidate_personal" and not contrib:
-            raise ValueError("attribution_status='candidate_personal' requires non-empty candidate_contribution.")
-        if self.attribution_status == "shared_or_team" and not contrib and not notes:
-            raise ValueError(
-                "attribution_status='shared_or_team' with candidate_contribution=None requires "
-                "non-empty attribution_or_status_notes explaining why individual action is unspecified."
-            )
+        if self.evidence_role == "candidate_action":
+            if self.attribution_status == "candidate_personal" and not contrib:
+                raise ValueError("attribution_status='candidate_personal' requires non-empty candidate_contribution.")
+            if self.attribution_status == "shared_or_team" and not contrib and not notes:
+                raise ValueError(
+                    "attribution_status='shared_or_team' with candidate_contribution=None requires "
+                    "non-empty attribution_or_status_notes explaining why individual action is unspecified."
+                )
         if self.attribution_status in ("partner_or_external", "unknown", "not_applicable") and (
             self.candidate_contribution is not None
         ):
@@ -207,9 +208,9 @@ class RoleRequirementAssessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     requirement_id: str = Field(min_length=1)
+    clause_assessments: list[RequirementClauseCoverage] = Field(min_length=1)
     overall_match_type: OverallMatchType
     matched_alternatives: list[str]
-    clause_assessments: list[RequirementClauseCoverage] = Field(min_length=1)
     supporting_evidence: list[EvidenceAssessmentLink]
     context_evidence: list[EvidenceAssessmentLink]
     assessment_summary: str = Field(min_length=1)
@@ -236,7 +237,7 @@ class RoleRequirementAssessment(BaseModel):
     def _validate_clause_consistency(self) -> None:
         if self.overall_match_type == "unsupported":
             for clause in self.clause_assessments:
-                if clause.status in ("established", "partial", "transferable"):
+                if clause.status in ("established", "transferable"):
                     raise ValueError(
                         f"overall_match_type='unsupported' cannot contain clause '{clause.clause}' "
                         f"with status='{clause.status}'."
@@ -293,9 +294,9 @@ class LLMRoleRequirementAssessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     requirement_id: str = Field(min_length=1)
+    clause_assessments: list[RequirementClauseCoverage] = Field(min_length=1)
     overall_match_type: OverallMatchType
     matched_alternatives: list[str]
-    clause_assessments: list[RequirementClauseCoverage] = Field(min_length=1)
     supporting_evidence: list[LLMEvidenceAssessmentLink]
     context_evidence: list[LLMEvidenceAssessmentLink]
     assessment_summary: str = Field(min_length=1)

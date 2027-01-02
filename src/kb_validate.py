@@ -15,6 +15,7 @@ from kb_validate_body import (
     span_within_tenure,
     validate_case_study_body_and_card,
     validate_multi_tenure_project_body,
+    validate_no_trademark_symbols,
 )
 from schemas.wiki_input_models import (
     StrictCaseStudyFrontmatter,
@@ -111,6 +112,7 @@ def _validate_doc_schema(doc: _ParsedDoc, issues: list[WikiValidationIssue]) -> 
             )
         return
 
+    validate_no_trademark_symbols(doc.rel_path, doc.raw_fm, doc.body, issues)
     if isinstance(doc.model, StrictCaseStudyFrontmatter):
         validate_case_study_body_and_card(doc.rel_path, doc.body, doc.model, issues)
     elif isinstance(doc.model, StrictProjectFrontmatter):

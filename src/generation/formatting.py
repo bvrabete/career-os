@@ -188,11 +188,15 @@ def compress_grouped_experience_llm(content: str, keywords: list[str] | None = N
 def invoke_structured_llm(llm: Any, schema: type[Any], messages: list[Any]) -> Any:
     """Invoke a model with structured output and validate the resulting schema."""
     try:
-        structured_llm = (
-            llm.with_structured_output(schema, method="json_mode")
-            if isinstance(llm, ChatOpenAI)
-            else llm.with_structured_output(schema)
-        )
+        if isinstance(llm, ChatOpenAI):
+            # Stream SSE chunks so long structured completions do not hit idle HTTP connection drops.
+            chunks = [
+                llm_text(chunk.content)
+                for chunk in llm.stream(messages, response_format={"type": "json_object"})
+            ]
+            return schema.model_validate_json("".join(chunks))
+
+        structured_llm = llm.with_structured_output(schema)
         result = structured_llm.invoke(messages)
         return result if isinstance(result, schema) else schema.model_validate(result)
     except Exception as exc:

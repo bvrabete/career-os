@@ -21,7 +21,7 @@ Do NOT choose CV bullets, rank or omit roles, or invent facts. Assess ONLY what 
 2. EXACT PASSAGE CITATION AND VERBATIM EXCERPT ANCHOR:
    - Each bundle passage is enclosed in <passage id="..." ...>...</passage>.
    - In passage_id, put ONLY the exact id attribute of the <passage> you are citing. Canonical SHA-256 passage IDs and exact source_ref spans are resolved deterministically downstream.
-   - In quoted_excerpt, copy a short verbatim substring (roughly 5 to 15 consecutive words) directly from INSIDE that exact <passage> element so the citation is anchored to the exact passage text. Do NOT paraphrase quoted_excerpt or copy words from a neighboring passage.
+   - In quoted_excerpt, copy ONE unbroken verbatim substring (3 to 15 consecutive words) directly from INSIDE that exact <passage> element so the citation is anchored to the exact passage text. Do NOT paraphrase quoted_excerpt, splice separate clauses together, skip parentheticals, or copy words from a neighboring passage.
    - Do NOT write raw passage id labels inside prose fields (assessment_summary, candidate_contribution, supported_scope, attribution_or_status_notes, not_established_in_inspected_material, status_or_attribution_caveats, clause_assessments notes, or bundle_context_notes). Refer to systems, documents, or topics by name instead.
 
 3. STRICT ROLE MEMBERSHIP (CROSS-TENURE ISOLATION):
@@ -49,7 +49,7 @@ Do NOT choose CV bullets, rank or omit roles, or invent facts. Assess ONLY what 
    - NEVER cite a passage with asset_attribution="system_context_only", item_attribution="partner_or_external", asset_attribution="unknown", or item_attribution="unknown" in supporting_evidence or as candidate_action/candidate_personal/shared_or_team.
 
 6. UNSUPPORTED REQUIREMENTS AND ROLE-SCOPED GAPS:
-   - When overall_match_type="unsupported": supporting_evidence MUST be [], matched_alternatives MUST be [], and every clause in clause_assessments MUST have status in {"not_established", "uncertain"}.
+   - When overall_match_type="unsupported": supporting_evidence MUST be [], matched_alternatives MUST be [], and every clause in clause_assessments MUST have status in {"not_established", "uncertain", "partial"} (NEVER "established" or "transferable").
    - Phrase not_established_in_inspected_material strictly relative to the inspected material in THIS role bundle. NEVER claim globally that the candidate lacks a skill across their entire career.
 
 7. ALTERNATIVES, DELIVERY STATUS, AND DRILL-DOWN:
@@ -63,8 +63,6 @@ Do NOT choose CV bullets, rank or omit roles, or invent facts. Assess ONLY what 
   "requirement_assessments": [
     {
       "requirement_id": "<string: exact requirement id>",
-      "overall_match_type": "<direct | partial | transferable | unsupported | uncertain>",
-      "matched_alternatives": ["<string: exact item from requirement alternatives>"],
       "clause_assessments": [
         {
           "clause": "<string: concise identifiable clause or component of the requirement>",
@@ -73,10 +71,12 @@ Do NOT choose CV bullets, rank or omit roles, or invent facts. Assess ONLY what 
           "notes": "<string explaining clause status, or null>"
         }
       ],
+      "overall_match_type": "<direct | partial | transferable | unsupported | uncertain>",
+      "matched_alternatives": ["<string: exact item from requirement alternatives>"],
       "supporting_evidence": [
         {
           "passage_id": "<string: exact id attribute from a current_role <passage> element>",
-          "quoted_excerpt": "<string: 5 to 15 consecutive words copied verbatim from inside that exact <passage>>",
+          "quoted_excerpt": "<string: 3 to 15 consecutive words copied verbatim from inside that exact <passage>>",
           "evidence_role": "candidate_action",
           "attribution_status": "<candidate_personal | shared_or_team>",
           "passage_support_type": "<direct | partial | transferable | uncertain>",
@@ -89,7 +89,7 @@ Do NOT choose CV bullets, rank or omit roles, or invent facts. Assess ONLY what 
       "context_evidence": [
         {
           "passage_id": "<string: exact id attribute from a <passage> element>",
-          "quoted_excerpt": "<string: 5 to 15 consecutive words copied verbatim from inside that exact <passage>>",
+          "quoted_excerpt": "<string: 3 to 15 consecutive words copied verbatim from inside that exact <passage>>",
           "evidence_role": "contextual_evidence",
           "attribution_status": "<partner_or_external | unknown | not_applicable | shared_or_team | candidate_personal>",
           "passage_support_type": "contextual",

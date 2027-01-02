@@ -268,15 +268,21 @@ def main() -> None:
     args = _parse_args()
     if args.wiki_dir:
         set_wiki_dir(args.wiki_dir)
-    run_dir, output, bundle = run_stage2_role_assessment(
-        from_step1b=Path(args.from_step1b),
-        role_slug=args.role,
-        wiki_dir=Path(args.wiki_dir) if args.wiki_dir else None,
-        output_root=Path(args.output_root),
-        expand_assets=list(args.expand_asset or []),
-        include_full_system_context=bool(args.include_full_system_context),
-        tag=args.tag,
-    )
+    try:
+        run_dir, output, bundle = run_stage2_role_assessment(
+            from_step1b=Path(args.from_step1b),
+            role_slug=args.role,
+            wiki_dir=Path(args.wiki_dir) if args.wiki_dir else None,
+            output_root=Path(args.output_root),
+            expand_assets=list(args.expand_asset or []),
+            include_full_system_context=bool(args.include_full_system_context),
+            tag=args.tag,
+        )
+    except Exception as exc:
+        print(f"❌ Stage 2A assessment failed ({type(exc).__name__}): {exc}")
+        if exc.__cause__ is not None:
+            print(f"   Cause: {type(exc.__cause__).__name__}: {exc.__cause__}")
+        raise SystemExit(1) from None
     print(f"✅ Stage 2A assessment saved to: {run_dir}")
     print(
         f"   Role: {bundle.role_slug} | Passages: {bundle.total_passages} | "

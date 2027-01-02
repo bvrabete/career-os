@@ -1,6 +1,7 @@
 """Exact raw-file character/line span extraction and snapshot resolution helpers for Stage 2A bundles."""
 
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -12,7 +13,12 @@ from kb_validate_body import (
     STATUS_TAG_RE,
     extract_tenure_tag_tokens,
 )
-from schemas.assessment_models import AssessmentSourcePassage, PassageSourceKind, RoleMembership
+from schemas.assessment_models import (
+    AssessmentSourcePassage,
+    EvidenceAssessmentLink,
+    PassageSourceKind,
+    RoleMembership,
+)
 from utils import validate_path
 
 NARRATIVE_HEADING_RE = re.compile(r"^narrative\s*&\s*reflections$", re.IGNORECASE)
@@ -262,3 +268,88 @@ def resolve_passage_from_snapshot(run_dir: Path, passage: AssessmentSourcePassag
             f"Snapshot span mismatch for passage '{passage.passage_id}' at {passage.source_ref}."
         )
     return extracted
+
+
+def _strip_markdown_inline_markers(text: str) -> str:
+    return re.sub(r"\*\*|\*|`|__", "", text)
+
+
+def _normalize_excerpt_text(text: str) -> str:
+    cleaned = " ".join(text.split()).strip()
+    cleaned = cleaned.strip("\"'`")
+    while cleaned.startswith("...") or cleaned.startswith("…"):
+        cleaned = cleaned.lstrip(".…").strip()
+    while cleaned.endswith("...") or cleaned.endswith("…"):
+        cleaned = cleaned.rstrip(".…").strip()
+    return " ".join(_strip_markdown_inline_markers(cleaned).split())
+
+
+def _segments_match_in_order(segments: list[str], passage_lower: str) -> bool:
+    """Return True if all non-empty segments (>=8 chars) appear verbatim and in order inside passage_lower."""
+    if len(segments) < 2 or any(len(seg) < 8 for seg in segments):
+        return False
+    cursor = 0
+    for seg in segments:
+        idx = passage_lower.find(seg, cursor)
+        if idx == -1:
+            return False
+        cursor = idx + len(seg)
+    return True
+
+
+def _excerpt_token_similarity(excerpt_lower: str, passage_lower: str) -> float:
+    """Return mean best token similarity (0.0-1.0) of excerpt words against passage words."""
+    excerpt_tokens = re.findall(r"[a-z0-9]+", excerpt_lower)
+    passage_tokens = set(re.findall(r"[a-z0-9]+", passage_lower))
+    if not excerpt_tokens or not passage_tokens:
+        return 0.0
+    total = 0.0
+    for tok in excerpt_tokens:
+        if tok in passage_tokens:
+            total += 1.0
+        else:
+            total += max(SequenceMatcher(None, tok, ptok).ratio() for ptok in passage_tokens)
+    return total / len(excerpt_tokens)
+
+
+def verify_quoted_excerpt(
+    link: EvidenceAssessmentLink,
+    passage: AssessmentSourcePassage,
+    req_id: str,
+    passages_by_id: dict[str, AssessmentSourcePassage] | None = None,
+) -> None:
+    """Verify quoted_excerpt anchors to the cited passage (>=85% similarity, no neighbor-passage drift)."""
+    excerpt_norm = _normalize_excerpt_text(link.quoted_excerpt)
+    if len(excerpt_norm) < 3:
+        raise ValueError(
+            f"Requirement '{req_id}' passage '{link.passage_id}' quoted_excerpt is too short: '{link.quoted_excerpt}'."
+        )
+    passage_norm = " ".join(_strip_markdown_inline_markers(passage.verbatim_text).split())
+    passage_lower = passage_norm.lower()
+    excerpt_lower = excerpt_norm.lower()
+    if excerpt_lower in passage_lower:
+        return
+    passage_no_parens = " ".join(re.sub(r"\([^)]*\)", " ", passage_norm).split()).lower()
+    if excerpt_lower in passage_no_parens:
+        return
+    segments = [seg.strip() for seg in re.split(r"\s*(?:\.\.\.|…|,)\s*", excerpt_lower) if seg.strip()]
+    if _segments_match_in_order(segments, passage_lower) or _segments_match_in_order(segments, passage_no_parens):
+        return
+    cited_sim = _excerpt_token_similarity(excerpt_lower, passage_lower)
+    if cited_sim >= 0.85:
+        if passages_by_id:
+            for other_id, other in passages_by_id.items():
+                if other_id == link.passage_id:
+                    continue
+                other_lower = " ".join(_strip_markdown_inline_markers(other.verbatim_text).split()).lower()
+                if excerpt_lower in other_lower:
+                    raise ValueError(
+                        f"Requirement '{req_id}' passage '{link.passage_id}' ({passage.source_ref}) "
+                        f"quoted_excerpt matches other passage '{other_id}' ({other.source_ref}) verbatim: "
+                        f"'{link.quoted_excerpt}'."
+                    )
+        return
+    raise ValueError(
+        f"Requirement '{req_id}' passage '{link.passage_id}' ({passage.source_ref}) quoted_excerpt "
+        f"not found in cited passage (similarity={cited_sim:.0%} < 85%): '{link.quoted_excerpt}'."
+    )

@@ -8,6 +8,7 @@ from typing import Any, Literal
 from langchain_core.messages import HumanMessage
 
 from generation.formatting import invoke_structured_llm, load_prompt
+from generation.role_assessment_spans import verify_quoted_excerpt
 from generation.state import JobRequirement
 from kb_config import get_model_for_step, get_step_config_summary
 from schemas.assessment_models import (
@@ -187,34 +188,6 @@ def format_role_assessment_prompt(
     )
 
 
-def _strip_markdown_inline_markers(text: str) -> str:
-    return re.sub(r"\*\*|\*|`|__", "", text)
-
-
-def _normalize_excerpt_text(text: str) -> str:
-    cleaned = " ".join(text.split()).strip()
-    cleaned = cleaned.strip("\"'`")
-    while cleaned.startswith("...") or cleaned.startswith("…"):
-        cleaned = cleaned.lstrip(".…").strip()
-    while cleaned.endswith("...") or cleaned.endswith("…"):
-        cleaned = cleaned.rstrip(".…").strip()
-    return " ".join(_strip_markdown_inline_markers(cleaned).split())
-
-
-def _verify_quoted_excerpt(link: EvidenceAssessmentLink, passage: AssessmentSourcePassage, req_id: str) -> None:
-    excerpt_norm = _normalize_excerpt_text(link.quoted_excerpt)
-    if len(excerpt_norm) < 3:
-        raise ValueError(
-            f"Requirement '{req_id}' passage '{link.passage_id}' quoted_excerpt is too short: '{link.quoted_excerpt}'."
-        )
-    passage_norm = " ".join(_strip_markdown_inline_markers(passage.verbatim_text).split())
-    if excerpt_norm.lower() not in passage_norm.lower():
-        raise ValueError(
-            f"Requirement '{req_id}' passage '{link.passage_id}' ({passage.source_ref}) quoted_excerpt "
-            f"not found verbatim in cited passage: '{link.quoted_excerpt}'."
-        )
-
-
 def _validate_link_against_passage(
     link: EvidenceAssessmentLink,
     passages_by_id: dict[str, AssessmentSourcePassage],
@@ -235,7 +208,7 @@ def _validate_link_against_passage(
             f"Requirement '{req_id}' cites passage '{link.passage_id}' belonging to role "
             f"'{passage.bundle_role_slug}', not '{bundle_role_slug}'."
         )
-    _verify_quoted_excerpt(link, passage, req_id)
+    verify_quoted_excerpt(link, passage, req_id, passages_by_id=passages_by_id)
 
     if link.evidence_role == "candidate_action" and passage.role_membership != "current_role":
         raise ValueError(

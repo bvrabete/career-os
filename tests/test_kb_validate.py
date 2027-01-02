@@ -402,3 +402,20 @@ class TestKbValidate:
         nonexistent_wiki = validate_wiki_inputs(tmp_path / "no-such-wiki")
         assert not nonexistent_wiki.is_valid
         assert any(e.rule_code == "MISSING_WIKI_DIR" for e in nonexistent_wiki.errors)
+
+    def test_trademark_symbols_flagged_by_kb_validate(self, tmp_path: Path) -> None:
+        _write_md(
+            tmp_path / "wiki" / "experiences" / "tm-role.md",
+            {
+                "type": "experience",
+                "title": "Lead Engineer at Acme",
+                "organization": "[[acme]]",
+                "dates": {"start": "2020-01-01", "end": "2023-06-01"},
+                "employment_type": "Permanent",
+                "sources": ["cv-2025.pdf"],
+            },
+            "## Context\nBuilt Intel® SunsetPass with RealSense™.",
+        )
+        report = validate_wiki_inputs(tmp_path)
+        assert not report.is_valid
+        assert any(e.rule_code == "TRADEMARK_SYMBOL_IN_WIKI" for e in report.errors)
